@@ -785,7 +785,18 @@
  * self-checked on every measured call (see ORTHROW_* below), so the
  * cost difference between the result-object and throwing APIs —
  * including exception construction on failure — is visible, plus
- * the single-member extraction every `;key` covered component
+ * the asynchronous twins of the two single-label verify paths:
+ * `verifyRequestAsync` over the same fixed ed25519 request as the
+ * OrThrow fixture and `verifyResponseAsync` over the same ed25519
+ * @status response fixture, each resolving its pinned keyid through
+ * an async resolver that yields one `setImmediate` tick before
+ * returning the key, so each row prices the sync verify cost plus
+ * one await and one resolver tick — the overhead a gateway pays
+ * when its keys live behind an async store — self-checked on every
+ * measured pass (valid input verifies with the pinned label /
+ * keyid / alg; the one-byte-flipped signature and the 200 -> 500
+ * status tamper are rejected with `SIGNATURE_MISMATCH`, asserted
+ * outside timing), plus the single-member extraction every `;key` covered component
  * pays: `serializeDictionaryMemberValue` over one fixed
  * multi-member Dictionary value and a fixed six-key set (see
  * DICT_MEMBER_* below), self-checked on every measured pass
@@ -1167,9 +1178,12 @@ import {
   verifyAllResponseLabels,
   verifyAllResponseLabelsOrThrow,
   verifyRequest,
+  verifyRequestAsync,
   verifyRequestOrThrow,
   verifyResponse,
+  verifyResponseAsync,
   verifyResponseOrThrow,
+  type AsyncKeyResolver,
   type ContentDigestAlg,
   type HttpResponseLike,
   type IncomingRequestLike,
@@ -1812,6 +1826,7 @@ function benchmarkVerifyAllResponseLabelsOrThrowTampered(): number {
     );
   return ops;
 }
+
 
 /**
  * Build a JwksKeyStore entirely offline, as the backlog requires: the
@@ -11220,6 +11235,27 @@ function assertResponseTamperRejected(
 }
 
 /**
+ * Async twin of `assertResponseTamperRejected`: the same 200 -> 500
+ * status tamper, rejected with SIGNATURE_MISMATCH through
+ * `verifyResponseAsync` under the caller's async resolver.
+ */
+async function assertResponseTamperRejectedAsync(
+  signed: SignedHttpResponse,
+  publicKey: ReturnType<typeof generateEd25519KeyPair>["publicKey"],
+  keyResolver: AsyncKeyResolver,
+): Promise<void> {
+  const tampered = await verifyResponseAsync(
+    { ...signed, status: 500 },
+    { keyResolver, now: RESPONSE_BENCH_NOW },
+  );
+  if (tampered.ok || tampered.code !== "SIGNATURE_MISMATCH")
+    throw new Error(
+      `benchmark self-check failed: tampered response status gave ${JSON.stringify(tampered)} ` +
+        "(expected SIGNATURE_MISMATCH)",
+    );
+}
+
+/**
  * Pinned shape of the `verifyResponseOrThrow` success identity over
  * the same single-signed fixture as `benchmarkVerifyResponse`: the
  * default `sig1` label, the pinned keyid / alg / `created`, and the
@@ -20059,6 +20095,86 @@ function benchmarkVerifyRequestOrThrowTampered(): number {
 }
 
 /**
+ * Async twin of the `verifyRequest` ed25519 row: `verifyRequestAsync`
+ * over the same fixed ed25519 request as the `verifyRequestOrThrow`
+ * fixture (created pinned, verified at created+60 — no wall clock),
+ * resolving the pinned keyid through an async resolver that yields
+ * one `setImmediate` tick before returning the key. The measured
+ * cost is therefore the sync verify cost plus one await and one
+ * resolver tick — the overhead a gateway pays when its keys live
+ * behind an async store. Self-checked on every measured pass (ok
+ * with pinned label / keyid / alg); the one-byte-flipped tamper is
+ * rejected with SIGNATURE_MISMATCH outside timing.
+ */
+async function benchmarkVerifyRequestAsync(): Promise<number> {
+  const fx = buildOrThrowFixture();
+  const keyResolver: AsyncKeyResolver = async (keyId) => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return keyId === "bench-key" ? fx.verifyOpts.key : undefined;
+  };
+  const verifyOpts = { keyResolver, now: fx.verifyOpts.now };
+  // Outside timing: the fixture verifies, and the one-byte-flipped
+  // signature is rejected with SIGNATURE_MISMATCH — the measured
+  // row is not accepting an empty path.
+  const okResult = await verifyRequestAsync(fx.valid, verifyOpts);
+  if (
+    !okResult.ok ||
+    okResult.label !== "sig1" ||
+    okResult.keyId !== "bench-key" ||
+    okResult.alg !== "ed25519"
+  )
+    throw new Error(
+      `benchmark self-check failed: verifyRequestAsync(valid) gave ${JSON.stringify(okResult)}`,
+    );
+  const tamperedResult = await verifyRequestAsync(fx.tampered, verifyOpts);
+  if (tamperedResult.ok || tamperedResult.code !== "SIGNATURE_MISMATCH")
+    throw new Error(
+      `benchmark self-check failed: verifyRequestAsync(tampered) gave ${JSON.stringify(tamperedResult)} (expected SIGNATURE_MISMATCH)`,
+    );
+  return measureAsync(async () => {
+    const r = await verifyRequestAsync(fx.valid, verifyOpts);
+    if (
+      !r.ok ||
+      r.label !== "sig1" ||
+      r.keyId !== "bench-key" ||
+      r.alg !== "ed25519"
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyRequestAsync(valid) gave ${JSON.stringify(r)} in the measured loop`,
+      );
+  }, ITERATIONS);
+}
+
+/**
+ * Async twin of the `verifyResponse` ed25519 row: `verifyResponseAsync`
+ * over the same ed25519 @status response fixture, resolving the pinned
+ * keyid through an async resolver that yields one `setImmediate` tick.
+ * Same cost shape as the request twin: sync verify plus one await and
+ * one resolver tick. Self-checked on every measured pass with
+ * `assertVerifiedResponse`; the 200 -> 500 status tamper is rejected
+ * with SIGNATURE_MISMATCH outside timing.
+ */
+async function benchmarkVerifyResponseAsync(): Promise<number> {
+  const { signed, publicKey } = responseSigningFixture();
+  const keyResolver: AsyncKeyResolver = async (keyId) => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return keyId === RESPONSE_BENCH_KID ? publicKey : undefined;
+  };
+  const verifyOpts = { keyResolver, now: RESPONSE_BENCH_NOW };
+  assertVerifiedResponse(
+    "outside timing",
+    await verifyResponseAsync(signed, verifyOpts),
+  );
+  await assertResponseTamperRejectedAsync(signed, publicKey, keyResolver);
+  return measureAsync(async () => {
+    assertVerifiedResponse(
+      "measured pass",
+      await verifyResponseAsync(signed, verifyOpts),
+    );
+  }, ITERATIONS);
+}
+
+/**
  * Fixed multi-header fixture for the `getHeader` / `getHeaderRaw`
  * paths — one headers object written out literally here, holding
  * eight entries in insertion order:
@@ -21838,6 +21954,16 @@ results.push({
   alg: "verifyRequestOrThrow (tampered)",
   op: "throw",
   ops: benchmarkVerifyRequestOrThrowTampered(),
+});
+results.push({
+  alg: "verifyRequestAsync (ed25519)",
+  op: "verify",
+  ops: await benchmarkVerifyRequestAsync(),
+});
+results.push({
+  alg: "verifyResponseAsync (ed25519, @status)",
+  op: "verify",
+  ops: await benchmarkVerifyResponseAsync(),
 });
 results.push({
   alg: "getHeader/getHeaderRaw (9 names ×2)",
