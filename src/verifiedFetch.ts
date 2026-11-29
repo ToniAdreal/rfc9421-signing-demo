@@ -137,9 +137,13 @@ import {
 } from "./nodeHttp.js";
 import {
   verifyAllResponseLabels,
+  verifyAllResponseLabelsAsync,
   verifyResponse,
+  verifyResponseAsync,
   type VerifyAllResponseOptions,
+  type VerifyAllResponseOptionsAsync,
   type VerifyResponseOptions,
+  type VerifyResponseOptionsAsync,
 } from "./response.js";
 import { assertNoUnknownOptions, signRequest, type SignOptions } from "./sign.js";
 import type { VerifyResult } from "./verify.js";
@@ -226,6 +230,43 @@ export type VerifiedFetchVerifyOptions = Omit<
    * existing single-label `verifyResponse` behavior is unchanged.
    */
   verifyAllLabels?: Omit<VerifyAllResponseOptions, "request">;
+  /**
+   * Async verification options (backlog #1475). When present, the
+   * response is verified with `verifyResponseAsync` — or, when
+   * `verifyAllLabels` is set inside it, with
+   * `verifyAllResponseLabelsAsync` — so the `keyResolver` (and, in
+   * multi-label mode, the per-label `keyResolvers`) may be
+   * asynchronous: a JWKS endpoint fetched on demand, a Vault, a
+   * KMS. A synchronous resolver keeps working here too
+   * (`AsyncKeyResolver` accepts a sync return), exactly as through
+   * `verifyResponseAsync` itself. This is the client-side mirror of
+   * the `createVerifiedFetchHandlerAsync` split (#1466): the async
+   * entry points are the superset, the sync ones stay untouched.
+   *
+   * Fail-closed shape, mirroring the multi-label rule: setting
+   * `verifyAsync` means *every* verification option goes inside
+   * it — any other field left on the outer `verify` object is
+   * rejected before any network happens, because the sync path
+   * never reads it — and `verifyAsync` and the sync
+   * `verifyAllLabels` are mutually exclusive (multi-label async
+   * options go in `verifyAsync.verifyAllLabels`, never both). The
+   * pre-flight dry run is awaited the same way the live call is:
+   * the single-label dry run is over the synthetic unsigned
+   * response and never calls the resolver; the multi-label dry run
+   * may consult the dry-run label's resolver once for the bogus
+   * signature, as the sync multi-label dry run may.
+   */
+  verifyAsync?: Omit<VerifyResponseOptionsAsync, "request"> & {
+    /**
+     * Multi-label async verification options. When present, the
+     * response is verified with `verifyAllResponseLabelsAsync`
+     * instead — the async mirror of `verifyAllLabels` above, with
+     * the same fail-closed rules: every verification option goes
+     * inside it, and any other field left on the `verifyAsync`
+     * object is rejected before any network happens.
+     */
+    verifyAllLabels?: Omit<VerifyAllResponseOptionsAsync, "request">;
+  };
 };
 
 /**
@@ -589,10 +630,18 @@ const VERIFY_ALL_OPTIONS_VALIDATION_SIGNATURE =
  * required label when one is named (a required label with no key
  * source must fail the pre-flight, not the first live call), else
  * the first label named in a per-label key map, else `"dryrun"`.
- * Mirrors `dryRunLabelForVerifyAll` in `nodeHttp.ts`.
+ * Mirrors `dryRunLabelForVerifyAll` in `nodeHttp.ts`. The parameter
+ * is the structural shape both the sync and the async multi-label
+ * options satisfy — only the map keys are read, never the values —
+ * so one function serves both pre-flights (backlog #1475).
  */
 function dryRunLabelForVerifyAllResponse(
-  allOpts: Omit<VerifyAllResponseOptions, "request">,
+  allOpts: {
+    requiredLabels?: readonly string[];
+    keys?: Record<string, unknown>;
+    keyResolvers?: Record<string, unknown>;
+    candidateKeysByLabel?: Record<string, unknown>;
+  },
 ): string {
   if (allOpts.requiredLabels !== undefined && allOpts.requiredLabels.length > 0)
     return allOpts.requiredLabels[0] as string;
@@ -675,6 +724,192 @@ function assertVerifyAllOptionsPreflight(
       );
     const label = dryRunLabelForVerifyAllResponse(allOpts);
     const results = verifyAllResponseLabels(
+      {
+        status: VERIFY_OPTIONS_VALIDATION_RESPONSE.status,
+        headers: {
+          "signature-input":
+            VERIFY_ALL_OPTIONS_VALIDATION_SIGNATURE_INPUT.replace(
+              "dryrun",
+              label,
+            ),
+          signature: VERIFY_ALL_OPTIONS_VALIDATION_SIGNATURE.replace(
+            "dryrun",
+            label,
+          ),
+        },
+        body: "",
+      },
+      { ...allOpts, request },
+    );
+    if (results.length > 0 && results.every((r) => r.ok))
+      throw new Error(
+        "dry-run verification returned unexpected result: ok",
+      );
+  } catch (e) {
+    if (
+      e instanceof Error &&
+      e.message.startsWith("verifiedFetch: invalid verify options:")
+    )
+      throw e;
+    throw new Error(
+      `verifiedFetch: invalid verify options: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
+ * Validate `opts.verify.verifyAsync` at call time, before any
+ * network happens — the async twin of `assertVerifyOptionsPreflight`
+ * (backlog #1475), mirroring it step for step with
+ * `verifyResponseAsync` in place of `verifyResponse`. A
+ * misconfigured async verifier must fail here, never after the peer
+ * has already answered. When `verifyAllLabels` is set inside
+ * `verifyAsync` this delegates to
+ * `assertVerifyAllOptionsPreflightAsync` and returns — the
+ * multi-label async mode has its own pre-flight, exactly as the
+ * sync dispatch routes on `verifyAllLabels`.
+ *
+ * The same two checks cannot ride the dry run and are explicit,
+ * with the same wording the sync side uses: a verifier with no key
+ * source at all, and any verification option left on the outer
+ * `verify` object, which the async path never reads — silently
+ * ignoring a caller's `key` or `now` would be worse than rejecting
+ * it. The dry run has no side effects: it never calls the key
+ * resolver and never touches the replay cache.
+ */
+async function assertVerifyOptionsPreflightAsync(
+  verifyOpts: VerifiedFetchVerifyOptions,
+  request: RequestLike,
+): Promise<void> {
+  try {
+    const asyncOpts = verifyOpts.verifyAsync;
+    if (asyncOpts === null || typeof asyncOpts !== "object")
+      throw new Error(
+        `verifyAsync must be an object, got ${asyncOpts === null ? "null" : typeof asyncOpts}`,
+      );
+    const outerKeys = Object.keys(verifyOpts).filter(
+      (k) => k !== "verifyAsync",
+    );
+    if (outerKeys.length > 0)
+      throw new Error(
+        `verifyAsync is set: pass every verification option inside verifyAsync — ` +
+          `outer verify option${outerKeys.length === 1 ? "" : "s"} ${outerKeys.map((k) => `"${k}"`).join(", ")} ${outerKeys.length === 1 ? "is" : "are"} never read in async mode`,
+      );
+    if (asyncOpts.verifyAllLabels !== undefined) {
+      await assertVerifyAllOptionsPreflightAsync(verifyOpts, request);
+      return;
+    }
+    if (
+      asyncOpts.key === undefined &&
+      asyncOpts.keyResolver === undefined &&
+      asyncOpts.candidateKeys === undefined
+    )
+      throw new Error(
+        "verifyRequest: one of `key`, `keyResolver`, or `candidateKeys` must be provided",
+      );
+    // `verifyAllLabels` is not a `verifyResponseAsync` option: it is
+    // stripped here so an explicitly-`undefined` value cannot trip
+    // the unknown-option check the dry run runs (the multi-label
+    // branch above already handled a set value).
+    const { verifyAllLabels: _verifyAllLabels, ...singleOpts } = asyncOpts;
+    void _verifyAllLabels;
+    const result = await verifyResponseAsync(
+      {
+        status: VERIFY_OPTIONS_VALIDATION_RESPONSE.status,
+        headers: { ...VERIFY_OPTIONS_VALIDATION_RESPONSE.headers },
+      },
+      { ...singleOpts, request },
+    );
+    if (result.ok || result.code !== "MISSING_SIGNATURE_INPUT")
+      throw new Error(
+        `dry-run verification returned unexpected result: ${result.ok ? "ok" : result.code ?? "no code"}`,
+      );
+  } catch (e) {
+    if (
+      e instanceof Error &&
+      e.message.startsWith("verifiedFetch: invalid verify options:")
+    )
+      throw e;
+    throw new Error(
+      `verifiedFetch: invalid verify options: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
+ * Validate `opts.verify.verifyAsync.verifyAllLabels` at call time,
+ * before any network happens — the async twin of
+ * `assertVerifyAllOptionsPreflight` (backlog #1475), mirroring it
+ * step for step with `verifyAllResponseLabelsAsync` in place of
+ * `verifyAllResponseLabels`. A misconfigured multi-label async
+ * verifier must fail here, never after the peer has already
+ * answered.
+ *
+ * Four checks cannot ride the dry run and are explicit, with the
+ * same wording the sync side uses: a verifier with no key source at
+ * all; an empty `requiredLabels` (omit it to require every label
+ * present on the wire); any verification option left on the outer
+ * `verify` object, which the async path never reads; and any
+ * verification option left on the `verifyAsync` object outside
+ * `verifyAllLabels`, which the multi-label async path never reads.
+ *
+ * The dry run has one accepted side effect: a `keyResolver` for the
+ * dry-run label may be consulted once for the bogus signature, as in
+ * the sync multi-label dry run — awaited here, so a slow resolver
+ * cannot leave the pre-flight hanging. It never touches the replay
+ * cache (the canned signature carries no nonce).
+ */
+async function assertVerifyAllOptionsPreflightAsync(
+  verifyOpts: VerifiedFetchVerifyOptions,
+  request: RequestLike,
+): Promise<void> {
+  try {
+    const asyncOpts = verifyOpts.verifyAsync;
+    if (asyncOpts === null || typeof asyncOpts !== "object")
+      throw new Error(
+        `verifyAsync must be an object, got ${asyncOpts === null ? "null" : typeof asyncOpts}`,
+      );
+    const outerKeys = Object.keys(verifyOpts).filter(
+      (k) => k !== "verifyAsync",
+    );
+    if (outerKeys.length > 0)
+      throw new Error(
+        `verifyAsync is set: pass every verification option inside verifyAsync — ` +
+          `outer verify option${outerKeys.length === 1 ? "" : "s"} ${outerKeys.map((k) => `"${k}"`).join(", ")} ${outerKeys.length === 1 ? "is" : "are"} never read in async mode`,
+      );
+    const allOpts = asyncOpts.verifyAllLabels;
+    if (allOpts === null || typeof allOpts !== "object")
+      throw new Error(
+        `verifyAllLabels must be an object, got ${allOpts === null ? "null" : typeof allOpts}`,
+      );
+    const asyncOuterKeys = Object.keys(asyncOpts).filter(
+      (k) => k !== "verifyAllLabels",
+    );
+    if (asyncOuterKeys.length > 0)
+      throw new Error(
+        `verifyAllLabels is set: pass every verification option inside verifyAllLabels — ` +
+          `async verify option${asyncOuterKeys.length === 1 ? "" : "s"} ${asyncOuterKeys.map((k) => `"${k}"`).join(", ")} ${asyncOuterKeys.length === 1 ? "is" : "are"} never read in multi-label mode`,
+      );
+    if (
+      allOpts.key === undefined &&
+      allOpts.keyResolver === undefined &&
+      allOpts.candidateKeys === undefined &&
+      allOpts.keys === undefined &&
+      allOpts.keyResolvers === undefined &&
+      allOpts.candidateKeysByLabel === undefined
+    )
+      throw new Error(
+        "verifyRequest: one of `key`, `keyResolver`, or `candidateKeys` must be provided",
+      );
+    if (
+      allOpts.requiredLabels !== undefined &&
+      allOpts.requiredLabels.length === 0
+    )
+      throw new Error(
+        "verifyAllLabels: `requiredLabels` must not be empty — omit it to require every label present on the wire",
+      );
+    const label = dryRunLabelForVerifyAllResponse(allOpts);
+    const results = await verifyAllResponseLabelsAsync(
       {
         status: VERIFY_OPTIONS_VALIDATION_RESPONSE.status,
         headers: {
@@ -961,7 +1196,16 @@ async function readResponseBodyCapped(
  * aborted` — so a cancelled call never signs, never fetches, and
  * never verifies. Fetch-layer errors pass through untouched. See the module
  * docstring for the full contract (non-2xx, binary bodies, the body
- * cap, trailers, cancellation).
+ * cap, trailers, cancellation). Asynchronous key resolution
+ * (backlog #1475): pass `verify.verifyAsync` (exactly the
+ * `verifyResponseAsync` options, minus `request`, with an optional
+ * `verifyAllLabels` inside it for the multi-label async path) when
+ * the response key comes from an async lookup — a JWKS endpoint
+ * fetched on demand, a Vault, a KMS. A synchronous resolver keeps
+ * working there too. Setting `verifyAsync` means every verification
+ * option goes inside it: any other field on the outer `verify`
+ * object, and `verifyAllLabels` beside `verifyAsync`, are
+ * configuration errors thrown before any network happens.
  *
  * The overloads pin the returned body type to the requested mode:
  * `responseBody: "bytes"` returns a `Buffer`, anything else a
@@ -1058,6 +1302,20 @@ export async function verifiedFetch(
     throw new Error(
       'verifiedFetch: "verify.request" is managed by verifiedFetch — the response is anchored to the request this call just signed; pass no request',
     );
+  // The same guard for the async form (backlog #1475): the type
+  // already omits `request` from `verifyAsync` (and from
+  // `verifyAsync.verifyAllLabels`), this is for JavaScript callers.
+  // The `verifyAllLabels` case needs no separate guard: like the
+  // sync multi-label path, the live call spreads the label options
+  // with `request: signed` last, so a caller-supplied request there
+  // is overwritten, never honored.
+  if (
+    (opts.verify.verifyAsync as VerifyResponseOptionsAsync | undefined)
+      ?.request !== undefined
+  )
+    throw new Error(
+      'verifiedFetch: "verify.verifyAsync.request" is managed by verifiedFetch — the response is anchored to the request this call just signed; pass no request',
+    );
   // The redirect policy lives on `opts`, never in `init`: a caller
   // that passes `init.redirect` (the fetch-init spelling) used to
   // have it silently dropped while the default fetch followed the
@@ -1096,8 +1354,13 @@ export async function verifiedFetch(
 
   // Verifier pre-flight, also before any network: a misconfigured
   // verifier throws here, never after the peer has answered. The
-  // multi-label pre-flight runs when `verifyAllLabels` is set.
-  if (opts.verify.verifyAllLabels !== undefined)
+  // multi-label pre-flight runs when `verifyAllLabels` is set; the
+  // async pre-flight runs when `verifyAsync` is set (backlog #1475),
+  // awaited so a slow resolver in the multi-label dry run cannot
+  // leave the pre-flight hanging.
+  if (opts.verify.verifyAsync !== undefined)
+    await assertVerifyOptionsPreflightAsync(opts.verify, signed);
+  else if (opts.verify.verifyAllLabels !== undefined)
     assertVerifyAllOptionsPreflight(opts.verify, signed);
   else assertVerifyOptionsPreflight(opts.verify, signed);
 
@@ -1234,6 +1497,84 @@ export async function verifiedFetch(
     request: signed,
     finalUrl,
   });
+  const asyncOpts = opts.verify.verifyAsync;
+  if (asyncOpts !== undefined) {
+    // Async mode (backlog #1475): the response is verified with the
+    // async entry points, so the key resolver may be asynchronous
+    // (JWKS fetched on demand, Vault, KMS). The handling below is
+    // the sync handling's twin, duplicated rather than shared so
+    // the sync path stays byte-for-byte what the existing tests pin:
+    // every label must pass, the first failing label's code is the
+    // thrown code, and the full per-label array rides on the error
+    // (and on a successful multi-label result).
+    const asyncAllOpts = asyncOpts.verifyAllLabels;
+    if (asyncAllOpts !== undefined) {
+      const results = await verifyAllResponseLabelsAsync(
+        { ...resLike, status: res.status },
+        { ...asyncAllOpts, request: signed },
+      );
+      if (results.length === 0)
+        throw new VerifyError(
+          "MISSING_SIGNATURE_INPUT",
+          "response carries no signature-input header",
+          { label: "", verifyResults: results },
+        );
+      const failed = results.find((r) => !r.ok);
+      if (failed !== undefined)
+        throw new VerifyError(
+          failed.code ?? "VERIFICATION_ERROR",
+          failed.reason ?? "verification failed",
+          {
+            label: failed.label,
+            keyId: failed.keyId,
+            alg: failed.alg,
+            nonce: failed.nonce,
+            tag: failed.tag,
+            created: failed.created,
+            expires: failed.expires,
+            verifyResults: results,
+          },
+        );
+      return {
+        response: res,
+        body: responseBody === "bytes" ? bodyBuf : bodyBuf.toString("utf8"),
+        verifyResult: { ok: true, label: "", perLabelResults: results },
+        verifyResults: results,
+        finalUrl,
+      };
+    }
+    // `verifyAllLabels` is not a `verifyResponseAsync` option: it is
+    // stripped here so an explicitly-`undefined` value cannot trip
+    // the unknown-option check (a set value took the multi-label
+    // branch above).
+    const { verifyAllLabels: _verifyAllLabels, ...asyncSingleOpts } =
+      asyncOpts;
+    void _verifyAllLabels;
+    const asyncVerifyResult = await verifyResponseAsync(
+      { ...resLike, status: res.status },
+      { ...asyncSingleOpts, request: signed },
+    );
+    if (!asyncVerifyResult.ok)
+      throw new VerifyError(
+        asyncVerifyResult.code ?? "VERIFICATION_ERROR",
+        asyncVerifyResult.reason ?? "verification failed",
+        {
+          label: asyncVerifyResult.label,
+          keyId: asyncVerifyResult.keyId,
+          alg: asyncVerifyResult.alg,
+          nonce: asyncVerifyResult.nonce,
+          tag: asyncVerifyResult.tag,
+          created: asyncVerifyResult.created,
+          expires: asyncVerifyResult.expires,
+        },
+      );
+    return {
+      response: res,
+      body: responseBody === "bytes" ? bodyBuf : bodyBuf.toString("utf8"),
+      verifyResult: asyncVerifyResult,
+      finalUrl,
+    };
+  }
   const allOpts = opts.verify.verifyAllLabels;
   if (allOpts !== undefined) {
     // Multi-label mode: every label must pass before the response is

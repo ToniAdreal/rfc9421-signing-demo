@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3194 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3207 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2093,6 +2093,25 @@ failure. Every verification option goes inside `verifyAllLabels` — any
 other field left on the outer `verify` object is rejected before any
 network happens, because the multi-label path never reads it. Without
 `verifyAllLabels`, the single-label behavior above is unchanged.
+
+Asynchronous key resolution: set `verify.verifyAsync` (exactly the
+`verifyResponseAsync` options, minus `request`) when the response key
+comes from an async lookup — a JWKS endpoint fetched on demand, a
+Vault, a KMS — with an optional `verifyAllLabels` inside it for the
+multi-label async path (the `verifyAllResponseLabelsAsync` options,
+minus `request`). A synchronous resolver keeps working there too.
+Setting `verifyAsync` means every verification option goes inside
+it: any other field left on the outer `verify` object is rejected
+before any network happens, and `verifyAsync` beside the sync
+`verifyAllLabels` is rejected the same way — the async multi-label
+options go inside `verifyAsync.verifyAllLabels`. The pre-flight dry
+run is awaited the same way the live call is: the single-label dry
+run never calls the resolver, and the multi-label dry run may consult
+the dry-run label's resolver once for the bogus signature, as the
+sync multi-label dry run may. The library sets no timeout on the
+resolver — bound its latency in the resolver's own layer (see the
+async-verification section). Without `verifyAsync`, the sync behavior
+above is unchanged.
 
 Signing responses directly, without assembling a `RequestLike` —
 `signResponse` / `verifyResponse` (thin wrappers, zero new
@@ -6008,7 +6027,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3194 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3207 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
