@@ -141,6 +141,7 @@ export {
 export type { StructuredFieldType } from "./structuredFields.js";
 export {
   createVerifiedFetchHandler,
+  createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
   createVerifiedHandlerAsync,
   DEFAULT_MAX_BODY_BYTES,
@@ -172,6 +173,7 @@ export type {
 } from "./response.js";
 export type {
   CreateVerifiedFetchHandlerOptions,
+  CreateVerifiedFetchHandlerOptionsAsync,
   CreateVerifiedHandlerOptions,
   CreateVerifiedHandlerOptionsAsync,
   FetchRequestLike,

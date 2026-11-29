@@ -43,7 +43,9 @@
  * `createVerifiedFetchHandler` is the fetch twin of
  * `createVerifiedHandler` — the same buffer→adapt→verify→401 loop
  * returning `(req: Request) => Promise<Response>` for runtimes with
- * no `IncomingMessage`.
+ * no `IncomingMessage`. `createVerifiedFetchHandlerAsync` is the
+ * same loop with the key lookup awaited (`verifyRequestAsync` /
+ * `verifyAllLabelsAsync`), for resolvers that fetch a key on demand.
  * The `node:http` import below is type-only (erased at
  * compile time): the runtime dependency count stays zero.
  */
@@ -2267,6 +2269,23 @@ export interface CreateVerifiedFetchHandlerOptions {
 }
 
 /**
+ * Options for `createVerifiedFetchHandlerAsync`: exactly
+ * `CreateVerifiedFetchHandlerOptions`, except the multi-label verifier
+ * takes the async shape — `verifyAllLabels` is
+ * `Omit<VerifyAllOptionsAsync, "label">`, so per-label `keyResolvers`
+ * (and the global `keyResolver` fallback) may be asynchronous. The
+ * single-label `verifyOpts` of `createVerifiedFetchHandlerAsync` is a
+ * `VerifyOptionsAsync` for the same reason. Every other key —
+ * `maxBodyBytes`, `signResponse`, `signResponses` — keeps its sync
+ * meaning: response signing stays synchronous, only the request-side
+ * key lookup is awaited.
+ */
+export interface CreateVerifiedFetchHandlerOptionsAsync
+  extends Omit<CreateVerifiedFetchHandlerOptions, "verifyAllLabels"> {
+  verifyAllLabels?: Omit<VerifyAllOptionsAsync, "label">;
+}
+
+/**
  * The wrapper's rejection shape: exactly `{ error, code }` as JSON,
  * no `reason`, no stack, no key material — the same body shape
  * `createVerifiedHandler` answers with.
@@ -2571,6 +2590,197 @@ export function createVerifiedFetchHandler(
       } catch {
         // verifyRequest throws only on caller configuration errors
         // (bad key setup) — a server bug, never a client verdict.
+        return fetchErrorResponse(500, "internal error", "INTERNAL_ERROR");
+      }
+      if (!result.ok) {
+        return fetchErrorResponse(
+          401,
+          "signature verification failed",
+          result.code ?? "SIGNATURE_MISMATCH",
+        );
+      }
+    }
+    let response: Response;
+    try {
+      response = await handler(req, result);
+    } catch {
+      // A business handler that throws is a server bug, never a
+      // client verdict — and any partial response it built never
+      // reaches the caller.
+      return fetchErrorResponse(500, "internal error", "INTERNAL_ERROR");
+    }
+    const signing =
+      signOpts !== undefined ? [signOpts] : signOptsList;
+    if (signing !== undefined) {
+      try {
+        return await signFetchResponse(response, signing, requestLike);
+      } catch {
+        // A signing failure at request time (e.g. a covered header
+        // the handler did not set) — the unsigned response never
+        // reaches the caller.
+        return fetchErrorResponse(500, "internal error", "INTERNAL_ERROR");
+      }
+    }
+    return response;
+  };
+}
+
+/**
+ * The asynchronous twin of `createVerifiedFetchHandler`: the same
+ * buffer→adapt→verify→401 loop returning
+ * `(req: Request) => Promise<Response>`, except the per-request
+ * verification awaits `verifyRequestAsync` — or
+ * `verifyAllLabelsAsync` when `opts.verifyAllLabels` is set — so a
+ * `keyid`→key lookup that lives behind an async fetch (a JWKS
+ * endpoint pulled on demand, a Vault, a KMS) can be handed to the
+ * handler directly instead of pre-fetching the key. The single-label
+ * `verifyOpts` is therefore a `VerifyOptionsAsync` and
+ * `opts.verifyAllLabels` an `Omit<VerifyAllOptionsAsync, "label">`;
+ * a synchronous resolver keeps working here unchanged, since
+ * `AsyncKeyResolver` accepts a plain `KeyObject | undefined` return.
+ *
+ * Everything else is step-for-step the sync factory, which is
+ * untouched: the same `maxBodyBytes` cap (413 `BODY_TOO_LARGE`
+ * before any verification runs, the key resolver never called), the
+ * same `fromFetchRequest` adaptation (400 `MALFORMED_REQUEST` when
+ * the request cannot even be adapted), the same 401 body
+ * `{ error: "signature verification failed", code }` — the
+ * `VerifyResult.code`, or the first failing label's code in
+ * multi-label mode — with no `reason`, no stack, no key material,
+ * the same opt-in `signResponse` / `signResponses` response signing
+ * (still synchronous: only the request-side key lookup is awaited),
+ * and the same creation-time validation — a misconfigured verifier
+ * or response signer throws
+ * `createVerifiedFetchHandlerAsync: invalid verifyOpts: …` (or
+ * `… invalid verifyAllLabels: …` /
+ * `… invalid signResponse options: …`) when the handler is built,
+ * never on the first live request. The creation-time dry runs reuse
+ * the sync asserts: the single-label dry run is over an unsigned
+ * request and the multi-label dry run's dummy signature carries no
+ * `keyid`, so neither ever invokes the resolver (see
+ * `assertVerifyOptions` / `assertVerifyAllOptions`).
+ *
+ * Honest limits, as on the sync factory and on
+ * `verifyRequestAsync`: the library sets no timeout on the resolver
+ * — bound its latency in your own layer (see SECURITY.md) — and a
+ * resolver that throws, or resolves to a value that is not a
+ * `KeyObject`, is contained to `VERIFICATION_ERROR` without its
+ * error text, so a backend outage cannot leak its internals into a
+ * 401. The body is held in memory up to the cap, a fetch `Request`
+ * carries no trailers so a covered `;tr` component cannot verify
+ * through this handler, and replay protection still needs an opt-in
+ * `VerifyOptions.replayCache`.
+ */
+export function createVerifiedFetchHandlerAsync(
+  verifyOpts: VerifyOptionsAsync,
+  handler: VerifiedFetchHandler,
+  opts?: CreateVerifiedFetchHandlerOptionsAsync,
+): (req: Request) => Promise<Response> {
+  if (opts !== undefined)
+    assertNoUnknownOptions(
+      opts,
+      VERIFIED_HANDLER_OPTION_KEYS,
+      "createVerifiedFetchHandlerAsync",
+    );
+  const maxBodyBytes = opts?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  if (!Number.isInteger(maxBodyBytes) || maxBodyBytes <= 0)
+    throw new Error(
+      `createVerifiedFetchHandlerAsync: maxBodyBytes must be a positive integer number of bytes, got ${String(opts?.maxBodyBytes)}`,
+    );
+  assertVerifyOptions(verifyOpts, "createVerifiedFetchHandlerAsync");
+  const signOpts = opts?.signResponse;
+  const signOptsList = opts?.signResponses;
+  if (signOpts !== undefined && signOptsList !== undefined)
+    throw new Error(
+      "createVerifiedFetchHandlerAsync: signResponse and signResponses are mutually exclusive — pass one of them",
+    );
+  if (signOpts !== undefined)
+    assertSignResponseOptions(
+      signOpts,
+      "signResponse",
+      "createVerifiedFetchHandlerAsync",
+    );
+  if (signOptsList !== undefined)
+    assertSignResponsesOptions(signOptsList, "createVerifiedFetchHandlerAsync");
+  const allOpts = opts?.verifyAllLabels;
+  if (allOpts !== undefined)
+    assertVerifyAllOptions(allOpts, "createVerifiedFetchHandlerAsync");
+
+  return async (req: Request): Promise<Response> => {
+    let read: FetchBodyRead;
+    try {
+      read = await readFetchBody(req, maxBodyBytes);
+    } catch {
+      // `readFetchBody` guards its own stream errors, so this only
+      // fires for a caller bug (e.g. a non-Request object): still a
+      // read failure, never a signature verdict.
+      return fetchErrorResponse(
+        500,
+        "failed to read request body",
+        "BODY_READ_FAILED",
+      );
+    }
+    if (!read.ok) {
+      return fetchErrorResponse(
+        read.code === "BODY_TOO_LARGE" ? 413 : 500,
+        read.code === "BODY_TOO_LARGE"
+          ? "request body too large"
+          : "failed to read request body",
+        read.code,
+      );
+    }
+    let requestLike: RequestLike;
+    try {
+      requestLike = fromFetchRequest(req, read.body);
+    } catch {
+      // A real fetch `Request` always carries method/url; a missing
+      // host (e.g. an origin-form test double without one) is the
+      // realistic miss — the request cannot even be adapted, so it is
+      // malformed, not a signature verdict.
+      return fetchErrorResponse(400, "malformed request", "MALFORMED_REQUEST");
+    }
+    let result: VerifyResult;
+    if (allOpts !== undefined) {
+      // Multi-label mode: every label must pass before the business
+      // handler runs. An unsigned request yields no results at all
+      // (unless requiredLabels synthesizes failures), and an empty
+      // result set must not pass an `every` check vacuously — it is
+      // a missing signature, answered 401 like the single-label
+      // path. The first failing label's code is the 401 code, so a
+      // stripped co-signature (`MISSING_REQUIRED_LABEL`) and a
+      // tampered one (`SIGNATURE_MISMATCH`) are distinguishable.
+      let results: VerifyResult[];
+      try {
+        results = await verifyAllLabelsAsync(requestLike, allOpts);
+      } catch {
+        // verifyAllLabelsAsync throws only on caller configuration
+        // errors (bad per-label key setup) — a server bug, never a
+        // client verdict.
+        return fetchErrorResponse(500, "internal error", "INTERNAL_ERROR");
+      }
+      const failed = results.find((r) => !r.ok);
+      if (results.length === 0) {
+        return fetchErrorResponse(
+          401,
+          "signature verification failed",
+          "MISSING_SIGNATURE_INPUT",
+        );
+      }
+      if (failed !== undefined) {
+        return fetchErrorResponse(
+          401,
+          "signature verification failed",
+          failed.code ?? "SIGNATURE_MISMATCH",
+        );
+      }
+      result = { ok: true, label: "", perLabelResults: results };
+    } else {
+      try {
+        result = await verifyRequestAsync(requestLike, verifyOpts);
+      } catch {
+        // verifyRequestAsync throws only on caller configuration
+        // errors (bad key setup) — a server bug, never a client
+        // verdict.
         return fetchErrorResponse(500, "internal error", "INTERNAL_ERROR");
       }
       if (!result.ok) {

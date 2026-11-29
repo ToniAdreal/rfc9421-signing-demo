@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3168 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3181 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -1892,6 +1892,23 @@ matter), and the request body stream is consumed by verification — the
 `Request` the business handler receives cannot be re-read for its body
 (see SECURITY.md).
 
+When the signing key lives behind an async lookup, use
+`createVerifiedFetchHandlerAsync` instead — the same loop with the key
+lookup awaited (`verifyRequestAsync`, or `verifyAllLabelsAsync` when
+`verifyAllLabels` is set), so a JWKS endpoint fetched on demand, a
+Vault, or a KMS can be handed to the fetch handler directly. The
+single-label `verifyOpts` is a `VerifyOptionsAsync` and
+`opts.verifyAllLabels` an `Omit<VerifyAllOptionsAsync, "label">`; a
+synchronous resolver keeps working here unchanged. The 400/401/413/500
+mapping, the creation-time validation (errors name
+`createVerifiedFetchHandlerAsync`), and the opt-in response signing
+are all identical to the sync factory — response signing stays
+synchronous, only the request-side key lookup is awaited — and a
+resolver that throws, or resolves to a value that is not a `KeyObject`,
+is contained to `VERIFICATION_ERROR` without its error text. There is
+no timeout on the resolver: bound its latency in your own layer (see
+SECURITY.md).
+
 Verifying signed *responses* with a Node `http` client — the
 receive→verify chain via `fromNodeResponse`:
 
@@ -2796,7 +2813,9 @@ values. Without a request to bind to, keep using the request-side API
   the request it just verified. The request body stream is consumed
   by verification, and a fetch `Request` carries no trailers, so a
   covered `;tr` component cannot verify through this handler. See the
-  Quickstart fetch handler example.
+  Quickstart fetch handler example. `createVerifiedFetchHandlerAsync`
+  is the same loop with the key lookup awaited (`verifyRequestAsync` /
+  `verifyAllLabelsAsync`), for keys behind an async lookup.
 - **Node http client adapter**: `fromNodeResponse(res, body, opts?)`
   normalizes a client's received `http.IncomingMessage` into a
   `RequestLike` (response `statusCode` bound via `@status`, same header
@@ -5969,7 +5988,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3168 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3181 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
