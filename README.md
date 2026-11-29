@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3165 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3168 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -441,7 +441,12 @@ refused with `KEY_RESOLUTION_FAILED`, a never-served keyid is
 refused with the same code, and a throwing async resolver is
 contained to `VERIFICATION_ERROR` without copying its own error
 into the verdict; only keyids, call counts and outcomes are
-printed, never key bytes.
+printed, never key bytes. A response-side twin closes the demo:
+the same rotation shape over `verifyResponseAsync` — a signed
+settlement response verifies through a counting async resolver
+(each call awaits one `setImmediate` tick first), the resolver
+rotates to a new keyid and the re-signed response verifies, and
+the retired old keyid is refused with `KEY_RESOLUTION_FAILED`.
 
 ```bash
 npm run demo
@@ -650,7 +655,11 @@ resolves and verifies before the rotation, the new keyid resolves
 and verifies after it, the retired old keyid and a never-served
 keyid are both refused with `KEY_RESOLUTION_FAILED`, and a
 throwing async resolver is contained to `VERIFICATION_ERROR`
-without copying its own error into the verdict.
+without copying its own error into the verdict. A response-side
+twin closes the demo over `verifyResponseAsync`: the same
+rotation shape on a signed settlement response — the old keyid
+verifies, the new keyid verifies after the rotation, and the
+retired old keyid is refused with `KEY_RESOLUTION_FAILED`.
 
 ```ts
 const result = await verifyRequestAsync(signed, {
@@ -2173,6 +2182,8 @@ const results = await verifyAllResponseLabelsAsync(dual, {
   },
 });
 ```
+
+The CLI demo (`npm run demo`) closes with a response-side twin of the request async-keyResolver segment: the same keyid rotation shape over `verifyResponseAsync` on a signed settlement response — the old keyid verifies, the new keyid verifies after the rotation, and the retired old keyid is refused with `KEY_RESOLUTION_FAILED`.
 
 Honest limit, with one opt-in exception: response signing covers
 response components only, unless the caller attaches the triggering
@@ -5958,7 +5969,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3165 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3168 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

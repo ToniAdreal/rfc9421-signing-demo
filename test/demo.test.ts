@@ -67,11 +67,13 @@ import {
   resolveComponent,
   secretKey,
   signRequest,
+  signResponse,
   signatureInputValue,
   verifyRequest,
   verifyRequestAsync,
   verifyAllLabels,
   verifyResponse,
+  verifyResponseAsync,
   type NonceStore,
   type VerifyResult,
 } from "../src/index.js";
@@ -264,6 +266,14 @@ import {
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_KEY_ID,
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_NONCE,
   DEMO_ASYNC_KEY_RESOLVER_UNRESOLVED_CODE,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_NEW,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_OLD,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_RETIRED,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE,
+  DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE,
   DEMO_JWKS_FETCHED_AT_SEC,
   DEMO_JWKS_URL,
   DEMO_HMAC_GUARD_ACCEPTED,
@@ -14487,8 +14497,9 @@ test("demo async keyResolver segment lines print the rotation, the retired and u
     l.startsWith("JWKS single-flight refresh:"),
   );
   assert.ok(singleFlightIdx !== -1 && headerIdx !== -1);
-  // The segment sits after the JWKS single-flight segment and is
-  // the last one in the demo.
+  // The segment sits after the JWKS single-flight segment — and
+  // the response-side async-keyResolver twin follows it (backlog
+  // #1463), so the request segment is no longer the last one.
   assert.ok(singleFlightIdx < headerIdx);
   assert.equal(lines[headerIdx - 1], "");
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 6), [
@@ -14499,7 +14510,10 @@ test("demo async keyResolver segment lines print the rotation, the retired and u
     `Unknown keyid "${DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_KEY_ID}": FAILED (code KEY_RESOLUTION_FAILED: keyid "${DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_KEY_ID}" could not be resolved to a key)`,
     `Throwing async resolver: FAILED (code VERIFICATION_ERROR: key resolver threw an error) — the resolver's own error is never copied into the verdict`,
   ]);
-  assert.equal(headerIdx + 6, lines.length);
+  assert.equal(lines[headerIdx + 6], "");
+  assert.ok(
+    lines[headerIdx + 7].startsWith("Asynchronous response keyResolver:"),
+  );
 
   // Deterministic double run: only keyids, counts and outcomes
   // are printed — never fresh key material — so the segment's
@@ -14594,4 +14608,200 @@ test("demo async keyResolver rotation re-derived outside the demo with a fresh r
   assert.equal(throwingResult.code, "VERIFICATION_ERROR");
   assert.equal(throwingResult.reason, "key resolver threw an error");
   assert.doesNotMatch(throwingResult.reason ?? "", /re-derived keystore/);
+});
+
+test("demo async response keyResolver segment resolves the old key, rotates to the new key, and refuses the retired keyid", async () => {
+  const {
+    asyncResponseKeyResolverOldVerification,
+    asyncResponseKeyResolverNewVerification,
+    asyncResponseKeyResolverRetiredVerification,
+    asyncResponseKeyResolverCallsAfterOld,
+    asyncResponseKeyResolverCallsAfterNew,
+    asyncResponseKeyResolverCallsAfterRetired,
+  } = await runDemo();
+
+  // The fixtures are the literals pinned in src/demo.ts — the
+  // test pins them again here so a drift in either place fails
+  // loudly.
+  assert.equal(
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID,
+    "demo-async-response-old-1",
+  );
+  assert.equal(
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID,
+    "demo-async-response-new-1",
+  );
+  assert.equal(
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE,
+    "demo-async-response-nonce-old-001",
+  );
+  assert.equal(
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE,
+    "demo-async-response-nonce-new-001",
+  );
+  assert.equal(DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_OLD, 1);
+  assert.equal(DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_NEW, 2);
+  assert.equal(DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_RETIRED, 3);
+  assert.equal(
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE,
+    "KEY_RESOLUTION_FAILED",
+  );
+
+  // Pre-rotation: the old keyid resolves and the response verifies.
+  assert.equal(asyncResponseKeyResolverOldVerification.ok, true);
+  assert.equal(
+    asyncResponseKeyResolverOldVerification.keyId,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID,
+  );
+  assert.equal(asyncResponseKeyResolverOldVerification.alg, "ed25519");
+  assert.equal(
+    asyncResponseKeyResolverOldVerification.nonce,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE,
+  );
+  assert.equal(
+    asyncResponseKeyResolverCallsAfterOld,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_OLD,
+  );
+
+  // Post-rotation: the new keyid resolves and the re-signed
+  // response verifies.
+  assert.equal(asyncResponseKeyResolverNewVerification.ok, true);
+  assert.equal(
+    asyncResponseKeyResolverNewVerification.keyId,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID,
+  );
+  assert.equal(asyncResponseKeyResolverNewVerification.alg, "ed25519");
+  assert.equal(
+    asyncResponseKeyResolverNewVerification.nonce,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE,
+  );
+  assert.equal(
+    asyncResponseKeyResolverCallsAfterNew,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_NEW,
+  );
+
+  // The retired old keyid no longer resolves after the rotation.
+  assert.equal(asyncResponseKeyResolverRetiredVerification.ok, false);
+  assert.equal(
+    asyncResponseKeyResolverRetiredVerification.code,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE,
+  );
+  assert.equal(
+    asyncResponseKeyResolverRetiredVerification.reason,
+    `keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" could not be resolved to a key`,
+  );
+  assert.equal(
+    asyncResponseKeyResolverCallsAfterRetired,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_RETIRED,
+  );
+});
+
+test("demo async response keyResolver segment lines print the rotation and the retired refusal — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const out = lines.join("\n");
+
+  assert.match(
+    out,
+    /Asynchronous response keyResolver: verifyResponseAsync awaits the resolver/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous response keyResolver:"),
+  );
+  const requestIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous keyResolver:"),
+  );
+  assert.ok(requestIdx !== -1 && headerIdx !== -1);
+  // The segment sits after the request-side async-keyResolver
+  // segment and is the last one in the demo.
+  assert.ok(requestIdx < headerIdx);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 4), [
+    "Asynchronous response keyResolver: verifyResponseAsync awaits the resolver — a signed settlement response verifies through the same async hop as a request, and a key rotation is just the resolver returning a different key on the next call",
+    `Async response keyResolver (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}"): OK (label sig1, keyid="${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}", alg="ed25519", nonce="${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE}") — resolved after 1 async call`,
+    `Key rotation: the resolver now serves the new keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID}" — async response keyResolver (new keyid): OK (label sig1, keyid="${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID}", alg="ed25519", nonce="${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE}") — resolved after 2 async calls`,
+    `Retired keyid re-presented (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" after rotation): FAILED (code KEY_RESOLUTION_FAILED: keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" could not be resolved to a key) — the old key no longer resolves`,
+  ]);
+  assert.equal(headerIdx + 4, lines.length);
+
+  // Deterministic double run: only keyids, counts and outcomes
+  // are printed — never fresh key material — so the segment's
+  // lines are byte-identical between runs.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Asynchronous response keyResolver:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 4),
+    lines.slice(headerIdx, headerIdx + 4),
+  );
+});
+
+test("demo async response keyResolver rotation re-derived outside the demo with a fresh resolver", async () => {
+  // Re-derive the segment's shape independently, outside the
+  // demo: a fresh async resolver with the same generation rule
+  // must give the same code/count pattern — the rotation is
+  // library behavior, not a demo print artifact.
+  const oldPair = generateEd25519KeyPair();
+  const newPair = generateEd25519KeyPair();
+  let calls = 0;
+  let generation = 0;
+  const resolver = async (keyId: string) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    calls++;
+    if (generation === 0)
+      return keyId === DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID
+        ? oldPair.publicKey
+        : undefined;
+    return keyId === DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID
+      ? newPair.publicKey
+      : undefined;
+  };
+  const response = (keyId: string, key: KeyObject, nonce: string) =>
+    signResponse(
+      {
+        status: DEMO_GATEWAY_RESPONSE_STATUS,
+        headers: { "content-type": "application/json" },
+        body: DEMO_GATEWAY_RESPONSE_BODY,
+      },
+      {
+        keyId,
+        alg: "ed25519",
+        key,
+        created: DEMO_CREATED,
+        nonce,
+      },
+    );
+  const oldSigned = response(
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID,
+    oldPair.privateKey,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE,
+  );
+  const oldResult = await verifyResponseAsync(oldSigned, {
+    keyResolver: resolver,
+    now: DEMO_CREATED + 60,
+  });
+  assert.equal(oldResult.ok, true);
+  assert.equal(calls, 1);
+
+  generation = 1;
+  const newSigned = response(
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID,
+    newPair.privateKey,
+    DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE,
+  );
+  const newResult = await verifyResponseAsync(newSigned, {
+    keyResolver: resolver,
+    now: DEMO_CREATED + 60,
+  });
+  assert.equal(newResult.ok, true);
+  assert.equal(calls, 2);
+
+  const retiredResult = await verifyResponseAsync(oldSigned, {
+    keyResolver: resolver,
+    now: DEMO_CREATED + 60,
+  });
+  assert.equal(retiredResult.ok, false);
+  assert.equal(retiredResult.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(calls, 3);
 });

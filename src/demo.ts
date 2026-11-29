@@ -1518,7 +1518,17 @@
  * (the same containment rules `test/verifyRequestAsync.test.ts`
  * pins). Only keyids, counts and outcomes are printed, never key
  * bytes, so the segment's printed lines are identical between
- * runs.
+ * runs. A response-side twin closes the demo: the same rotation
+ * shape over `verifyResponseAsync` — a signed settlement response
+ * verifies through a counting async resolver (each call awaits
+ * one `setImmediate` tick first, so the async hop is real), the
+ * resolver then rotates to a new keyid and the re-signed response
+ * verifies, while the retired old keyid is refused with
+ * `KEY_RESOLUTION_FAILED`. Outside the printed lines the demo
+ * asserts every verification, code, reason and call count equals
+ * the hand-pinned `DEMO_ASYNC_RESPONSE_KEY_RESOLVER_*`
+ * expectations (the same containment rules
+ * `test/verifyResponseAsync.test.ts` pins).
  *
  * Usage: `npm run demo` (builds with tsc, then runs node on the compiled
  * output). Zero runtime dependencies: this file only imports the library
@@ -1629,6 +1639,7 @@ import {
   verifyRequestAsync,
   verifyRequestOrThrow,
   verifyResponse,
+  verifyResponseAsync,
   verifyResponseOrThrow,
   type ContentDigestAlg,
   type Ed25519PublicJwk,
@@ -4688,6 +4699,28 @@ export const DEMO_ASYNC_KEY_RESOLVER_THROWING_CODE = "VERIFICATION_ERROR";
 /** Pinned `reason` for the throwing async resolver (the library's own wording, never the resolver's error). */
 export const DEMO_ASYNC_KEY_RESOLVER_THROWING_REASON =
   "key resolver threw an error";
+
+/** Key id the async-response-keyResolver segment's pre-rotation response carries. */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID =
+  "demo-async-response-old-1";
+/** Key id the async-response-keyResolver segment's post-rotation response carries. */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID =
+  "demo-async-response-new-1";
+/** Nonce of the async-response-keyResolver segment's pre-rotation response. */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE =
+  "demo-async-response-nonce-old-001";
+/** Nonce of the async-response-keyResolver segment's post-rotation response. */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE =
+  "demo-async-response-nonce-new-001";
+/** Resolver call count after the pre-rotation response verification (one async hop). */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_OLD = 1;
+/** Resolver call count after the post-rotation response verification. */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_NEW = 2;
+/** Resolver call count after the retired-keyid response verification. */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_RETIRED = 3;
+/** Failure code for the retired response keyid (the resolver returns `undefined`). */
+export const DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE =
+  "KEY_RESOLUTION_FAILED";
 
 /** Absolute URL the `@query-param` segment signs (`a` bound, `b` unbound). */
 export const DEMO_QUERY_PARAM_URL =
@@ -8302,6 +8335,28 @@ export interface DemoResult {
   asyncKeyResolverCallsAfterUnknown: number;
   /** Async-keyResolver segment: call count of the throwing async resolver. */
   asyncKeyResolverThrowingCalls: number;
+  /**
+   * Async-response-keyResolver segment: the pre-rotation
+   * verification (old keyid resolves through the counting async
+   * resolver).
+   */
+  asyncResponseKeyResolverOldVerification: VerifyResult;
+  /**
+   * Async-response-keyResolver segment: the post-rotation
+   * verification (new keyid resolves after the resolver rotates).
+   */
+  asyncResponseKeyResolverNewVerification: VerifyResult;
+  /**
+   * Async-response-keyResolver segment: the retired old keyid
+   * re-presented after the rotation (`KEY_RESOLUTION_FAILED`).
+   */
+  asyncResponseKeyResolverRetiredVerification: VerifyResult;
+  /** Async-response-keyResolver segment: resolver call count after the old-keyid verification. */
+  asyncResponseKeyResolverCallsAfterOld: number;
+  /** Async-response-keyResolver segment: resolver call count after the new-keyid verification. */
+  asyncResponseKeyResolverCallsAfterNew: number;
+  /** Async-response-keyResolver segment: resolver call count after the retired-keyid verification. */
+  asyncResponseKeyResolverCallsAfterRetired: number;
   lines: string[];
 }
 
@@ -20269,6 +20324,123 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Asynchronous response keyResolver segment (backlog #1463):
+  // the response-side twin of the #1450 request segment — the
+  // newest response API, `verifyResponseAsync`, has no end-to-end
+  // demo. Same rotation shape, over a signed settlement response:
+  // a counting async resolver (each call awaits one `setImmediate`
+  // tick first, so the async hop is real) serves only the old
+  // keyid before the rotation and only the new keyid after it, so
+  // the old response verifies before the rotation and is refused
+  // with `KEY_RESOLUTION_FAILED` after it, and the re-signed new
+  // response verifies after the rotation. Outside the printed
+  // lines the demo asserts every verification, code, reason and
+  // call count equals the hand-pinned
+  // `DEMO_ASYNC_RESPONSE_KEY_RESOLVER_*` expectations (the same
+  // containment rules `test/verifyResponseAsync.test.ts` pins).
+  const asyncResponseKeyResolverOldPair = generateEd25519KeyPair();
+  const asyncResponseKeyResolverNewPair = generateEd25519KeyPair();
+  let asyncResponseKeyResolverCalls = 0;
+  let asyncResponseKeyResolverGeneration = 0;
+  const asyncResponseKeyResolver = async (keyId: string) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    asyncResponseKeyResolverCalls++;
+    if (asyncResponseKeyResolverGeneration === 0)
+      return keyId === DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID
+        ? asyncResponseKeyResolverOldPair.publicKey
+        : undefined;
+    return keyId === DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID
+      ? asyncResponseKeyResolverNewPair.publicKey
+      : undefined;
+  };
+  const asyncResponseKeyResolverOldSigned = signResponse(
+    {
+      status: DEMO_GATEWAY_RESPONSE_STATUS,
+      headers: { "content-type": "application/json" },
+      body: DEMO_GATEWAY_RESPONSE_BODY,
+    },
+    {
+      keyId: DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID,
+      alg: "ed25519",
+      key: asyncResponseKeyResolverOldPair.privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE,
+    },
+  );
+  const asyncResponseKeyResolverOldVerification =
+    await verifyResponseAsync(asyncResponseKeyResolverOldSigned, {
+      keyResolver: asyncResponseKeyResolver,
+      now: DEMO_CREATED + 60,
+    });
+  const asyncResponseKeyResolverCallsAfterOld =
+    asyncResponseKeyResolverCalls;
+  // Key rotation: the resolver now serves the new keyid and the old
+  // keyid is retired.
+  asyncResponseKeyResolverGeneration = 1;
+  const asyncResponseKeyResolverNewSigned = signResponse(
+    {
+      status: DEMO_GATEWAY_RESPONSE_STATUS,
+      headers: { "content-type": "application/json" },
+      body: DEMO_GATEWAY_RESPONSE_BODY,
+    },
+    {
+      keyId: DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID,
+      alg: "ed25519",
+      key: asyncResponseKeyResolverNewPair.privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE,
+    },
+  );
+  const asyncResponseKeyResolverNewVerification =
+    await verifyResponseAsync(asyncResponseKeyResolverNewSigned, {
+      keyResolver: asyncResponseKeyResolver,
+      now: DEMO_CREATED + 60,
+    });
+  const asyncResponseKeyResolverCallsAfterNew =
+    asyncResponseKeyResolverCalls;
+  const asyncResponseKeyResolverRetiredVerification =
+    await verifyResponseAsync(asyncResponseKeyResolverOldSigned, {
+      keyResolver: asyncResponseKeyResolver,
+      now: DEMO_CREATED + 60,
+    });
+  const asyncResponseKeyResolverCallsAfterRetired =
+    asyncResponseKeyResolverCalls;
+  if (
+    !asyncResponseKeyResolverOldVerification.ok ||
+    asyncResponseKeyResolverOldVerification.keyId !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID ||
+    asyncResponseKeyResolverOldVerification.alg !== "ed25519" ||
+    asyncResponseKeyResolverOldVerification.nonce !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE ||
+    asyncResponseKeyResolverCallsAfterOld !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_OLD ||
+    !asyncResponseKeyResolverNewVerification.ok ||
+    asyncResponseKeyResolverNewVerification.keyId !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID ||
+    asyncResponseKeyResolverNewVerification.alg !== "ed25519" ||
+    asyncResponseKeyResolverNewVerification.nonce !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE ||
+    asyncResponseKeyResolverCallsAfterNew !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_NEW ||
+    asyncResponseKeyResolverRetiredVerification.ok !== false ||
+    asyncResponseKeyResolverRetiredVerification.code !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE ||
+    asyncResponseKeyResolverRetiredVerification.reason !==
+      `keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" could not be resolved to a key` ||
+    asyncResponseKeyResolverCallsAfterRetired !==
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_RETIRED
+  ) {
+    throw new Error(
+      `demo fixture broken: async response keyResolver gave old ${asyncResponseKeyResolverOldVerification.ok} ` +
+        `(${asyncResponseKeyResolverCallsAfterOld} calls), new ${asyncResponseKeyResolverNewVerification.ok} ` +
+        `(${asyncResponseKeyResolverCallsAfterNew} calls), retired code ${asyncResponseKeyResolverRetiredVerification.code} ` +
+        `(${asyncResponseKeyResolverCallsAfterRetired} calls), instead of the pinned ` +
+        `old/new ok with ${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_OLD}/${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_NEW} calls, ` +
+        `retired ${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE} with ` +
+        `${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_RETIRED} calls`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -21326,6 +21498,19 @@ export async function runDemo(): Promise<DemoResult> {
       DEMO_ASYNC_KEY_RESOLVER_THROWING_CODE
       ? `Throwing async resolver: FAILED (code ${asyncKeyResolverThrowingVerification.code}: ${asyncKeyResolverThrowingVerification.reason}) — the resolver's own error is never copied into the verdict`
       : `Throwing async resolver: ${asyncKeyResolverThrowingVerification.ok ? "OK (unexpected — the throwing resolver was not supposed to verify)" : `code ${asyncKeyResolverThrowingVerification.code}`}`,
+    "",
+    "Asynchronous response keyResolver: verifyResponseAsync awaits the resolver — a signed settlement response verifies through the same async hop as a request, and a key rotation is just the resolver returning a different key on the next call",
+    asyncResponseKeyResolverOldVerification.ok
+      ? `Async response keyResolver (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}"): OK (label ${asyncResponseKeyResolverOldVerification.label}, keyid="${asyncResponseKeyResolverOldVerification.keyId}", alg="ed25519", nonce="${asyncResponseKeyResolverOldVerification.nonce}") — resolved after ${asyncResponseKeyResolverCallsAfterOld} async call`
+      : `Async response keyResolver (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}"): FAILED (code ${asyncResponseKeyResolverOldVerification.code}: ${asyncResponseKeyResolverOldVerification.reason}) (unexpected — the pre-rotation key was supposed to resolve)`,
+    asyncResponseKeyResolverNewVerification.ok
+      ? `Key rotation: the resolver now serves the new keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID}" — async response keyResolver (new keyid): OK (label ${asyncResponseKeyResolverNewVerification.label}, keyid="${asyncResponseKeyResolverNewVerification.keyId}", alg="ed25519", nonce="${asyncResponseKeyResolverNewVerification.nonce}") — resolved after ${asyncResponseKeyResolverCallsAfterNew} async calls`
+      : `Key rotation: the resolver now serves the new keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID}" — async response keyResolver (new keyid): FAILED (code ${asyncResponseKeyResolverNewVerification.code}: ${asyncResponseKeyResolverNewVerification.reason}) (unexpected — the post-rotation key was supposed to resolve)`,
+    asyncResponseKeyResolverRetiredVerification.ok === false &&
+    asyncResponseKeyResolverRetiredVerification.code ===
+      DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE
+      ? `Retired keyid re-presented (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" after rotation): FAILED (code ${asyncResponseKeyResolverRetiredVerification.code}: ${asyncResponseKeyResolverRetiredVerification.reason}) — the old key no longer resolves`
+      : `Retired keyid re-presented (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" after rotation): ${asyncResponseKeyResolverRetiredVerification.ok ? "OK (unexpected — the retired key was not supposed to resolve)" : `code ${asyncResponseKeyResolverRetiredVerification.code}`}`,
   ];
 
   return {
@@ -21875,6 +22060,12 @@ export async function runDemo(): Promise<DemoResult> {
     asyncKeyResolverCallsAfterRetired,
     asyncKeyResolverCallsAfterUnknown,
     asyncKeyResolverThrowingCalls,
+    asyncResponseKeyResolverOldVerification,
+    asyncResponseKeyResolverNewVerification,
+    asyncResponseKeyResolverRetiredVerification,
+    asyncResponseKeyResolverCallsAfterOld,
+    asyncResponseKeyResolverCallsAfterNew,
+    asyncResponseKeyResolverCallsAfterRetired,
     lines,
   };
 }
