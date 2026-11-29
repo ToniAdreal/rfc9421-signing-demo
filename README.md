@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3158 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3165 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2022,7 +2022,18 @@ any network happens, an abort in flight passes the fetch's own abort
 error through untouched (never wrapped as a verification failure), and
 an abort while the response body streams cancels the reader and throws
 the signal's abort reason. A non-`AbortSignal` value is a configuration
-error. The body is returned as a UTF-8 string by default; pass
+error. Without a signal, `opts.timeoutMs` bounds the fetch instead:
+once the deadline elapses the fetch is aborted and the call rejects
+with `verifiedFetch: request timed out after <timeoutMs>ms` — a hung
+gateway peer can no longer hold a signal-less caller forever. With
+both, whichever fires first ends the fetch, and a caller abort is
+reported as the fetch's own abort error, never as a timeout. The
+deadline bounds the fetch only (time to first response), not the body
+read, and the timer is cleared as soon as the fetch settles, so a
+settled call leaves no handle behind; it is a client-side bound only
+and does not extend the server's verification window. A
+non-positive-integer `timeoutMs` is a configuration error, thrown
+before any network happens. The body is returned as a UTF-8 string by default; pass
 `opts.responseBody: "bytes"` when the peer answers with binary (a
 PDF statement, a protobuf settlement receipt) and the raw `Buffer`
 is returned instead, byte-for-byte, with no decode at all.
@@ -5947,7 +5958,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3158 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3165 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

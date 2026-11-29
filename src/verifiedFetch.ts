@@ -60,7 +60,15 @@
  *   wrapped as a verification failure; an abort while the response
  *   body is streaming cancels the reader and throws the signal's
  *   abort reason. A non-`AbortSignal` value is a configuration
- *   error, thrown before any network happens.
+ *   error, thrown before any network happens. Without a signal,
+ *   `opts.timeoutMs` (backlog #1460) bounds the fetch instead:
+ *   once the deadline elapses the fetch is aborted and the call
+ *   rejects with `verifiedFetch: request timed out after
+ *   <timeoutMs>ms`; with both, whichever fires first ends the
+ *   fetch, and a caller abort is reported as the fetch's own abort
+ *   error, never as a timeout. The deadline bounds the fetch only
+ *   (time to first response), not the body read, and the timer is
+ *   cleared as soon as the fetch settles.
  *
  * Honest scope limits (see also SECURITY.md):
  * - The body is returned as a UTF-8 string by default
@@ -148,6 +156,7 @@ const VERIFIED_FETCH_OPTION_KEYS: readonly string[] = [
   "sign",
   "verify",
   "fetchImpl",
+  "timeoutMs",
   "maxBodyBytes",
   "responseBody",
   "redirect",
@@ -277,10 +286,14 @@ export interface VerifiedFetchResponse extends FetchResponseLike {
  * signed request's method, headers (including `signature-input` /
  * `signature` / `content-digest`), and body. `body` is omitted when
  * the request has none; `signal` is the caller's `init.signal` when
- * one was passed, so an implementation that honors it can stop a
- * hung request — an implementation that ignores its signal cannot be
- * force-stopped by the caller. `redirect` is the resolved redirect
- * policy (`opts.redirect`, default `"error"`): an implementation
+ * one was passed — or, when `timeoutMs` is set, the merged signal of
+ * the deadline controller the helper builds (the caller's abort and
+ * the deadline both fire it, so either can end a hung fetch) — so an
+ * implementation that honors it can stop a hung request; an
+ * implementation that ignores its signal cannot be force-stopped by
+ * the caller, but a configured `timeoutMs` still ends the call on
+ * the helper side (the deadline races the fetch promise itself).
+ * `redirect` is the resolved redirect policy (`opts.redirect`, default `"error"`): an implementation
  * that follows redirects on its own must honor it, and one that
  * reports the final URL on the response (`Response.url`) lets the
  * cross-origin refusal run.
@@ -345,6 +358,26 @@ export interface VerifiedFetchOptions {
    * `fetch`. Inject a double to test without a network.
    */
   fetchImpl?: VerifiedFetchFn;
+  /**
+   * Maximum time in milliseconds the fetch may take (backlog
+   * #1460). A hung gateway peer must not hold the call forever
+   * when the caller passed no `init.signal`: once the deadline
+   * elapses the fetch is aborted and the call rejects with
+   * `verifiedFetch: request timed out after <timeoutMs>ms`. A
+   * caller signal still works alongside it — whichever fires first
+   * ends the fetch, and a caller abort is reported as the fetch's
+   * own abort error, never as a timeout. The deadline bounds the
+   * fetch only (time to first response): a slow body read after a
+   * fast first response is still governed by the caller's signal
+   * alone, and the timer is cleared as soon as the fetch settles,
+   * so a settled call leaves no handle behind. This is a
+   * client-side bound only: it does not extend the server's
+   * verification window (`created` / `expires` / freshness options
+   * still apply to the response once it arrives). Must be a
+   * positive integer when present; anything else throws a
+   * configuration `Error` at call time, before any network happens.
+   */
+  timeoutMs?: number;
   /**
    * Maximum response body size in bytes. A body larger than this is
    * rejected before any verification runs — the digest is never
@@ -916,8 +949,8 @@ async function readResponseBodyCapped(
  * key on `opts` itself (`invalid verifiedFetch options: unknown
  * option "…"` — the nested `sign` / `verify` objects are scanned by
  * their own entry points, in the pre-flight dry runs below, before
- * any network happens), a verifier with no key source or any other
- * non-positive-integer `maxBodyBytes`, an illegal `responseBody`
+ * any network happens), a verifier with no key source, a
+ * non-positive-integer `maxBodyBytes` or `timeoutMs`, an illegal `responseBody`
  * value, an illegal `redirect` value or a non-boolean
  * `allowCrossOriginRedirect`, a caller-supplied `init.redirect`
  * (the policy lives on `opts.redirect` — pass it there, not in
@@ -990,6 +1023,19 @@ export async function verifiedFetch(
   if (!Number.isInteger(maxBodyBytes) || maxBodyBytes <= 0)
     throw new Error(
       `verifiedFetch: maxBodyBytes must be a positive integer number of bytes, got ${String(opts.maxBodyBytes)}`,
+    );
+  // `timeoutMs` bounds the fetch (backlog #1460): a hung gateway
+  // peer must not hold the call forever when the caller passed no
+  // signal. A non-positive-integer value is a configuration error,
+  // like a bad `maxBodyBytes` — it must fail here, before any
+  // network happens, never after the peer has already been waited on.
+  const timeoutMs = opts.timeoutMs;
+  if (
+    timeoutMs !== undefined &&
+    (!Number.isInteger(timeoutMs) || timeoutMs <= 0)
+  )
+    throw new Error(
+      `verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got ${String(opts.timeoutMs)}`,
     );
   // An illegal `responseBody` is a configuration error, like a bad
   // `maxBodyBytes` — it must fail here, before any network happens,
@@ -1077,17 +1123,77 @@ export async function verifiedFetch(
         ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
       });
     });
-  // The caller's signal rides along, so the fetch itself can be
-  // cancelled in flight: an abort here rejects with the fetch's own
-  // abort error, passed through untouched — never wrapped as a
-  // verification failure.
-  const res = await fetchImpl(url, {
-    method: signed.method,
-    headers: signed.headers,
-    ...(signed.body !== undefined ? { body: signed.body } : {}),
-    ...(signal !== undefined ? { signal } : {}),
-    redirect,
-  });
+  // The signal the fetch runs under, and the deadline that bounds
+  // it (backlog #1460). Without `timeoutMs` the caller's signal
+  // passes through by identity — an implementation that keys on it
+  // sees the very signal the caller passed, exactly as before. With
+  // `timeoutMs` a dedicated controller merges the caller's abort and
+  // the deadline into one signal, so either can end a hung fetch;
+  // the deadline also races the fetch promise itself, so an
+  // implementation that ignores its signal still cannot hold the
+  // call past the deadline — the race reports the timeout error,
+  // never the fetch's own AbortError. The timer is cleared as soon
+  // as the fetch settles either way, so a settled call leaves no
+  // handle behind, and the deadline bounds the fetch only: a slow
+  // body read after a fast first response is still governed by the
+  // caller's signal alone (see `readResponseBodyCapped`).
+  const timeoutController =
+    timeoutMs !== undefined ? new AbortController() : undefined;
+  const fetchSignal =
+    timeoutController !== undefined ? timeoutController.signal : signal;
+  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let timeoutReject: ((err: Error) => void) | undefined;
+  const timeoutPromise =
+    timeoutController !== undefined
+      ? new Promise<never>((_resolve, reject) => {
+          timeoutReject = reject;
+        })
+      : undefined;
+  // Forward the caller's abort into the merged controller: one
+  // signal drives the fetch, whichever fires first. The listener is
+  // removed once the fetch settles either way.
+  const onCallerAbort = () => timeoutController?.abort();
+  if (timeoutController !== undefined) {
+    if (signal !== undefined)
+      signal.addEventListener("abort", onCallerAbort, { once: true });
+    timeoutTimer = setTimeout(() => {
+      // Reject first, then abort: the rejection is queued before
+      // the fetch's own AbortError, so the race below reports the
+      // timeout, never the fetch's abort error — while the abort
+      // still reaches the implementation so it can stop its work.
+      timeoutReject?.(
+        new Error(
+          `verifiedFetch: request timed out after ${timeoutMs as number}ms`,
+        ),
+      );
+      timeoutController.abort();
+    }, timeoutMs as number);
+  }
+  let res: VerifiedFetchResponse;
+  try {
+    const fetchPromise = fetchImpl(url, {
+      method: signed.method,
+      headers: signed.headers,
+      ...(signed.body !== undefined ? { body: signed.body } : {}),
+      ...(fetchSignal !== undefined ? { signal: fetchSignal } : {}),
+      redirect,
+    });
+    // The caller's signal rides along, so the fetch itself can be
+    // cancelled in flight: an abort here rejects with the fetch's own
+    // abort error, passed through untouched — never wrapped as a
+    // verification failure. With a deadline configured the timer
+    // races the fetch as well, so a hung peer cannot hold the call
+    // past `timeoutMs` even when the implementation ignores its
+    // signal.
+    res =
+      timeoutPromise !== undefined
+        ? await Promise.race([fetchPromise, timeoutPromise])
+        : await fetchPromise;
+  } finally {
+    if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
+    if (signal !== undefined)
+      signal.removeEventListener("abort", onCallerAbort);
+  }
 
   const bodyBuf = await readResponseBodyCapped(res, maxBodyBytes, signal);
 
