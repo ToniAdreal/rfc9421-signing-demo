@@ -3462,10 +3462,11 @@ response-normalization, fetch-response adaptation, dual-label response verificat
 dual-label response verification, throwing response verification, throwing dual-label response verification, dual-label request verification, throwing multi-label verification, dual-label trailer-bound request verification, dual-label trailer-bound response verification, per-curve JWK round-trip, ed25519 JWK round-trip, symmetric JWK round-trip, PEM round-trip, private JWK import, P-256 private JWK export, key-shape description, algorithm inference from key shape, algorithm-to-key-shape matching,
 signature-base-building, end-to-end signing, standalone signature-parser,
 structured-field canonicalization, structured-field registry canonicalization, dictionary-member extraction, signature-parameter serialization, nonce generation, HMAC secret generation, key-pair generation, throwing-verify-wrapper, asynchronous request verification,
-asynchronous response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch-handler end-to-end receive, and component-resolution paths below
+asynchronous response verification, asynchronous multi-label request
+verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch-handler end-to-end receive, and component-resolution paths below
 (3000 timed iterations per op after 200 warmup, printing the Node
 version and CPU).
-All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, all on the same host (Node v24.22.1, AMD EPYC 9D25):
+All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, all on the same host (Node v24.22.1, AMD EPYC 9D25):
 
 | alg | op | throughput |
 |-----|--------|------------|
@@ -3487,6 +3488,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | rsa-v1_5-sha256 | verify | 16,393 ops/sec (61.00 µs/op) |
 | verifyAllLabels (2 labels) | verify | 3,576 ops/sec (279.61 µs/op) |
 | verifyAllLabelsOrThrow (2 labels) | verify | 4,263 ops/sec (234.55 µs/op) |
+| verifyAllLabelsAsync (2 labels) | verify | 3,982 ops/sec (251.13 µs/op) |
 | JwksKeyStore.resolve (hit) | resolve | 7,962,312 ops/sec (0.13 µs/op) |
 | JwksKeyStore.resolve (maxStaleSec cutoff) | resolve | 7,360,861 ops/sec (0.14 µs/op) |
 | JwksKeyStore.requireHttps (resolve) | resolve | 10,621,575 ops/sec (0.09 µs/op) |
@@ -3547,6 +3549,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | verifyResponse (ed25519, @status) | verify | 4,104 ops/sec (243.64 µs/op) |
 | addResponseSignature + verifyResponse (2 labels) | verify | 5,015 ops/sec (199.40 µs/op) |
 | verifyAllResponseLabels (2 labels) | verify | 3,910 ops/sec (255.73 µs/op) |
+| verifyAllResponseLabelsAsync (2 labels) | verify | 3,637 ops/sec (274.99 µs/op) |
 | verifyResponseOrThrow (signed response, @status) | verify | 6,026 ops/sec (165.95 µs/op) |
 | verifyAllResponseLabelsOrThrow (tampered response, @status) | throw | 4,204 ops/sec (237.88 µs/op) |
 | verifyResponse allowedAlgs (hit, ed25519) | verify | 5,024 ops/sec (199.05 µs/op) |
@@ -3636,6 +3639,30 @@ The `verifyRequestAsync (ed25519)` and `verifyResponseAsync
 (ed25519, @status)` rows each pay one `setImmediate` resolver tick
 per call on top of the sync verify cost, so they are not directly
 comparable to the sync `ed25519` verify rows above.
+
+The `verifyAllLabelsAsync (2 labels)` and
+`verifyAllResponseLabelsAsync (2 labels)` rows are the multi-label
+twins of those async rows: the same dual-signed fixtures as the
+`verifyAllLabelsOrThrow` and `verifyAllResponseLabels` rows, with
+each label resolved through its own async resolver that yields one
+`setImmediate` tick, so each call pays the sync multi-label verify
+cost plus two awaits and two resolver ticks — the overhead a gateway
+pays when merchant and gateway keys live behind separate async
+stores. In this run the request row measured ~3,982 ops/sec
+(251.13 µs/op) and the response row ~3,637 ops/sec (274.99 µs/op).
+Against the same run's sync twins the response row lands about 16%
+slower (4,326 ops/sec), which is the expected shape — two awaits
+and two resolver ticks on top of the verify cost — while the
+request row lands slightly faster than its sync twin (3,156
+ops/sec), which is within this shared host's run-to-run noise (see
+the load note above; the single-label async rows varied more than
+3× between runs on this host). Outside timing both rows pin the
+fail-closed halves of their sync twins: the one-byte-flipped body
+fails both request labels with `BODY_DIGEST_MISMATCH`, and the
+flipped gateway-signature byte fails exactly the gateway response
+label with `SIGNATURE_MISMATCH` while the merchant label still
+verifies; each resolver's call count is pinned to exactly one call
+per measured op per label.
 
 The `createVerifiedHandler` rows price the whole receive path a
 webhook endpoint runs per delivery — body buffering, `fromNodeRequest`

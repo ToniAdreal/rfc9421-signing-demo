@@ -796,7 +796,20 @@
  * measured pass (valid input verifies with the pinned label /
  * keyid / alg; the one-byte-flipped signature and the 200 -> 500
  * status tamper are rejected with `SIGNATURE_MISMATCH`, asserted
- * outside timing), plus the single-member extraction every `;key` covered component
+ * outside timing), plus the asynchronous twins of the two
+ * multi-label verify paths: `verifyAllLabelsAsync` over the same
+ * dual-signed fixture as the `verifyAllLabelsOrThrow` row and
+ * `verifyAllResponseLabelsAsync` over the same dual-signed response
+ * fixture as the `verifyAllResponseLabels` row, each label resolved
+ * through its own async resolver that yields one `setImmediate`
+ * tick, so each row prices the sync multi-label verify cost plus
+ * two awaits and two resolver ticks — the overhead a gateway pays
+ * when merchant and gateway keys live behind separate async
+ * stores — self-checked on every measured pass (both labels ok
+ * with pinned label / keyid / alg and the merchant nonce, each
+ * resolver called exactly once per measured op; the one-byte-flipped
+ * body and the flipped gateway-signature byte are rejected outside
+ * timing), plus the single-member extraction every `;key` covered component
  * pays: `serializeDictionaryMemberValue` over one fixed
  * multi-member Dictionary value and a fixed six-key set (see
  * DICT_MEMBER_* below), self-checked on every measured pass
@@ -1174,8 +1187,10 @@ import {
   signatureInputValue,
   verifiedFetch,
   verifyAllLabels,
+  verifyAllLabelsAsync,
   verifyAllLabelsOrThrow,
   verifyAllResponseLabels,
+  verifyAllResponseLabelsAsync,
   verifyAllResponseLabelsOrThrow,
   verifyRequest,
   verifyRequestAsync,
@@ -1465,6 +1480,117 @@ function benchmarkVerifyAllLabelsOrThrow(): number {
 }
 
 /**
+ * Async twin of `benchmarkVerifyAllLabelsOrThrow`: `verifyAllLabelsAsync`
+ * over the same dual-signed fixture (merchant `sig1` ed25519 with a pinned
+ * nonce, gateway hmac-sha256, `created` pinned, verifier `now` injected at
+ * the `created` instant — see THROW_ALL_* above), each label resolved
+ * through its own async resolver that yields one `setImmediate` tick
+ * before returning the key. The measured cost is therefore the sync
+ * multi-label verify cost plus two awaits and two resolver ticks — the
+ * overhead a gateway pays when merchant and gateway keys live behind
+ * separate async stores. Self-checked on every measured pass (both
+ * labels ok, in wire order, each with its pinned label / keyid / alg,
+ * and the merchant nonce echoed), with each resolver's call count
+ * pinned to exactly warmup + timed iterations after the run, so the
+ * row cannot be measuring a path that skips a label's lookup; outside
+ * timing, the one-byte-tampered body is pinned to fail both labels
+ * with `BODY_DIGEST_MISMATCH` — the body-digest check runs for every
+ * label whenever a `content-digest` header is present, covered or
+ * not. Zero network, zero randomness in the measured assertions, no
+ * wall clock (every verify instant is injected).
+ */
+async function benchmarkVerifyAllLabelsAsync(): Promise<number> {
+  const { publicKey: merchantPublic, privateKey: merchantPrivate } =
+    generateEd25519KeyPair();
+  const gatewaySecret = secretKey("gateway-shared-secret-32-bytes-0!");
+
+  const merchantSigned = signRequest(fixture, {
+    keyId: THROW_ALL_MERCHANT_KID,
+    alg: "ed25519",
+    key: merchantPrivate,
+    created: THROW_ALL_CREATED,
+    nonce: THROW_ALL_NONCE,
+  });
+  const dual = addSignature(merchantSigned, {
+    keyId: THROW_ALL_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    label: "gateway",
+    created: THROW_ALL_CREATED,
+  });
+  let merchantCalls = 0;
+  let gatewayCalls = 0;
+  const keyResolvers: Record<string, AsyncKeyResolver> = {
+    sig1: async (keyId) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      merchantCalls++;
+      return keyId === THROW_ALL_MERCHANT_KID ? merchantPublic : undefined;
+    },
+    gateway: async (keyId) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      gatewayCalls++;
+      return keyId === THROW_ALL_GATEWAY_KID ? gatewaySecret : undefined;
+    },
+  };
+  const verifyOpts = { keyResolvers, now: THROW_ALL_CREATED };
+  const assertAccepted = async (where: string): Promise<void> => {
+    const results = await verifyAllLabelsAsync(dual, verifyOpts);
+    if (
+      results.length !== 2 ||
+      results[0].label !== "sig1" ||
+      !results[0].ok ||
+      results[0].keyId !== THROW_ALL_MERCHANT_KID ||
+      results[0].alg !== "ed25519" ||
+      results[0].nonce !== THROW_ALL_NONCE ||
+      results[1].label !== "gateway" ||
+      !results[1].ok ||
+      results[1].keyId !== THROW_ALL_GATEWAY_KID ||
+      results[1].alg !== "hmac-sha256"
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllLabelsAsync (${where}) gave ${JSON.stringify(results)}`,
+      );
+  };
+
+  // Outside timing: the dual-signed fixture verifies through the async
+  // entry point, and the same request with one body byte changed
+  // (amount 100 -> 101) fails both labels with BODY_DIGEST_MISMATCH.
+  await assertAccepted("outside timing");
+  const tampered = { ...dual, body: THROW_ALL_TAMPERED_BODY };
+  const tamperedResults = await verifyAllLabelsAsync(tampered, verifyOpts);
+  if (
+    tamperedResults.length !== 2 ||
+    tamperedResults[0].label !== "sig1" ||
+    tamperedResults[0].ok ||
+    tamperedResults[0].code !== THROW_ALL_TAMPERED_CODE ||
+    tamperedResults[1].label !== "gateway" ||
+    tamperedResults[1].ok ||
+    tamperedResults[1].code !== THROW_ALL_TAMPERED_CODE
+  )
+    throw new Error(
+      `benchmark self-check failed: verifyAllLabelsAsync(tampered) gave ${JSON.stringify(tamperedResults)} ` +
+        `(expected both labels ${THROW_ALL_TAMPERED_CODE})`,
+    );
+
+  // The outside-timing calls above also consulted both resolvers, so
+  // the per-label counts are reset before the timed loop: each
+  // measured op must resolve each label exactly once.
+  merchantCalls = 0;
+  gatewayCalls = 0;
+  const ops = await measureAsync(async () => {
+    await assertAccepted("measured pass");
+  }, ITERATIONS);
+  if (
+    merchantCalls !== WARMUP + ITERATIONS ||
+    gatewayCalls !== WARMUP + ITERATIONS
+  )
+    throw new Error(
+      `benchmark self-check failed: verifyAllLabelsAsync resolvers called merchant ${merchantCalls} / gateway ${gatewayCalls} times (expected ${WARMUP + ITERATIONS} each)`,
+    );
+  return ops;
+}
+
+/**
  * Pinned shape of the dual-label response verification: the merchant
  * signs the settlement response with its ed25519 key and the payment
  * gateway appends its own hmac-sha256 signature with
@@ -1680,6 +1806,132 @@ function benchmarkVerifyAllResponseLabels(): number {
   return measure(() => {
     assertAccepted("measured pass");
   }, ITERATIONS);
+}
+
+/**
+ * Async twin of `benchmarkVerifyAllResponseLabels`: the same dual-signed
+ * fixture (merchant ed25519 + gateway hmac, same keys, same pinned
+ * `created`, same `@status` + content-digest coverage) verified in one
+ * `verifyAllResponseLabelsAsync` call, each label resolved through its
+ * own async resolver that yields one `setImmediate` tick. The measured
+ * cost is the sync single-call multi-label response verify cost plus
+ * two awaits and two resolver ticks. Self-checked on every measured
+ * pass (both results ok, in wire order, each with its pinned alg /
+ * keyid / covered components), with each resolver's call count pinned
+ * to exactly warmup + timed iterations after the run; outside timing,
+ * the same flipped gateway-signature byte is pinned to fail exactly
+ * the gateway label with `SIGNATURE_MISMATCH` while the merchant
+ * label still verifies, so the row cannot be measuring a path that
+ * ignores the second signature.
+ */
+async function benchmarkVerifyAllResponseLabelsAsync(): Promise<number> {
+  const { publicKey: merchantPublic, privateKey: merchantPrivate } =
+    generateEd25519KeyPair();
+  const gatewaySecret = secretKey("gateway-shared-secret-32-bytes-0!");
+
+  const merchantSigned = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: merchantPrivate,
+      created: RESPONSE_BENCH_CREATED,
+      label: "merchant",
+    },
+  );
+  const dual = addResponseSignature(merchantSigned, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+  let merchantCalls = 0;
+  let gatewayCalls = 0;
+  const keyResolvers: Record<string, AsyncKeyResolver> = {
+    merchant: async (keyId) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      merchantCalls++;
+      return keyId === RESPONSE_BENCH_KID ? merchantPublic : undefined;
+    },
+    gateway: async (keyId) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      gatewayCalls++;
+      return keyId === RESPONSE_BENCH_GATEWAY_KID ? gatewaySecret : undefined;
+    },
+  };
+  const verifyOpts = { keyResolvers, now: RESPONSE_BENCH_NOW };
+  const assertAccepted = async (where: string): Promise<void> => {
+    const results = await verifyAllResponseLabelsAsync(dual, verifyOpts);
+    if (
+      results.length !== 2 ||
+      results[0].label !== "merchant" ||
+      !results[0].ok ||
+      results[0].alg !== "ed25519" ||
+      results[0].keyId !== RESPONSE_BENCH_KID ||
+      JSON.stringify(results[0].coveredComponents) !==
+        JSON.stringify(RESPONSE_BENCH_COVERED) ||
+      results[1].label !== "gateway" ||
+      !results[1].ok ||
+      results[1].alg !== "hmac-sha256" ||
+      results[1].keyId !== RESPONSE_BENCH_GATEWAY_KID ||
+      JSON.stringify(results[1].coveredComponents) !==
+        JSON.stringify(RESPONSE_BENCH_COVERED)
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabelsAsync (${where}) gave ${JSON.stringify(results)}`,
+      );
+  };
+
+  // Outside timing: the dual-signed fixture verifies on both labels,
+  // and flipping one base64 character of the gateway label's
+  // signature bytes fails exactly that label with
+  // SIGNATURE_MISMATCH while the merchant label still verifies.
+  await assertAccepted("outside timing");
+  const tampered: SignedHttpResponse = {
+    ...dual,
+    headers: {
+      ...dual.headers,
+      signature: (dual.headers["signature"] as string).replace(
+        /((?:^|,)\s*gateway\s*=:)([A-Za-z0-9+/])/,
+        (_m, prefix: string, p1: string) =>
+          `${prefix}${p1 === "A" ? "B" : "A"}`,
+      ),
+    },
+  };
+  const tamperedResults = await verifyAllResponseLabelsAsync(
+    tampered,
+    verifyOpts,
+  );
+  if (
+    tamperedResults.length !== 2 ||
+    tamperedResults[0].label !== "merchant" ||
+    !tamperedResults[0].ok ||
+    tamperedResults[1].label !== "gateway" ||
+    tamperedResults[1].ok ||
+    tamperedResults[1].code !== "SIGNATURE_MISMATCH"
+  )
+    throw new Error(
+      `benchmark self-check failed: tampered gateway signature gave ${JSON.stringify(tamperedResults)} ` +
+        "(expected merchant ok, gateway SIGNATURE_MISMATCH)",
+    );
+
+  // The outside-timing calls above also consulted both resolvers, so
+  // the per-label counts are reset before the timed loop: each
+  // measured op must resolve each label exactly once.
+  merchantCalls = 0;
+  gatewayCalls = 0;
+  const ops = await measureAsync(async () => {
+    await assertAccepted("measured pass");
+  }, ITERATIONS);
+  if (
+    merchantCalls !== WARMUP + ITERATIONS ||
+    gatewayCalls !== WARMUP + ITERATIONS
+  )
+    throw new Error(
+      `benchmark self-check failed: verifyAllResponseLabelsAsync resolvers called merchant ${merchantCalls} / gateway ${gatewayCalls} times (expected ${WARMUP + ITERATIONS} each)`,
+    );
+  return ops;
 }
 
 /**
@@ -21298,6 +21550,11 @@ results.push({
   op: "verify",
   ops: benchmarkVerifyAllLabelsOrThrow(),
 });
+results.push({
+  alg: "verifyAllLabelsAsync (2 labels)",
+  op: "verify",
+  ops: await benchmarkVerifyAllLabelsAsync(),
+});
 const benchStore = offlineJwksStore();
 results.push({
   alg: "JwksKeyStore.resolve (hit)",
@@ -21598,6 +21855,11 @@ results.push({
   alg: "verifyAllResponseLabels (2 labels)",
   op: "verify",
   ops: benchmarkVerifyAllResponseLabels(),
+});
+results.push({
+  alg: "verifyAllResponseLabelsAsync (2 labels)",
+  op: "verify",
+  ops: await benchmarkVerifyAllResponseLabelsAsync(),
 });
 results.push({
   alg: "verifyResponseOrThrow (signed response, @status)",
