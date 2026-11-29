@@ -2515,3 +2515,286 @@ export function memoizeKeyResolver(
   };
   return memoized;
 }
+
+/**
+ * Options for {@link memoizeAsyncKeyResolver} — the same three fields as
+ * {@link MemoizeKeyResolverOptions}, with the same meanings and the same
+ * defaults, so a caller can move a resolver from the sync verifier to
+ * `verifyRequestAsync` without re-learning the options.
+ */
+export interface MemoizeAsyncKeyResolverOptions {
+  /**
+   * Cache TTL in seconds for successful `keyid`→key resolutions.
+   * Defaults to 300. Must be a finite number > 0.
+   */
+  ttlSec?: number;
+  /**
+   * Maximum number of cached `keyid`→key entries. Defaults to 10_000 —
+   * the same bound as `ReplayCache` and the sync memoizer — so a
+   * long-lived verifier facing many one-off `keyid`s cannot grow the
+   * cache without bound: inserting a new entry into a full cache first
+   * reclaims expired entries, then evicts the least recently used
+   * entry. Must be a positive integer.
+   */
+  maxEntries?: number;
+  /**
+   * Injected clock returning unix seconds — the same convention as
+   * `ReplayCacheOptions.now` — so tests can pin time deterministically.
+   * Defaults to the wall clock. Must return a finite number of seconds
+   * since the epoch: a `NaN` / `Infinity` / non-number reading throws a
+   * configuration `Error` before any cache state is read or changed
+   * (backlog #1328) — the same contract as the sync memoizer.
+   */
+  now?: () => number;
+}
+
+/**
+ * A `keyid`→key resolver returned by {@link memoizeAsyncKeyResolver}:
+ * still directly callable as a `VerifyOptionsAsync.keyResolver` (the
+ * returned function accepts the `AsyncKeyResolver` shape), with cache
+ * observability attached.
+ *
+ * - `stats()` returns a detached snapshot — mutating it never affects
+ *   the cache — in the same `{ size, hits, misses, evictions }` shape
+ *   as {@link MemoizeKeyResolverStats}. A lookup that joins an
+ *   in-flight resolution counts as a `miss` (it found no live cache
+ *   entry), so `misses` can exceed the number of underlying resolver
+ *   calls when concurrent verifies share one fetch.
+ * - `clear()` empties the cache and resets every counter to zero, so a
+ *   key rotation (or a test) can start from a known-empty state. A
+ *   resolution already in flight when `clear()` runs is not cached on
+ *   completion — the clear wins, and the next lookup re-resolves.
+ * - Both read the injected clock through the same validated helper as
+ *   lookups, so under a broken clock they throw a configuration
+ *   `Error` instead of reporting stale or zero counters (backlog
+ *   #1328).
+ */
+export interface MemoizedAsyncKeyResolver {
+  (keyId: string): Promise<KeyObject | undefined>;
+  stats(): MemoizeKeyResolverStats;
+  clear(): void;
+}
+
+/**
+ * Wrap an asynchronous `keyid`→key resolver (see `AsyncKeyResolver` in
+ * `./verify.js` — the resolver shape of `verifyRequestAsync` /
+ * `verifyResponseAsync`) with an in-memory TTL cache keyed by `keyid`.
+ *
+ * The sync {@link memoizeKeyResolver} cannot wrap an async resolver: a
+ * returned `Promise` would be cached as if it were a `KeyObject`, or
+ * fail the sync type outright. But the async entry points are exactly
+ * where slow keystores hurt most — a JWKS endpoint fetched on demand,
+ * a Vault, a KMS — because without a cache primitive every async
+ * verification calls the keystore once per signature. This helper is
+ * the async twin of the sync memoizer, with the same contract:
+ *
+ * - Successful resolutions (`KeyObject` returned) are cached for
+ *   `ttlSec` (default 300s); repeated async verifies with the same
+ *   `keyid` then skip the underlying resolver entirely.
+ * - `undefined` (unknown `keyid`) is deliberately **not** cached — a
+ *   newly rotated-in `keyid` must be discoverable on the very next
+ *   verify.
+ * - A throwing resolver, or one whose promise rejects, is not cached
+ *   either: the error propagates unchanged, and `verifyRequestAsync`
+ *   still converges it to `VERIFICATION_ERROR` exactly as it does for
+ *   an uncached resolver.
+ * - Concurrent lookups for the same `keyid` share one underlying
+ *   resolution (single-flight): a burst of verifies for a key whose
+ *   entry just expired issues one keystore fetch, not one per verify.
+ *   Each joiner still awaits the same promise, so all of them observe
+ *   the same result — including the same rejection.
+ *
+ * The cache is per-wrapper instance and process-local; deployments with
+ * several verifier processes get one cache each, so `ttlSec` also bounds
+ * cross-instance key staleness. Different `keyid`s have independent
+ * entries; expired entries are evicted on read. The cache is bounded by
+ * `maxEntries` (default 10_000, matching `ReplayCache` and the sync
+ * memoizer): inserting into a full cache first reclaims expired
+ * entries, then evicts least-recently-used ones. A cache hit refreshes
+ * an entry's recency but never extends its TTL — a hit cannot keep a
+ * rotated-out key alive past its original expiry. The TTL runs from
+ * the moment the underlying resolution completes, not from when the
+ * lookup started, so a slow keystore fetch does not eat into the
+ * entry's lifetime.
+ *
+ * Observability: the returned resolver carries `.stats()` (a detached
+ * `{ size, hits, misses, evictions }` snapshot, same shape as
+ * `ReplayCacheStats`) and `.clear()` (empties the cache and resets the
+ * counters), so a caller can tell whether the cache is actually
+ * working and whether a stream of one-off `keyid`s is driving LRU
+ * evictions — the same counters the sync memoizer, `ReplayCache`, and
+ * `JwksKeyStore` already expose.
+ *
+ * Clock contract: the injected `now` must return a finite number of
+ * unix seconds. A `NaN` / `Infinity` / non-number reading throws a
+ * configuration `Error` (`memoizeAsyncKeyResolver: clock must return a
+ * finite number of seconds since the epoch, got …`) before any cache
+ * state is read or changed, so a failed lookup leaves the cached
+ * entries and the counters exactly as they were — no `NaN`-timestamped
+ * entry is ever stored, and the memoizer never silently degrades to a
+ * pass-through that hammers the keystore. `stats()` and `clear()` read
+ * the clock through the same helper, so they throw under a bad clock
+ * instead of reporting zero. A clock that breaks while a resolution
+ * is in flight rejects that lookup instead of caching under a bogus
+ * timestamp.
+ *
+ * @example
+ * ```ts
+ * import { memoizeAsyncKeyResolver } from "./dist/src/index.js";
+ * const keyResolver = memoizeAsyncKeyResolver(
+ *   async (keyId) => jwksStore.resolve(keyId),
+ *   { ttlSec: 300 },
+ * );
+ * // pass `keyResolver` to every verifyRequestAsync call
+ * keyResolver.stats(); // { size, hits, misses, evictions }
+ * ```
+ */
+export function memoizeAsyncKeyResolver(
+  resolver: (
+    keyId: string,
+  ) => KeyObject | undefined | Promise<KeyObject | undefined>,
+  opts: MemoizeAsyncKeyResolverOptions = {},
+): MemoizedAsyncKeyResolver {
+  if (typeof resolver !== "function") {
+    throw new Error("memoizeAsyncKeyResolver: `resolver` must be a function");
+  }
+  const {
+    ttlSec = 300,
+    maxEntries = 10_000,
+    now = () => Math.floor(Date.now() / 1000),
+  } = opts;
+  if (typeof ttlSec !== "number" || !Number.isFinite(ttlSec) || ttlSec <= 0) {
+    throw new Error(
+      `memoizeAsyncKeyResolver: \`ttlSec\` must be a finite number > 0, got ${String(ttlSec)}`,
+    );
+  }
+  if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+    throw new Error(
+      `memoizeAsyncKeyResolver: \`maxEntries\` must be a positive integer, got ${String(maxEntries)}`,
+    );
+  }
+  if (typeof now !== "function") {
+    throw new Error(
+      "memoizeAsyncKeyResolver: `now` must be a function returning unix seconds",
+    );
+  }
+  // Same validated clock helper as the sync memoizer (backlog #1328):
+  // a non-finite reading throws before any cache state is read or
+  // changed. Lookups, `stats()`, and `clear()` all read through it.
+  const readClock = (): number => {
+    const t = now();
+    if (typeof t !== "number" || !Number.isFinite(t))
+      throw new Error(
+        `memoizeAsyncKeyResolver: clock must return a finite number of seconds since the epoch, got ${typeof t === "number" ? String(t) : typeof t}`,
+      );
+    return t;
+  };
+  // Insertion order = LRU order: hits re-insert their entry at the tail.
+  const cache = new Map<string, { key: KeyObject; expiresAt: number }>();
+  // One in-flight resolution per `keyid`: concurrent lookups join the
+  // same promise instead of each calling the underlying resolver.
+  const inFlight = new Map<string, Promise<KeyObject | undefined>>();
+  let hits = 0;
+  let misses = 0;
+  let evictions = 0;
+  // Bumped by `clear()` so a resolution that completes after a clear
+  // does not repopulate the freshly emptied cache.
+  let generation = 0;
+  // Make room for one new entry: reclaim expired entries first, then
+  // evict least recently used (head of the Map) until there is room.
+  // Every entry removed here — expired or LRU — counts as an eviction.
+  const makeRoom = (t: number): void => {
+    if (cache.size < maxEntries) return;
+    for (const [id, entry] of cache) {
+      if (t >= entry.expiresAt) {
+        cache.delete(id);
+        evictions++;
+      }
+      if (cache.size < maxEntries) return;
+    }
+    while (cache.size >= maxEntries) {
+      const oldest = cache.keys().next();
+      if (oldest.done) break;
+      cache.delete(oldest.value);
+      evictions++;
+    }
+  };
+  const memoized = ((keyId: string): Promise<KeyObject | undefined> => {
+    const t = readClock();
+    const hit = cache.get(keyId);
+    if (hit !== undefined) {
+      if (t < hit.expiresAt) {
+        // Refresh recency only — expiresAt is kept, so the hit does
+        // not extend the entry's TTL.
+        cache.delete(keyId);
+        cache.set(keyId, hit);
+        hits++;
+        return Promise.resolve(hit.key);
+      }
+      // Expired on read: reclaim the stale entry (counts as an
+      // eviction) and fall through to a miss below.
+      cache.delete(keyId);
+      evictions++;
+    }
+    const pending = inFlight.get(keyId);
+    if (pending !== undefined) {
+      // Single-flight join: no live entry, so this lookup is a miss
+      // even though no new underlying call is issued.
+      misses++;
+      return pending;
+    }
+    misses++;
+    const startedGeneration = generation;
+    // Await the resolver in a fresh async closure so a synchronously
+    // throwing resolver rejects this promise instead of throwing out
+    // of the call — `verifyRequestAsync` awaits the resolver and
+    // converges a rejection to `VERIFICATION_ERROR`, exactly as for
+    // an uncached resolver.
+    const resolution = (async (): Promise<KeyObject | undefined> => {
+      const resolved = await resolver(keyId);
+      if (resolved !== undefined && startedGeneration === generation) {
+        // The TTL runs from resolution time, and the clock is re-read
+        // here: a clock that broke mid-flight rejects instead of
+        // caching under a bogus timestamp.
+        const resolvedAt = readClock();
+        makeRoom(resolvedAt);
+        cache.set(keyId, { key: resolved, expiresAt: resolvedAt + ttlSec });
+      }
+      return resolved;
+    })();
+    inFlight.set(keyId, resolution);
+    // Drop the single-flight entry once the resolution settles, so a
+    // later lookup re-resolves instead of joining a stale promise.
+    // Attaching the cleanup to the returned promise itself (rather
+    // than a detached `.finally`) keeps the rejection observed: every
+    // caller awaits the same promise the memoizer returns.
+    return resolution.then(
+      (value) => {
+        inFlight.delete(keyId);
+        return value;
+      },
+      (error: unknown) => {
+        inFlight.delete(keyId);
+        throw error;
+      },
+    );
+  }) as MemoizedAsyncKeyResolver;
+  memoized.stats = (): MemoizeKeyResolverStats => {
+    readClock();
+    return {
+      size: cache.size,
+      hits,
+      misses,
+      evictions,
+    };
+  };
+  memoized.clear = (): void => {
+    readClock();
+    generation++;
+    cache.clear();
+    hits = 0;
+    misses = 0;
+    evictions = 0;
+  };
+  return memoized;
+}

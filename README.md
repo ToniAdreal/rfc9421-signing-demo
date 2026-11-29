@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3207 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3220 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -620,6 +620,34 @@ expired entries reclaimed (on read, or while making room for a new
 entry) and least-recently-used entries evicted from a full cache.
 `keyResolver.clear()` empties the cache and resets every counter to
 zero, e.g. after a key rotation or between tests.
+
+Async verification has the same need, and the sync memoizer cannot
+wrap an async resolver — a returned `Promise` would be cached as if it
+were a `KeyObject`. `memoizeAsyncKeyResolver` is the async twin, for
+`verifyRequestAsync` / `verifyResponseAsync` callers whose keys live
+behind a JWKS endpoint fetched on demand, a Vault, or a KMS: same
+`ttlSec` (default 300s) and `maxEntries` (default 10_000) options,
+same `{ size, hits, misses, evictions }` counters from `stats()`,
+same `clear()`, and the same rules — `undefined` and thrown/rejected
+resolutions are never cached, a hit refreshes recency but never
+extends the TTL. Two async-only behaviours: concurrent lookups for
+the same `keyid` share one underlying resolution (single-flight), so
+a burst of verifies for a key whose entry just expired issues one
+keystore fetch, not one per verify — joiners count as `misses`, since
+they found no live entry — and the TTL runs from the moment the
+resolution completes, so a slow fetch does not eat into the entry's
+lifetime. `clear()` also wins over a resolution already in flight:
+the late result is still returned to its waiters, but it is not
+cached.
+
+```ts
+import { memoizeAsyncKeyResolver } from "./dist/src/index.js";
+const keyResolver = memoizeAsyncKeyResolver(
+  async (keyId) => jwksStore.resolve(keyId),
+  { ttlSec: 300 },
+);
+// pass `keyResolver` to every verifyRequestAsync call
+```
 
 Async verification (keys behind an async lookup): when the signing
 key lives in a JWKS endpoint fetched on demand, a Vault, or a KMS,
@@ -6027,7 +6055,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3207 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3220 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
