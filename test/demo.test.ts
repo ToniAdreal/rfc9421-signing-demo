@@ -62,6 +62,7 @@ import {
   canonicalizeStructuredFieldValueAs,
   contentDigest,
   createVerifiedFetchHandler,
+  createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
   describeKey,
   resolveComponent,
@@ -266,6 +267,20 @@ import {
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_KEY_ID,
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_NONCE,
   DEMO_ASYNC_KEY_RESOLVER_UNRESOLVED_CODE,
+  DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_NEW,
+  DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OLD,
+  DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OVERSIZED,
+  DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_RETIRED,
+  DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_TAMPERED,
+  DEMO_ASYNC_FETCH_HANDLER_HANDLER_CALLS,
+  DEMO_ASYNC_FETCH_HANDLER_NEW_KEY_ID,
+  DEMO_ASYNC_FETCH_HANDLER_NEW_NONCE,
+  DEMO_ASYNC_FETCH_HANDLER_OLD_KEY_ID,
+  DEMO_ASYNC_FETCH_HANDLER_OLD_NONCE,
+  DEMO_ASYNC_FETCH_HANDLER_OVERSIZED_CODE,
+  DEMO_ASYNC_FETCH_HANDLER_RETIRED_CODE,
+  DEMO_ASYNC_FETCH_HANDLER_TAMPERED_BODY,
+  DEMO_ASYNC_FETCH_HANDLER_TAMPER_CODE,
   DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_NEW,
   DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_OLD,
   DEMO_ASYNC_RESPONSE_KEY_RESOLVER_CALLS_AFTER_RETIRED,
@@ -14713,7 +14728,8 @@ test("demo async response keyResolver segment lines print the rotation and the r
   );
   assert.ok(requestIdx !== -1 && headerIdx !== -1);
   // The segment sits after the request-side async-keyResolver
-  // segment and is the last one in the demo.
+  // segment and is followed by the async verified-fetch-handler
+  // segment (backlog #1484), which now closes the demo.
   assert.ok(requestIdx < headerIdx);
   assert.equal(lines[headerIdx - 1], "");
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 4), [
@@ -14722,7 +14738,12 @@ test("demo async response keyResolver segment lines print the rotation and the r
     `Key rotation: the resolver now serves the new keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID}" — async response keyResolver (new keyid): OK (label sig1, keyid="${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_KEY_ID}", alg="ed25519", nonce="${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_NEW_NONCE}") — resolved after 2 async calls`,
     `Retired keyid re-presented (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" after rotation): FAILED (code KEY_RESOLUTION_FAILED: keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}" could not be resolved to a key) — the old key no longer resolves`,
   ]);
-  assert.equal(headerIdx + 4, lines.length);
+  assert.equal(lines[headerIdx + 4], "");
+  assert.ok(
+    lines[headerIdx + 5]!.startsWith(
+      "Asynchronous verified fetch handler:",
+    ),
+  );
 
   // Deterministic double run: only keyids, counts and outcomes
   // are printed — never fresh key material — so the segment's
@@ -14804,4 +14825,306 @@ test("demo async response keyResolver rotation re-derived outside the demo with 
   assert.equal(retiredResult.ok, false);
   assert.equal(retiredResult.code, "KEY_RESOLUTION_FAILED");
   assert.equal(calls, 3);
+});
+
+test("demo async verified fetch handler segment rotates the keyid through createVerifiedFetchHandlerAsync and refuses the retired keyid, the tampered body, and the oversized body", async () => {
+  const {
+    lines,
+    asyncFetchHandlerOldStatus,
+    asyncFetchHandlerNewStatus,
+    asyncFetchHandlerCalls,
+    asyncFetchHandlerRetiredStatus,
+    asyncFetchHandlerRetiredCode,
+    asyncFetchHandlerTamperedStatus,
+    asyncFetchHandlerTamperedCode,
+    asyncFetchHandlerOversizedStatus,
+    asyncFetchHandlerOversizedCode,
+    asyncFetchHandlerResolverCallsAfterOld,
+    asyncFetchHandlerResolverCallsAfterNew,
+    asyncFetchHandlerResolverCallsAfterRetired,
+    asyncFetchHandlerResolverCallsAfterTampered,
+    asyncFetchHandlerResolverCallsAfterOversized,
+  } = await runDemo();
+
+  // Pinned segment constants.
+  assert.equal(
+    DEMO_ASYNC_FETCH_HANDLER_OLD_KEY_ID,
+    "demo-async-fetch-handler-old-1",
+  );
+  assert.equal(
+    DEMO_ASYNC_FETCH_HANDLER_NEW_KEY_ID,
+    "demo-async-fetch-handler-new-1",
+  );
+  assert.equal(
+    DEMO_ASYNC_FETCH_HANDLER_OLD_NONCE,
+    "demo-async-fetch-handler-nonce-old-001",
+  );
+  assert.equal(
+    DEMO_ASYNC_FETCH_HANDLER_NEW_NONCE,
+    "demo-async-fetch-handler-nonce-new-001",
+  );
+  assert.equal(
+    DEMO_ASYNC_FETCH_HANDLER_TAMPERED_BODY,
+    JSON.stringify({ settled: true, amount: 101 }),
+  );
+  assert.equal(
+    Buffer.byteLength(DEMO_ASYNC_FETCH_HANDLER_TAMPERED_BODY),
+    Buffer.byteLength(DEMO_VERIFIED_FETCH_HANDLER_BODY),
+  );
+  assert.equal(DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OLD, 1);
+  assert.equal(DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_NEW, 2);
+  assert.equal(DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_RETIRED, 3);
+  assert.equal(DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_TAMPERED, 4);
+  assert.equal(DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OVERSIZED, 4);
+  assert.equal(DEMO_ASYNC_FETCH_HANDLER_HANDLER_CALLS, 2);
+  assert.equal(
+    DEMO_ASYNC_FETCH_HANDLER_RETIRED_CODE,
+    "KEY_RESOLUTION_FAILED",
+  );
+  assert.equal(
+    DEMO_ASYNC_FETCH_HANDLER_TAMPER_CODE,
+    "BODY_DIGEST_MISMATCH",
+  );
+  assert.equal(DEMO_ASYNC_FETCH_HANDLER_OVERSIZED_CODE, "BODY_TOO_LARGE");
+
+  // The verdicts: both signed requests reach the business handler
+  // (200), the retired keyid is answered 401 before the handler
+  // runs, the one-byte body tamper is answered 401 on the digest
+  // (the resolver still runs for it), and the oversized body is
+  // refused 413 before any verification runs (the resolver is
+  // never called for it).
+  assert.equal(asyncFetchHandlerOldStatus, 200);
+  assert.equal(asyncFetchHandlerNewStatus, 200);
+  assert.equal(asyncFetchHandlerCalls, DEMO_ASYNC_FETCH_HANDLER_HANDLER_CALLS);
+  assert.equal(asyncFetchHandlerRetiredStatus, 401);
+  assert.equal(
+    asyncFetchHandlerRetiredCode,
+    DEMO_ASYNC_FETCH_HANDLER_RETIRED_CODE,
+  );
+  assert.equal(asyncFetchHandlerTamperedStatus, 401);
+  assert.equal(
+    asyncFetchHandlerTamperedCode,
+    DEMO_ASYNC_FETCH_HANDLER_TAMPER_CODE,
+  );
+  assert.equal(asyncFetchHandlerOversizedStatus, 413);
+  assert.equal(
+    asyncFetchHandlerOversizedCode,
+    DEMO_ASYNC_FETCH_HANDLER_OVERSIZED_CODE,
+  );
+  assert.equal(
+    asyncFetchHandlerResolverCallsAfterOld,
+    DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OLD,
+  );
+  assert.equal(
+    asyncFetchHandlerResolverCallsAfterNew,
+    DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_NEW,
+  );
+  assert.equal(
+    asyncFetchHandlerResolverCallsAfterRetired,
+    DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_RETIRED,
+  );
+  assert.equal(
+    asyncFetchHandlerResolverCallsAfterTampered,
+    DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_TAMPERED,
+  );
+  assert.equal(
+    asyncFetchHandlerResolverCallsAfterOversized,
+    DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OVERSIZED,
+  );
+
+  // The segment is the last one in the demo.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified fetch handler:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(headerIdx + 6, lines.length);
+});
+
+test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const out = lines.join("\n");
+
+  assert.match(
+    out,
+    /Asynchronous verified fetch handler: createVerifiedFetchHandlerAsync is the async twin/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified fetch handler:"),
+  );
+  const responseIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous response keyResolver:"),
+  );
+  assert.ok(responseIdx !== -1 && headerIdx !== -1);
+  // Ordering: the segment follows the async-response-keyResolver
+  // segment and closes the demo — a blank separator, then the
+  // header and five verdict lines, then end of output.
+  assert.ok(responseIdx < headerIdx);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 6), [
+    "Asynchronous verified fetch handler: createVerifiedFetchHandlerAsync is the async twin of createVerifiedFetchHandler — the same verify-before-handler loop over a standard Request/Response pair, with the key lookup awaited, so a key behind a remote JWKS endpoint, a Vault, or a KMS can be handed to the handler directly; a signed request reaches the business handler, a retired keyid is refused before the handler runs, a tampered body is refused on the digest, and an over-large body is refused before any verification",
+    `Signed request to the async verified fetch handler (old keyid "${DEMO_ASYNC_FETCH_HANDLER_OLD_KEY_ID}"): 200 (verified, business handler ran)`,
+    `Key rotation: the resolver now serves the new keyid "${DEMO_ASYNC_FETCH_HANDLER_NEW_KEY_ID}" — signed request to the async verified fetch handler: 200 (verified, business handler ran)`,
+    `Retired keyid re-presented (old keyid "${DEMO_ASYNC_FETCH_HANDLER_OLD_KEY_ID}" after rotation): 401 (code KEY_RESOLUTION_FAILED, business handler did not run)`,
+    `Tampered body to the async verified fetch handler: 401 (code BODY_DIGEST_MISMATCH, business handler did not run)`,
+    `Oversized request to the async verified fetch handler: 413 (code BODY_TOO_LARGE, refused before verification)`,
+  ]);
+  assert.equal(headerIdx + 6, lines.length);
+
+  // Deterministic double run: only statuses, codes and call
+  // counts are printed — never fresh key material — so the
+  // segment's lines are byte-identical between runs.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified fetch handler:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 6),
+    lines.slice(headerIdx, headerIdx + 6),
+  );
+});
+
+test("demo async verified fetch handler segment prints byte-identical lines across runs", async () => {
+  const first = await runDemo();
+  const second = await runDemo();
+  const start = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Asynchronous verified fetch handler:"));
+  const a = start(first.lines);
+  const b = start(second.lines);
+  assert.ok(a !== -1 && b !== -1);
+  // Only statuses, failure codes and call counts are printed — the
+  // key pair and the signature bytes never appear — so the tail of
+  // the demo (the async verified-fetch-handler segment that closes
+  // it) is identical.
+  assert.deepEqual(second.lines.slice(b), first.lines.slice(a));
+});
+
+test("demo async verified fetch handler rotation re-derived outside the demo with a fresh resolver", async () => {
+  // Re-derive the segment's shape independently, outside the
+  // demo: a fresh async fetch handler with the same generation
+  // rule must give the same status/code/count pattern — the
+  // rotation is library behavior, not a demo print artifact.
+  const oldPair = generateEd25519KeyPair();
+  const newPair = generateEd25519KeyPair();
+  let resolverCalls = 0;
+  let generation = 0;
+  const resolver = async (keyId: string) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    resolverCalls++;
+    if (generation === 0)
+      return keyId === DEMO_ASYNC_FETCH_HANDLER_OLD_KEY_ID
+        ? oldPair.publicKey
+        : undefined;
+    return keyId === DEMO_ASYNC_FETCH_HANDLER_NEW_KEY_ID
+      ? newPair.publicKey
+      : undefined;
+  };
+  let calls = 0;
+  const fetchHandler = createVerifiedFetchHandlerAsync(
+    { keyResolver: resolver, now: DEMO_CREATED + 60 },
+    () => {
+      calls += 1;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+    { maxBodyBytes: DEMO_VERIFIED_FETCH_HANDLER_MAX_BODY_BYTES },
+  );
+  const sign = (keyId: string, key: KeyObject, nonce: string) =>
+    signRequest(
+      {
+        method: "POST",
+        url: DEMO_VERIFIED_FETCH_HANDLER_URL,
+        headers: { "content-type": "application/json" },
+        body: DEMO_VERIFIED_FETCH_HANDLER_BODY,
+      },
+      { keyId, alg: "ed25519", key, created: DEMO_CREATED, nonce },
+    );
+  const toFetchRequest = (
+    headers: Record<string, string>,
+    body: string,
+  ): Request =>
+    new Request(DEMO_VERIFIED_FETCH_HANDLER_URL, {
+      method: "POST",
+      headers,
+      body,
+    });
+  const wireHeaders = (s: {
+    headers: Record<string, string | string[] | undefined>;
+  }): Record<string, string> => ({
+    "Content-Type": "application/json",
+    "Signature-Input": s.headers["signature-input"] as string,
+    Signature: s.headers["signature"] as string,
+    "Content-Digest": s.headers["content-digest"] as string,
+  });
+  const codeOf = async (res: Response): Promise<string> =>
+    (JSON.parse(await res.text()) as { code: string }).code;
+
+  const oldSigned = sign(
+    DEMO_ASYNC_FETCH_HANDLER_OLD_KEY_ID,
+    oldPair.privateKey,
+    DEMO_ASYNC_FETCH_HANDLER_OLD_NONCE,
+  );
+  const oldRes = await fetchHandler(
+    toFetchRequest(
+      wireHeaders(oldSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    ),
+  );
+  assert.equal(oldRes.status, 200);
+  assert.equal(calls, 1);
+  assert.equal(resolverCalls, 1);
+
+  generation = 1;
+  const newSigned = sign(
+    DEMO_ASYNC_FETCH_HANDLER_NEW_KEY_ID,
+    newPair.privateKey,
+    DEMO_ASYNC_FETCH_HANDLER_NEW_NONCE,
+  );
+  const newRes = await fetchHandler(
+    toFetchRequest(
+      wireHeaders(newSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    ),
+  );
+  assert.equal(newRes.status, 200);
+  assert.equal(calls, 2);
+  assert.equal(resolverCalls, 2);
+
+  const retiredRes = await fetchHandler(
+    toFetchRequest(
+      wireHeaders(oldSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    ),
+  );
+  assert.equal(retiredRes.status, 401);
+  assert.equal(await codeOf(retiredRes), "KEY_RESOLUTION_FAILED");
+  assert.equal(calls, 2);
+  assert.equal(resolverCalls, 3);
+
+  const tamperedRes = await fetchHandler(
+    toFetchRequest(
+      wireHeaders(newSigned),
+      DEMO_ASYNC_FETCH_HANDLER_TAMPERED_BODY,
+    ),
+  );
+  assert.equal(tamperedRes.status, 401);
+  assert.equal(await codeOf(tamperedRes), "BODY_DIGEST_MISMATCH");
+  assert.equal(calls, 2);
+  // Key resolution precedes the content-digest check, so the
+  // tampered body still costs one resolver hop.
+  assert.equal(resolverCalls, 4);
+
+  const oversizedRes = await fetchHandler(
+    toFetchRequest(
+      { "Content-Type": "application/json" },
+      DEMO_VERIFIED_FETCH_HANDLER_OVERSIZED_BODY,
+    ),
+  );
+  assert.equal(oversizedRes.status, 413);
+  assert.equal(await codeOf(oversizedRes), "BODY_TOO_LARGE");
+  assert.equal(calls, 2);
+  // The 413 body cap fires before any verification runs.
+  assert.equal(resolverCalls, 4);
 });
