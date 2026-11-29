@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import type { KeyObject } from "node:crypto";
 import {
   generateEd25519KeyPair,
+  isVerifyError,
   ReplayCache,
   signRequest,
   verifyAllLabels,
   verifyAllLabelsAsync,
+  verifyAllLabelsOrThrowAsync,
   type SignedHttpRequest,
 } from "../src/index.js";
 
@@ -322,4 +324,131 @@ test("verifyAllLabelsAsync: sync/async parity — identical per-label verdicts f
     await verifyAllLabelsAsync(tampered, { keyResolver, now: NOW }),
     verifyAllLabels(tampered, { keyResolver, now: NOW }),
   );
+});
+
+// Backlog #1472: the multi-label throwing twin for the async entry
+// point, mirroring `verifyAllResponseLabelsOrThrowAsync` (tested in
+// verifyResponseAsync.test.ts) and the sync
+// `verifyAllLabelsOrThrow`.
+
+test("verifyAllLabelsOrThrowAsync: returns all per-label results on success", async () => {
+  const merchant = generateEd25519KeyPair();
+  const gateway = generateEd25519KeyPair();
+  const store = new Map<string, KeyObject>([
+    ["merchant-key", merchant.publicKey],
+    ["gateway-key", gateway.publicKey],
+  ]);
+  const dual = mergeSignatures(
+    signAs("merchant-key", merchant.privateKey, "merchant"),
+    signAs("gateway-key", gateway.privateKey, "gateway"),
+  );
+  const results = await verifyAllLabelsOrThrowAsync(dual, {
+    keyResolver: async (keyId: string) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return store.get(keyId);
+    },
+    now: NOW,
+  });
+  assert.equal(results.length, 2);
+  assert.ok(results.every((r) => r.ok));
+  assert.deepEqual(
+    results.map((r) => r.label),
+    ["merchant", "gateway"],
+  );
+});
+
+test("verifyAllLabelsOrThrowAsync: one tampered label throws the first failure with the full array attached", async () => {
+  const merchant = generateEd25519KeyPair();
+  const gateway = generateEd25519KeyPair();
+  const store = new Map<string, KeyObject>([
+    ["merchant-key", merchant.publicKey],
+    ["gateway-key", gateway.publicKey],
+  ]);
+  const dual = mergeSignatures(
+    signAs("merchant-key", merchant.privateKey, "merchant"),
+    signAs("gateway-key", gateway.privateKey, "gateway"),
+  );
+  const tampered = tamperLabel(dual, "gateway");
+  const opts = {
+    keyResolver: async (keyId: string) => store.get(keyId),
+    now: NOW,
+  };
+  await assert.rejects(
+    () => verifyAllLabelsOrThrowAsync(tampered, opts),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      const err = e as {
+        code: string;
+        label?: string;
+        verifyResults?: { label: string; ok: boolean; code?: string }[];
+      };
+      assert.equal(err.code, "SIGNATURE_MISMATCH");
+      assert.equal(err.label, "gateway");
+      // The bad gateway signature never hides the merchant label
+      // that verified: the full per-label array rides on the error.
+      assert.equal(err.verifyResults?.length, 2);
+      assert.equal(err.verifyResults?.[0].label, "merchant");
+      assert.equal(err.verifyResults?.[0].ok, true);
+      assert.equal(err.verifyResults?.[1].label, "gateway");
+      assert.equal(err.verifyResults?.[1].ok, false);
+      assert.equal(err.verifyResults?.[1].code, "SIGNATURE_MISMATCH");
+      return true;
+    },
+  );
+  // The attached array is a detached copy: mutating it never affects
+  // a later verification of the same request.
+  let attached: { label: string; ok: boolean; code?: string }[] | undefined;
+  await assert.rejects(
+    () => verifyAllLabelsOrThrowAsync(tampered, opts),
+    (e: unknown) => {
+      attached = (e as { verifyResults?: { label: string; ok: boolean; code?: string }[] }).verifyResults;
+      return true;
+    },
+  );
+  assert.ok(attached);
+  attached.push({ label: "forged", ok: true });
+  const fresh = await verifyAllLabelsAsync(tampered, opts);
+  assert.equal(fresh.length, 2);
+  assert.equal(fresh[0].ok, true);
+  assert.equal(fresh[1].ok, false);
+});
+
+test("verifyAllLabelsOrThrowAsync: missing required label throws MISSING_REQUIRED_LABEL", async () => {
+  const merchant = generateEd25519KeyPair();
+  const gateway = generateEd25519KeyPair();
+  const dual = mergeSignatures(
+    signAs("merchant-key", merchant.privateKey, "merchant"),
+    signAs("gateway-key", gateway.privateKey, "gateway"),
+  );
+  await assert.rejects(
+    () =>
+      verifyAllLabelsOrThrowAsync(dual, {
+        keyResolvers: {
+          merchant: async () => merchant.publicKey,
+          gateway: async () => gateway.publicKey,
+        },
+        now: NOW,
+        requiredLabels: ["merchant", "gateway", "auditor"],
+      }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      const err = e as {
+        code: string;
+        label?: string;
+        verifyResults?: { label: string; ok: boolean }[];
+      };
+      assert.equal(err.code, "MISSING_REQUIRED_LABEL");
+      assert.equal(err.label, "auditor");
+      assert.equal(err.verifyResults?.length, 3);
+      return true;
+    },
+  );
+});
+
+test("verifyAllLabelsOrThrowAsync: unsigned request returns [] without throwing", async () => {
+  const results = await verifyAllLabelsOrThrowAsync(baseRequest(), {
+    keyResolver: async () => undefined,
+    now: NOW,
+  });
+  assert.deepEqual(results, []);
 });

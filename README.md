@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3181 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3194 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -630,7 +630,14 @@ pre-fetching the key and calling the sync verifier. The response side
 has the same twins — `verifyResponseAsync` /
 `verifyAllResponseLabelsAsync`, with `verifyResponseOrThrowAsync` /
 `verifyAllResponseLabelsOrThrowAsync` as the throwing variants (see
-the response section below). The resolver may
+the response section below). The throwing variants on the request
+side are `verifyRequestOrThrowAsync` / `verifyAllLabelsOrThrowAsync`:
+they await the same entry points and throw a `VerifyError` carrying
+the failing label's stable `code` instead of returning
+`{ ok: false, ... }` (the multi-label one attaches the full
+per-label array as `.verifyResults` on the thrown error, so a bad
+gateway co-signature never hides the merchant label that verified).
+The resolver may
 return the key directly or a `Promise` of it, so a synchronous
 resolver keeps working here unchanged. The async entry points are
 the sync ones with the lookup awaited: the same option keys (no new
@@ -5924,6 +5931,11 @@ throughput — run `npm run bench` on your own hardware.
 `verifyRequestOrThrow` is the throwing twin — it raises a `VerifyError`
 (an `Error` subclass, so existing generic `catch (e)` handlers keep working)
 carrying the same machine-readable `.code`, plus `.label`, `.keyId`, `.alg`.
+The async entry points have the same twins: `verifyRequestOrThrowAsync` /
+`verifyAllLabelsOrThrowAsync` throw the same codes over
+`verifyRequestAsync` / `verifyAllLabelsAsync` (the multi-label one
+attaches the full per-label array as `.verifyResults`, like its sync
+twin).
 The response side uses the same codes: `verifyResponse` /
 `verifyAllResponseLabels` return them, `verifyResponseOrThrow` /
 `verifyAllResponseLabelsOrThrow` throw them (the multi-label one
@@ -5996,7 +6008,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3181 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3194 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

@@ -2959,6 +2959,33 @@ export async function verifyRequestAsync(
   );
 }
 
+/**
+ * Like `verifyRequestOrThrow`, but over the async entry point: awaits
+ * `verifyRequestAsync` and throws a `VerifyError` — an `Error`
+ * subclass carrying a machine-readable `.code` — instead of returning
+ * `{ ok: false, ... }`. On success returns the verified identity
+ * (`label`, `keyid`, `alg`, `nonce`, `tag`, `created`, `expires`,
+ * `coveredComponents`) — the same shape `verifyRequestOrThrow`
+ * returns. Caller configuration errors (unknown option keys, more
+ * than one of `key` / `keyResolver` / `candidateKeys`, a malformed
+ * option, a replay cache combined with a nonce-carrying signature
+ * whose lifetime is unbounded or longer than the cache TTL) still
+ * throw a plain `Error`, exactly as `verifyRequestAsync` does.
+ */
+export async function verifyRequestOrThrowAsync(
+  req: RequestLike,
+  opts: VerifyOptionsAsync,
+): Promise<{ label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined }> {
+  const res = await verifyRequestAsync(req, opts);
+  if (res.ok)
+    return { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, created: res.created, expires: res.expires, coveredComponents: res.coveredComponents };
+  throw new VerifyError(
+    res.code ?? "VERIFICATION_ERROR",
+    res.reason ?? "verification failed",
+    { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, created: res.created, expires: res.expires },
+  );
+}
+
 export interface VerifyAllOptions extends Omit<VerifyOptions, "label"> {
   /**
    * Per-label verification keys for multi-party signatures (e.g. a
@@ -4362,6 +4389,58 @@ export async function verifyAllLabelsAsync(
         reason: `required signature label "${label}" is missing from the signature-input header`,
         label,
       });
+  }
+  return results;
+}
+
+/**
+ * Throwing variant of `verifyAllLabelsAsync`, for callers that
+ * prefer exception flow over per-label result inspection (e.g. a
+ * settlement webhook receiver that rejects the whole request on the
+ * first bad co-signature instead of reporting per-signer outcomes).
+ *
+ * Awaits `verifyAllLabelsAsync` and throws a `VerifyError`
+ * carrying the first failing label's stable `code` and `label` (plus
+ * the wire fields `keyId` / `alg` / `nonce` / `tag` / `created` /
+ * `expires` the failure result reported, mirroring
+ * `verifyRequestOrThrowAsync`), with the full per-label array
+ * attached as `verifyResults` — a detached copy, so a bad gateway
+ * signature never hides the merchant signature that verified, and
+ * mutating the attached array never affects a later verification.
+ * When every label verifies, returns the per-label success results
+ * in wire order.
+ *
+ * A request with no `signature-input` header returns `[]` without
+ * throwing, exactly as `verifyAllLabelsAsync` does — callers that
+ * must reject unsigned requests should check the returned length
+ * themselves, or pass `requiredLabels` (with required labels set, an
+ * unsigned request yields `MISSING_REQUIRED_LABEL` failures and this
+ * function throws a `VerifyError` carrying that code). Caller
+ * configuration errors (mutually exclusive key options, malformed
+ * per-label maps, malformed `requiredLabels`) still throw a plain
+ * `Error`, never a `VerifyError`.
+ */
+export async function verifyAllLabelsOrThrowAsync(
+  req: RequestLike,
+  opts: VerifyAllOptionsAsync,
+): Promise<VerifyResult[]> {
+  const results = await verifyAllLabelsAsync(req, opts);
+  for (const result of results) {
+    if (!result.ok)
+      throw new VerifyError(
+        result.code ?? "VERIFICATION_ERROR",
+        result.reason ?? "verification failed",
+        {
+          label: result.label,
+          keyId: result.keyId,
+          alg: result.alg,
+          nonce: result.nonce,
+          tag: result.tag,
+          created: result.created,
+          expires: result.expires,
+          verifyResults: [...results],
+        },
+      );
   }
   return results;
 }

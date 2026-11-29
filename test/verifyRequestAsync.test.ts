@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { createSecretKey, type KeyObject } from "node:crypto";
 import {
   generateEd25519KeyPair,
+  isVerifyError,
   ReplayCache,
   signRequest,
   verifyRequest,
   verifyRequestAsync,
+  verifyRequestOrThrow,
+  verifyRequestOrThrowAsync,
   type SignedHttpRequest,
 } from "../src/index.js";
 
@@ -313,4 +316,198 @@ test("verifyRequestAsync: sync/async parity — identical verdicts for the same 
     const asyncResult = await verifyRequestAsync(req, { keyResolver, now });
     assert.deepEqual(asyncResult, syncResult, `parity failed for ${name}`);
   }
+});
+
+// Backlog #1472: the request-side throwing twins for the async entry
+// points, mirroring the response-side `verifyResponseOrThrowAsync`
+// (tested in verifyResponseAsync.test.ts). The sync twins
+// (`verifyRequestOrThrow` / `verifyAllLabelsOrThrow`) have existed for
+// a while; an async-keyResolver caller (JWKS / Vault / KMS) had to
+// hand-roll `if (!r.ok) throw` and risked dropping the `.code` and
+// `.verifyResults` the throwing twins carry.
+
+test("verifyRequestOrThrowAsync: returns the verified identity on success", async () => {
+  const { k1, store } = keystore();
+  const signed = signAs("merchant-key-1", k1.privateKey, {
+    nonce: "or-throw-nonce-1",
+  });
+  const identity = await verifyRequestOrThrowAsync(signed, {
+    keyResolver: asyncKeyResolver(store),
+    now: CREATED,
+  });
+  assert.equal(identity.label, "sig1");
+  assert.equal(identity.keyId, "merchant-key-1");
+  assert.equal(identity.alg, "ed25519");
+  assert.equal(identity.nonce, "or-throw-nonce-1");
+  assert.equal(identity.created, CREATED);
+  assert.deepEqual(identity.coveredComponents, [
+    "@method",
+    "@authority",
+    "@path",
+    "content-digest",
+  ]);
+});
+
+test("verifyRequestOrThrowAsync: tampered signature throws VerifyError with SIGNATURE_MISMATCH", async () => {
+  const { k1, store } = keystore();
+  const signed = signAs("merchant-key-1", k1.privateKey);
+  const tampered = tamperSignature(signed);
+  await assert.rejects(
+    () =>
+      verifyRequestOrThrowAsync(tampered, {
+        keyResolver: asyncKeyResolver(store),
+        now: CREATED,
+      }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      assert.equal((e as { code: string }).code, "SIGNATURE_MISMATCH");
+      assert.equal((e as { label: string }).label, "sig1");
+      return true;
+    },
+  );
+});
+
+test("verifyRequestOrThrowAsync: tampered body throws VerifyError with BODY_DIGEST_MISMATCH", async () => {
+  const { k1, store } = keystore();
+  const signed = signAs("merchant-key-1", k1.privateKey);
+  // Same length, different bytes: the digest gate fires before crypto.
+  const swapped = { ...signed, body: '{"amount":999999}' };
+  await assert.rejects(
+    () =>
+      verifyRequestOrThrowAsync(swapped, {
+        keyResolver: asyncKeyResolver(store),
+        now: CREATED,
+      }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      assert.equal((e as { code: string }).code, "BODY_DIGEST_MISMATCH");
+      return true;
+    },
+  );
+});
+
+test("verifyRequestOrThrowAsync: unknown keyid throws VerifyError with KEY_RESOLUTION_FAILED", async () => {
+  const { k1, store } = keystore();
+  const signed = signAs("attacker-key", k1.privateKey);
+  await assert.rejects(
+    () =>
+      verifyRequestOrThrowAsync(signed, {
+        keyResolver: asyncKeyResolver(store),
+        now: CREATED,
+      }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      assert.equal((e as { code: string }).code, "KEY_RESOLUTION_FAILED");
+      return true;
+    },
+  );
+});
+
+test("verifyRequestOrThrowAsync: resolver throw is contained to VERIFICATION_ERROR without leaking the error", async () => {
+  const { k1 } = keystore();
+  const signed = signAs("merchant-key-1", k1.privateKey);
+  await assert.rejects(
+    () =>
+      verifyRequestOrThrowAsync(signed, {
+        keyResolver: async () => {
+          throw new Error("vault-unreachable: secret-token-abc123 at https://vault.internal:8200");
+        },
+        now: CREATED,
+      }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      assert.equal((e as { code: string }).code, "VERIFICATION_ERROR");
+      assert.equal((e as { reason: string }).reason, "key resolver threw an error");
+      assert.ok(!(e as { reason: string }).reason.includes("vault-unreachable"));
+      assert.ok(!(e as { reason: string }).reason.includes("secret-token-abc123"));
+      return true;
+    },
+  );
+});
+
+test("verifyRequestOrThrowAsync: resolver returning a non-KeyObject is contained to VERIFICATION_ERROR without leaking the value", async () => {
+  const { k1 } = keystore();
+  const signed = signAs("merchant-key-1", k1.privateKey);
+  for (const bad of ["not-a-key", 42, {}, { type: "bogus" }] as unknown[]) {
+    await assert.rejects(
+      () =>
+        verifyRequestOrThrowAsync(signed, {
+          keyResolver: async () => bad as KeyObject,
+          now: CREATED,
+        }),
+      (e: unknown) => {
+        assert.ok(isVerifyError(e));
+        assert.equal((e as { code: string }).code, "VERIFICATION_ERROR");
+        assert.ok(!(e as { reason: string }).reason.includes("not-a-key"));
+        assert.ok(!(e as { reason: string }).reason.includes("bogus"));
+        return true;
+      },
+    );
+  }
+});
+
+test("verifyRequestOrThrowAsync: unsigned request throws VerifyError with MISSING_SIGNATURE_INPUT", async () => {
+  const { store } = keystore();
+  await assert.rejects(
+    () =>
+      verifyRequestOrThrowAsync(REQT(REQ), {
+        keyResolver: asyncKeyResolver(store),
+        now: CREATED,
+      }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      assert.equal((e as { code: string }).code, "MISSING_SIGNATURE_INPUT");
+      return true;
+    },
+  );
+});
+
+test("verifyRequestOrThrowAsync: caller configuration errors still throw a plain Error, never a VerifyError", async () => {
+  const { k1, store } = keystore();
+  const signed = signAs("merchant-key-1", k1.privateKey);
+  await assert.rejects(
+    () =>
+      verifyRequestOrThrowAsync(signed, {
+        keyResolver: asyncKeyResolver(store),
+        now: CREATED,
+        maxSignatureAge: 60,
+      } as never),
+    (e: unknown) => {
+      assert.ok(!isVerifyError(e));
+      assert.match(
+        (e as Error).message,
+        /invalid verifyRequestAsync options: unknown option "maxSignatureAge"/,
+      );
+      return true;
+    },
+  );
+});
+
+test("verifyRequestOrThrowAsync / verifyRequestOrThrow parity: identical identities and error codes", async () => {
+  const { k1, store } = keystore();
+  const keyResolver = (id: string) => store.get(id);
+  const good = signAs("merchant-key-1", k1.privateKey);
+  const asyncIdentity = await verifyRequestOrThrowAsync(good, {
+    keyResolver,
+    now: CREATED,
+  });
+  const syncIdentity = verifyRequestOrThrow(good, { keyResolver, now: CREATED });
+  assert.deepEqual(asyncIdentity, syncIdentity);
+  const tampered = tamperSignature(good);
+  assert.throws(
+    () => verifyRequestOrThrow(tampered, { keyResolver, now: CREATED }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      assert.equal((e as { code: string }).code, "SIGNATURE_MISMATCH");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => verifyRequestOrThrowAsync(tampered, { keyResolver, now: CREATED }),
+    (e: unknown) => {
+      assert.ok(isVerifyError(e));
+      assert.equal((e as { code: string }).code, "SIGNATURE_MISMATCH");
+      return true;
+    },
+  );
 });
