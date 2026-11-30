@@ -1111,7 +1111,17 @@
  * ever reaching the business handler, so the row cannot be
  * measuring a path that skips verification. No TCP and no loopback
  * here: the row prices the in-process handler, unlike the
- * loopback `createVerifiedHandler` rows above.
+ * loopback `createVerifiedHandler` rows above, plus the async twins
+ * of those two receive paths: `createVerifiedHandlerAsync` over the
+ * same loopback shape and `createVerifiedFetchHandlerAsync`
+ * in-process, each with a counting async resolver that yields one
+ * `setImmediate` tick before returning the key — the JWKS / Vault /
+ * KMS hop a gateway pays per delivery — one handler call per
+ * measured op with the 200 status, the pinned label / keyid, and
+ * the resolver call count self-checked, and a throwing async
+ * resolver pinned outside timing to be answered 401
+ * `VERIFICATION_ERROR` (never a throw), so the rows price the
+ * awaited lookup, not a path that skips it.
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -1142,7 +1152,9 @@ import {
   contentDigest,
   contentDigestAlgOf,
   createVerifiedFetchHandler,
+  createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
+  createVerifiedHandlerAsync,
   DEFAULT_MAX_SIGNATURE_INPUT_LENGTH,
   describeKey,
   exportPrivateKeyJwk,
@@ -17813,6 +17825,207 @@ async function benchmarkCreateVerifiedHandlerUnsigned(): Promise<number> {
 }
 
 /**
+ * An async resolver with a real await in the path: one tick, then the
+ * key. The bench rows for the async handlers use this shape (the
+ * `nodeHttpVerifiedHandlerAsync` test's `tickingResolver`) so the
+ * measured op pays the awaited lookup a JWKS / Vault / KMS-backed
+ * gateway pays per delivery, not a synchronous return.
+ */
+function countingAsyncResolver(
+  calls: { count: number },
+  keyFor: (keyId: string) => KeyObject | undefined,
+): AsyncKeyResolver {
+  return async (keyId: string) => {
+    calls.count++;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return keyFor(keyId);
+  };
+}
+
+/**
+ * Shared harness for the `createVerifiedHandlerAsync` row: the same
+ * loopback server and pre-signed POST shape as
+ * `startCreateVerifiedHandlerServer`, except the handler is the async
+ * twin, the key pair is supplied by the caller (so the caller's
+ * counting resolver can close over the public key), and the key comes
+ * from a caller-supplied async resolver, so the row prices the
+ * awaited lookup. Returns the port, the signed wire headers, a live
+ * count of business-handler calls, and a close that drains
+ * connections first so `server.close` cannot hang on a keep-alive
+ * socket.
+ */
+async function startCreateVerifiedHandlerAsyncServer(
+  keyResolver: AsyncKeyResolver,
+  pair: { publicKey: KeyObject; privateKey: KeyObject },
+): Promise<{
+  port: number;
+  signedHeaders: Record<string, string | undefined>;
+  calls: () => number;
+  close: () => Promise<void>;
+}> {
+  let calls = 0;
+  const server = createServer(
+    createVerifiedHandlerAsync(
+      { keyResolver, now: HANDLER_NOW },
+      (_req, res, result) => {
+        calls++;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            label: result.label ?? null,
+            keyId: result.keyId ?? null,
+          }),
+        );
+      },
+    ),
+  );
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", resolve),
+  );
+  const port = (server.address() as AddressInfo).port;
+  const signed = signRequest(
+    {
+      method: "POST",
+      url: `http://127.0.0.1:${port}/webhook`,
+      headers: { "content-type": "application/json" },
+      body: HANDLER_BODY,
+    },
+    {
+      keyId: "gateway-key",
+      alg: "ed25519",
+      key: pair.privateKey,
+      created: HANDLER_CREATED,
+    },
+  );
+  return {
+    port,
+    signedHeaders: {
+      "Content-Type": "application/json",
+      "Signature-Input": signed.headers["signature-input"] as string,
+      Signature: signed.headers["signature"] as string,
+      "Content-Digest": signed.headers["content-digest"] as string,
+    },
+    calls: () => calls,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/**
+ * `createVerifiedHandlerAsync` signed-delivery steady state (backlog
+ * #1505): the async twin of `benchmarkCreateVerifiedHandler` — the
+ * whole receive path with the key lookup awaited: body buffering,
+ * `fromNodeRequest` adaptation, one `setImmediate` tick in the
+ * counting async resolver, ed25519 verification, and the 200 branch
+ * into the business handler, priced as one HTTP round trip per op.
+ * Self-checks on every measured pass pin the 200 status and the
+ * exact body (label `sig1`, keyid `gateway-key`); asserted outside
+ * timing: one probe delivery returns 200 with that pinned body and
+ * exactly one handler call and one resolver call, a throwing async
+ * resolver is answered 401 `VERIFICATION_ERROR` (the exact error
+ * body, no leak, business handler never called) rather than throwing,
+ * and after the timed loop the handler-call count and the
+ * resolver-call count both equal 1 + WARMUP + ITERATIONS (every
+ * warmup and timed delivery resolved its key exactly once and
+ * reached the business handler exactly once).
+ */
+async function benchmarkCreateVerifiedHandlerAsync(): Promise<number> {
+  const pair = generateEd25519KeyPair();
+  const resolverCounter = { count: 0 };
+  const resolverCalls = () => resolverCounter.count;
+  const h = await startCreateVerifiedHandlerAsyncServer(
+    countingAsyncResolver(resolverCounter, (keyId) =>
+      keyId === "gateway-key" ? pair.publicKey : undefined,
+    ),
+    pair,
+  );
+  try {
+    const probe = await postToVerifiedHandler(
+      h.port,
+      h.signedHeaders,
+      HANDLER_BODY,
+    );
+    if (
+      probe.status !== 200 ||
+      probe.body !==
+        JSON.stringify({ ok: true, label: "sig1", keyId: "gateway-key" })
+    )
+      throw new Error(
+        `benchmark self-check failed: async probe delivery gave ${probe.status} ${JSON.stringify(probe.body)}`,
+      );
+    if (h.calls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: async probe called the handler ${h.calls()} times (expected 1)`,
+      );
+    if (resolverCalls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: async probe called the resolver ${resolverCalls()} times (expected 1)`,
+      );
+    const throwing = await startCreateVerifiedHandlerAsyncServer(
+      async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        throw new Error("vault exploded: secret-token-123");
+      },
+      generateEd25519KeyPair(),
+    );
+    try {
+      const rejected = await postToVerifiedHandler(
+        throwing.port,
+        throwing.signedHeaders,
+        HANDLER_BODY,
+      );
+      if (
+        rejected.status !== 401 ||
+        rejected.body !==
+          JSON.stringify({
+            error: "signature verification failed",
+            code: "VERIFICATION_ERROR",
+          })
+      )
+        throw new Error(
+          `benchmark self-check failed: throwing-resolver delivery gave ${rejected.status} ${JSON.stringify(rejected.body)} (expected 401 VERIFICATION_ERROR)`,
+        );
+      if (throwing.calls() !== 0)
+        throw new Error(
+          `benchmark self-check failed: throwing-resolver delivery called the handler ${throwing.calls()} times (expected 0)`,
+        );
+    } finally {
+      await throwing.close();
+    }
+    const ops = await measureAsync(async () => {
+      const res = await postToVerifiedHandler(
+        h.port,
+        h.signedHeaders,
+        HANDLER_BODY,
+      );
+      if (
+        res.status !== 200 ||
+        res.body !==
+          JSON.stringify({ ok: true, label: "sig1", keyId: "gateway-key" })
+      )
+        throw new Error(
+          `benchmark self-check failed: async verified handler answered ${res.status} ${JSON.stringify(res.body)} (expected 200 sig1 gateway-key)`,
+        );
+    }, ITERATIONS);
+    if (h.calls() !== 1 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: async handler called ${h.calls()} times (expected ${1 + WARMUP + ITERATIONS})`,
+      );
+    if (resolverCalls() !== 1 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: async resolver called ${resolverCalls()} times (expected ${1 + WARMUP + ITERATIONS})`,
+      );
+    return ops;
+  } finally {
+    await h.close();
+  }
+}
+
+/**
  * Fixed fixture for the `verifiedFetch` end-to-end row (backlog
  * #1107): the client twin of the `createVerifiedHandler` rows — one
  * `verifiedFetch` call per measured op signs the request, fetches
@@ -18705,6 +18918,274 @@ async function benchmarkCreateVerifiedFetchHandler(): Promise<number> {
   if (f.calls() !== 1 + WARMUP + ITERATIONS)
     throw new Error(
       `benchmark self-check failed: handler called ${f.calls()} times (expected ${1 + WARMUP + ITERATIONS})`,
+    );
+  return ops;
+}
+
+/** Pinned 200 body for the async fetch-handler row: the business handler echoes the verified label and keyid. */
+const FETCH_HANDLER_ASYNC_RESPONSE_BODY = JSON.stringify({
+  ok: true,
+  label: "sig1",
+  keyId: FETCH_HANDLER_CLIENT_KEY_ID,
+});
+
+/** Pinned shape of one async fetch-handler round trip: the 200 status, the exact settlement body, and the response signature headers present. */
+function assertFetchHandlerAsyncRoundTrip(
+  res: Response,
+  body: string,
+  where: string,
+): void {
+  if (
+    res.status !== 200 ||
+    body !== FETCH_HANDLER_ASYNC_RESPONSE_BODY ||
+    res.headers.get("signature-input") === null ||
+    res.headers.get("signature") === null
+  )
+    throw new Error(
+      `benchmark self-check failed: createVerifiedFetchHandlerAsync ${where} round trip gave ` +
+        `${res.status} ${JSON.stringify(body)} ` +
+        `signature-input=${res.headers.get("signature-input") ?? "missing"} ` +
+        `signature=${res.headers.get("signature") === null ? "missing" : "present"}`,
+    );
+}
+
+/**
+ * Shared harness for the `createVerifiedFetchHandlerAsync` row: the
+ * async twin of `buildFetchHandlerFixture` — the client key pair is
+ * supplied by the caller (so the caller's counting resolver can close
+ * over the public key), one server ed25519 key pair signing the
+ * response. Returns the handler, the signed wire headers, the same
+ * headers with one base64 character of the signature flipped (the
+ * demo's flip, so the value stays well-formed and the failure is the
+ * cryptographic check), a live count of business-handler calls, and
+ * the server public key the probe verifies the response signature
+ * against.
+ */
+function buildFetchHandlerAsyncFixture(
+  keyResolver: AsyncKeyResolver,
+  clientPair: { publicKey: KeyObject; privateKey: KeyObject },
+): {
+  handler: (req: Request) => Promise<Response>;
+  signedHeaders: Record<string, string>;
+  tamperedHeaders: Record<string, string>;
+  calls: () => number;
+  serverPublicKey: KeyObject;
+} {
+  const serverPair = generateEd25519KeyPair();
+  let calls = 0;
+  const handler = createVerifiedFetchHandlerAsync(
+    { keyResolver, now: FETCH_HANDLER_NOW },
+    (_req, result) => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          label: result.label ?? null,
+          keyId: result.keyId ?? null,
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      );
+    },
+    {
+      signResponses: [
+        {
+          key: serverPair.privateKey,
+          alg: "ed25519",
+          keyId: FETCH_HANDLER_SERVER_KEY_ID,
+          created: FETCH_HANDLER_CREATED,
+          nonce: FETCH_HANDLER_SERVER_NONCE,
+        },
+      ],
+    },
+  );
+  const signed = signRequest(
+    {
+      method: "POST",
+      url: FETCH_HANDLER_URL,
+      headers: { "content-type": "application/json" },
+      body: FETCH_HANDLER_REQUEST_BODY,
+    },
+    {
+      keyId: FETCH_HANDLER_CLIENT_KEY_ID,
+      alg: "ed25519",
+      key: clientPair.privateKey,
+      created: FETCH_HANDLER_CREATED,
+      nonce: FETCH_HANDLER_CLIENT_NONCE,
+    },
+  );
+  const signedHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Signature-Input": signed.headers["signature-input"] as string,
+    Signature: signed.headers["signature"] as string,
+    "Content-Digest": signed.headers["content-digest"] as string,
+  };
+  const tamperedSignature = (
+    signed.headers["signature"] as string
+  ).replace(/=:([A-Za-z0-9+/])/, (_match, c: string) =>
+    `=:${c === "A" ? "B" : "A"}`,
+  );
+  return {
+    handler,
+    signedHeaders,
+    tamperedHeaders: { ...signedHeaders, Signature: tamperedSignature },
+    calls: () => calls,
+    serverPublicKey: serverPair.publicKey,
+  };
+}
+
+/**
+ * `createVerifiedFetchHandlerAsync` signed-delivery steady state
+ * (backlog #1505): the async twin of
+ * `benchmarkCreateVerifiedFetchHandler` — the whole in-process
+ * receive path with the key lookup awaited: a fresh `Request` per op
+ * from the pre-signed wire headers, body buffering,
+ * `fromFetchRequest` adaptation, one `setImmediate` tick in the
+ * counting async resolver, ed25519 verification, the 200 branch
+ * into the business handler, and the `signResponses` response
+ * signing, priced as one handler call per op, with no TCP and no
+ * loopback. Self-checks on every measured pass pin the 200 status,
+ * the exact settlement body, and the response signature headers
+ * present; asserted outside timing: one probe round trip returns the
+ * same pinned fields and its response signature verifies in-process
+ * (`verifyResponse`: label `sig1`, the pinned server keyid /
+ * `ed25519` / nonce / `created`, covered `@status content-digest`),
+ * a throwing async resolver is answered 401 `VERIFICATION_ERROR`
+ * (the exact error body, no leak, business handler never called)
+ * rather than throwing, a tampered-signature request is answered
+ * 401 with the pinned `SIGNATURE_MISMATCH` code without ever
+ * reaching the business handler (the resolver still runs once for
+ * it — key resolution precedes the crypto check — so the resolver
+ * count steps to 2 there), and after the timed loop the
+ * handler-call count equals 1 + WARMUP + ITERATIONS while the
+ * resolver-call count equals 2 + WARMUP + ITERATIONS (every warmup
+ * and timed delivery resolved its key exactly once and reached the
+ * business handler exactly once).
+ */
+async function benchmarkCreateVerifiedFetchHandlerAsync(): Promise<number> {
+  const clientPair = generateEd25519KeyPair();
+  const resolverCounter = { count: 0 };
+  const resolverCalls = () => resolverCounter.count;
+  const f = buildFetchHandlerAsyncFixture(
+    countingAsyncResolver(resolverCounter, (keyId) =>
+      keyId === FETCH_HANDLER_CLIENT_KEY_ID
+        ? clientPair.publicKey
+        : undefined,
+    ),
+    clientPair,
+  );
+  const toFetchRequest = (
+    headers: Record<string, string>,
+    body: string,
+  ): Request =>
+    new Request(FETCH_HANDLER_URL, {
+      method: "POST",
+      headers,
+      body,
+    });
+  const probe = await f.handler(
+    toFetchRequest(f.signedHeaders, FETCH_HANDLER_REQUEST_BODY),
+  );
+  const probeBody = await probe.text();
+  assertFetchHandlerAsyncRoundTrip(probe, probeBody, "probe");
+  if (f.calls() !== 1)
+    throw new Error(
+      `benchmark self-check failed: async probe called the handler ${f.calls()} times (expected 1)`,
+    );
+  if (resolverCalls() !== 1)
+    throw new Error(
+      `benchmark self-check failed: async probe called the resolver ${resolverCalls()} times (expected 1)`,
+    );
+  const probeHeaders: Record<string, string> = {};
+  probe.headers.forEach((value, name) => {
+    probeHeaders[name] = value;
+  });
+  const probeResponseLike: HttpResponseLike = {
+    status: probe.status,
+    headers: probeHeaders,
+    body: probeBody,
+  };
+  const verified = verifyResponse(probeResponseLike, {
+    key: f.serverPublicKey,
+    now: FETCH_HANDLER_NOW,
+  });
+  if (
+    !verified.ok ||
+    verified.label !== "sig1" ||
+    verified.keyId !== FETCH_HANDLER_SERVER_KEY_ID ||
+    verified.alg !== "ed25519" ||
+    verified.nonce !== FETCH_HANDLER_SERVER_NONCE ||
+    verified.created !== FETCH_HANDLER_CREATED ||
+    verified.coveredComponents?.join(" ") !== "@status content-digest"
+  )
+    throw new Error(
+      `benchmark self-check failed: async probe response signature gave ${JSON.stringify(verified)} ` +
+        `(expected ok sig1 ${FETCH_HANDLER_SERVER_KEY_ID} ed25519 ${FETCH_HANDLER_SERVER_NONCE} ${FETCH_HANDLER_CREATED} @status content-digest)`,
+    );
+  const throwing = buildFetchHandlerAsyncFixture(
+    async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      throw new Error("vault exploded: secret-token-123");
+    },
+    generateEd25519KeyPair(),
+  );
+  const rejected = await throwing.handler(
+    toFetchRequest(throwing.signedHeaders, FETCH_HANDLER_REQUEST_BODY),
+  );
+  const rejectedBody = await rejected.text();
+  if (
+    rejected.status !== 401 ||
+    rejectedBody !==
+      JSON.stringify({
+        error: "signature verification failed",
+        code: "VERIFICATION_ERROR",
+      })
+  )
+    throw new Error(
+      `benchmark self-check failed: async throwing-resolver delivery gave ${rejected.status} ${JSON.stringify(rejectedBody)} (expected 401 VERIFICATION_ERROR)`,
+    );
+  if (throwing.calls() !== 0)
+    throw new Error(
+      `benchmark self-check failed: async throwing-resolver delivery called the handler ${throwing.calls()} times (expected 0)`,
+    );
+  const tampered = await f.handler(
+    toFetchRequest(f.tamperedHeaders, FETCH_HANDLER_REQUEST_BODY),
+  );
+  const tamperedBody = await tampered.text();
+  let tamperedCode = "";
+  try {
+    const parsed = JSON.parse(tamperedBody) as { code?: unknown };
+    tamperedCode = typeof parsed.code === "string" ? parsed.code : "";
+  } catch {
+    tamperedCode = "";
+  }
+  if (tampered.status !== 401 || tamperedCode !== "SIGNATURE_MISMATCH")
+    throw new Error(
+      `benchmark self-check failed: async tampered probe gave ${tampered.status} ${JSON.stringify(tamperedBody)} (expected 401 SIGNATURE_MISMATCH)`,
+    );
+  if (f.calls() !== 1)
+    throw new Error(
+      `benchmark self-check failed: async tampered probe called the handler ${f.calls()} times (expected 1)`,
+    );
+  if (resolverCalls() !== 2)
+    throw new Error(
+      `benchmark self-check failed: async tampered probe left the resolver at ${resolverCalls()} calls (expected 2)`,
+    );
+  const ops = await measureAsync(async () => {
+    const res = await f.handler(
+      toFetchRequest(f.signedHeaders, FETCH_HANDLER_REQUEST_BODY),
+    );
+    assertFetchHandlerAsyncRoundTrip(res, await res.text(), "timed");
+  }, ITERATIONS);
+  if (f.calls() !== 1 + WARMUP + ITERATIONS)
+    throw new Error(
+      `benchmark self-check failed: async handler called ${f.calls()} times (expected ${1 + WARMUP + ITERATIONS})`,
+    );
+  if (resolverCalls() !== 2 + WARMUP + ITERATIONS)
+    throw new Error(
+      `benchmark self-check failed: async resolver called ${resolverCalls()} times (expected ${2 + WARMUP + ITERATIONS})`,
     );
   return ops;
 }
@@ -22725,6 +23206,16 @@ results.push({
   alg: "createVerifiedFetchHandler (signed POST, in-process)",
   op: "verify+sign",
   ops: await benchmarkCreateVerifiedFetchHandler(),
+});
+results.push({
+  alg: "createVerifiedHandlerAsync (signed POST, loopback)",
+  op: "verify",
+  ops: await benchmarkCreateVerifiedHandlerAsync(),
+});
+results.push({
+  alg: "createVerifiedFetchHandlerAsync (signed POST, in-process)",
+  op: "verify+sign",
+  ops: await benchmarkCreateVerifiedFetchHandlerAsync(),
 });
 results.push({
   alg: "JWK round-trip P-256",
