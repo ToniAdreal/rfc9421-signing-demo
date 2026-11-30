@@ -646,6 +646,9 @@ import {
   DEMO_REQUIRE_NONCE_BY_LABEL_MISSING_REASON,
   DEMO_REQUIRE_NONCE_BY_LABEL_NONCE,
   DEMO_REQUIRE_NONCE_BY_LABEL_URL,
+  DEMO_REQUIRE_CONTENT_DIGEST_CODE,
+  DEMO_REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS,
+  DEMO_REQUIRE_CONTENT_DIGEST_REASON,
   DEMO_CANDIDATE_KEYS_BY_LABEL_GATEWAY_KEY_ID,
   DEMO_CANDIDATE_KEYS_BY_LABEL_GATEWAY_LABEL,
   DEMO_CANDIDATE_KEYS_BY_LABEL_GATEWAY_NEW_SECRET,
@@ -1702,6 +1705,137 @@ test("demo lines contain the digest-alg identification segment (after the sha-25
     "contentDigestAlgOf on the main line's Content-Digest: sha-512",
     "contentDigestAlgOf on the sha-256 peer line's Content-Digest: sha-256",
     `contentDigestAlgOf on the unrecognized value "${DEMO_UNRECOGNIZED_DIGEST_VALUE}": undefined (an algorithm this library cannot emit — a caller must reject it)`,
+  ]);
+});
+
+test("demo required-content-digest segment rejects a digest-less body only under the opt-in and passes once the digest is re-issued", async () => {
+  const {
+    signed,
+    requireContentDigestSigned,
+    requireContentDigestDefaultVerification,
+    requireContentDigestRequiredVerification,
+    requireContentDigestWithDigestSigned,
+    requireContentDigestWithDigestVerification,
+  } = await runDemo();
+
+  // The hand-pinned gate code / reason are the library's own
+  // wording from src/verify.ts, pinned again here so a drift in
+  // either place fails.
+  assert.equal(DEMO_REQUIRE_CONTENT_DIGEST_CODE, "MISSING_CONTENT_DIGEST");
+  assert.equal(
+    DEMO_REQUIRE_CONTENT_DIGEST_REASON,
+    "request carries a non-empty body but no content-digest header and requireContentDigest is set",
+  );
+  assert.deepEqual(DEMO_REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS, [
+    "@method",
+    "@authority",
+    "@path",
+  ]);
+
+  // The digest-less request is the same request as the main line
+  // minus the digest: same method, url, body and content-type,
+  // same keyid/created/nonce in its signature-input — only the
+  // content-digest header is absent.
+  assert.equal(requireContentDigestSigned.method, "POST");
+  assert.equal(requireContentDigestSigned.url, signed.url);
+  assert.equal(requireContentDigestSigned.body, DEMO_BODY);
+  assert.equal(
+    requireContentDigestSigned.headers["content-type"],
+    "application/json",
+  );
+  assert.equal(
+    requireContentDigestSigned.headers["content-digest"],
+    undefined,
+  );
+  assert.ok(
+    requireContentDigestSigned.headers["signature-input"].includes(
+      '("@method" "@authority" "@path")',
+    ),
+  );
+  assert.ok(
+    !requireContentDigestSigned.headers["signature-input"].includes(
+      "content-digest",
+    ),
+  );
+  assert.ok(
+    requireContentDigestSigned.headers["signature-input"].includes(
+      `keyid="${DEMO_KEY_ID}"`,
+    ),
+  );
+  assert.ok(
+    requireContentDigestSigned.headers["signature-input"].includes(
+      `nonce="${DEMO_NONCE}"`,
+    ),
+  );
+
+  // Default options: the gate is opt-in, so the digest-less body
+  // still verifies (backward compatibility).
+  assert.equal(requireContentDigestDefaultVerification.ok, true);
+  assert.equal(requireContentDigestDefaultVerification.label, "sig1");
+  assert.equal(requireContentDigestDefaultVerification.keyId, DEMO_KEY_ID);
+  assert.equal(requireContentDigestDefaultVerification.alg, "ed25519");
+
+  // With the opt-in the same request is rejected with the pinned
+  // code and reason, before any crypto runs.
+  assert.equal(requireContentDigestRequiredVerification.ok, false);
+  assert.equal(
+    requireContentDigestRequiredVerification.code,
+    "MISSING_CONTENT_DIGEST",
+  );
+  assert.equal(
+    requireContentDigestRequiredVerification.reason,
+    DEMO_REQUIRE_CONTENT_DIGEST_REASON,
+  );
+
+  // Re-issuing the digest with signRequest over the same inputs
+  // reproduces the main line's wire form byte-for-byte (ed25519
+  // is deterministic), and the same opt-in then verifies.
+  assert.deepEqual(requireContentDigestWithDigestSigned, signed);
+  assert.equal(requireContentDigestWithDigestVerification.ok, true);
+  assert.equal(requireContentDigestWithDigestVerification.label, "sig1");
+  assert.equal(
+    requireContentDigestWithDigestVerification.keyId,
+    DEMO_KEY_ID,
+  );
+  assert.equal(requireContentDigestWithDigestVerification.alg, "ed25519");
+});
+
+test("demo lines contain the required-content-digest segment (default pass, opt-in rejection, re-issued pass, after the digest-alg identification segment, before inbound normalization)", async () => {
+  const { lines } = await runDemo();
+  const out = lines.join("\n");
+
+  assert.match(
+    out,
+    /Required Content-Digest: a signed request with a body but no content-digest header — the opt-in requireContentDigest gate/,
+  );
+  assert.match(
+    out,
+    /Required Content-Digest, default options: OK \(label sig1, keyid="demo-key-1", alg="ed25519" — the gate is opt-in, so a digest-less body still verifies\)/,
+  );
+  assert.match(
+    out,
+    /Required Content-Digest, requireContentDigest: true: FAILED \(code MISSING_CONTENT_DIGEST: request carries a non-empty body but no content-digest header and requireContentDigest is set\)/,
+  );
+  assert.match(
+    out,
+    /Required Content-Digest, content-digest re-issued: OK \(label sig1, keyid="demo-key-1", alg="ed25519" — the re-issued digest binds the same body\)/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Required Content-Digest:"),
+  );
+  const digestAlgIdx = lines.findIndex((l) =>
+    l.startsWith("Content-Digest algorithm identification:"),
+  );
+  const inboundIdx = lines.findIndex((l) =>
+    l.startsWith("Inbound normalization:"),
+  );
+  assert.ok(digestAlgIdx !== -1 && headerIdx !== -1 && inboundIdx !== -1);
+  assert.ok(digestAlgIdx < headerIdx && headerIdx < inboundIdx);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 4), [
+    "Required Content-Digest: a signed request with a body but no content-digest header — the opt-in requireContentDigest gate (backlog #1457) rejects the unbound body, while the default options still verify it",
+    `Required Content-Digest, default options: OK (label sig1, keyid="demo-key-1", alg="ed25519" — the gate is opt-in, so a digest-less body still verifies)`,
+    "Required Content-Digest, requireContentDigest: true: FAILED (code MISSING_CONTENT_DIGEST: request carries a non-empty body but no content-digest header and requireContentDigest is set)",
+    `Required Content-Digest, content-digest re-issued: OK (label sig1, keyid="demo-key-1", alg="ed25519" — the re-issued digest binds the same body)`,
   ]);
 });
 

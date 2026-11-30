@@ -1909,6 +1909,35 @@ export const DEMO_SHA256_DIGEST_ALG: ContentDigestAlg = "sha-256";
  */
 export const DEMO_UNRECOGNIZED_DIGEST_VALUE = "sha-1=:abc=:";
 /**
+ * Components the required-content-digest segment's hand-signed
+ * request covers: the same derived components as the main line
+ * minus `content-digest` — `signRequest` always emits a digest
+ * when the body is covered, so the segment mints this request
+ * with `buildSignatureBase` + `node:crypto` `sign`, the same
+ * shape `test/requireContentDigest.test.ts` uses to mint a
+ * digest-less body. The request carries the same key, keyid,
+ * created and nonce as the main line, so the only wire
+ * difference is the absent `content-digest` header.
+ */
+export const DEMO_REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS: string[] = [
+  "@method",
+  "@authority",
+  "@path",
+];
+/**
+ * Failure code the opt-in `requireContentDigest` gate reports
+ * for a non-empty body with no `content-digest` header
+ * (backlog #1457, `src/verify.ts`).
+ */
+export const DEMO_REQUIRE_CONTENT_DIGEST_CODE: VerifyFailureCode =
+  "MISSING_CONTENT_DIGEST";
+/**
+ * Hand-pinned `reason` of that gate — the library's own wording
+ * (`src/verify.ts`), never derived from the verification the
+ * demo is checking.
+ */
+export const DEMO_REQUIRE_CONTENT_DIGEST_REASON =
+  "request carries a non-empty body but no content-digest header and requireContentDigest is set";/**
  * Replay-cache configuration for the closing segment: capacity 100
  * entries, a nonce stays tracked for 3600 seconds, and the clock is
  * pinned to the demo's fixed verify instant (`DEMO_CREATED + 60`), so
@@ -5820,6 +5849,38 @@ export interface DemoResult {
    * this library cannot emit fails closed for the caller.
    */
   unrecognizedContentDigestAlg: ContentDigestAlg | undefined;
+  /**
+   * The same demo request hand-signed over
+   * `DEMO_REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS` with no
+   * `content-digest` header at all (the digest-less body a
+   * foreign implementation could send).
+   */
+  requireContentDigestSigned: SignedHttpRequest;
+  /**
+   * Verification of `requireContentDigestSigned` under the
+   * default options (ok — without the opt-in the gate does not
+   * run, so a digest-less body still verifies: backward
+   * compatibility).
+   */
+  requireContentDigestDefaultVerification: VerifyResult;
+  /**
+   * Verification of `requireContentDigestSigned` with
+   * `requireContentDigest: true` (rejected with
+   * `MISSING_CONTENT_DIGEST` — the opt-in gate).
+   */
+  requireContentDigestRequiredVerification: VerifyResult;
+  /**
+   * The same demo request re-signed with `signRequest` (default
+   * covered set, so a `content-digest` header is emitted) — the
+   * digest re-issued after the gate's rejection.
+   */
+  requireContentDigestWithDigestSigned: SignedHttpRequest;
+  /**
+   * Verification of `requireContentDigestWithDigestSigned` with
+   * `requireContentDigest: true` (ok — the header satisfies the
+   * gate and the digest matches the untouched body).
+   */
+  requireContentDigestWithDigestVerification: VerifyResult;
   /** The request signed for the inbound segment (host with port). */
   inboundSigned: SignedHttpRequest;
   /** `inboundSigned`'s wire form normalized by `fromNodeRequest`. */
@@ -11998,6 +12059,112 @@ export async function runDemo(): Promise<DemoResult> {
       `demo fixture broken: contentDigestAlgOf gave ${JSON.stringify(contentDigestAlg)} / ` +
         `${JSON.stringify(sha256ContentDigestAlg)} / ${JSON.stringify(unrecognizedContentDigestAlg)} ` +
         `instead of the pinned "${DEMO_MAIN_DIGEST_ALG}" / "${DEMO_SHA256_DIGEST_ALG}" / undefined`,
+    );
+  }
+
+  // Required Content-Digest segment: the opt-in
+  // `requireContentDigest` gate (backlog #1457) is the payments
+  // line's defence against an unbound body — a signed request
+  // whose body was never digested. `signRequest` always emits a
+  // digest when the body is covered, so the segment mints the
+  // digest-less request by hand with `buildSignatureBase` +
+  // `node:crypto` `sign` over
+  // `DEMO_REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS` (the same
+  // key, keyid, created and nonce as the main line), exactly the
+  // shape `test/requireContentDigest.test.ts` uses. Three shapes
+  // of the same request: under the default options it still
+  // verifies (backward compatibility — the gate is opt-in), with
+  // `requireContentDigest: true` the same request is rejected
+  // with `MISSING_CONTENT_DIGEST` before any crypto runs, and
+  // after the digest is re-issued with `signRequest` the same
+  // option verifies. Outside the printed lines the demo asserts
+  // all three outcomes equal the hand-pinned expectations — a
+  // mismatch throws instead of printing a misleading segment.
+  const requireContentDigestParams: SignatureParams = {
+    created: DEMO_CREATED,
+    keyid: DEMO_KEY_ID,
+    alg: "ed25519",
+    nonce: DEMO_NONCE,
+  };
+  const requireContentDigestBase = buildSignatureBase(
+    [...DEMO_REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS],
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEMO_BODY,
+    },
+    requireContentDigestParams,
+  );
+  const requireContentDigestSignature = edSign(
+    null,
+    Buffer.from(requireContentDigestBase, "utf8"),
+    privateKey,
+  );
+  const requireContentDigestSigned: SignedHttpRequest = {
+    method: "POST",
+    url: "https://api.example.com/v1/payments",
+    headers: {
+      "content-type": "application/json",
+      "signature-input": signatureInputValue(
+        "sig1",
+        [...DEMO_REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS],
+        requireContentDigestParams,
+      ),
+      signature: `sig1=:${requireContentDigestSignature.toString("base64")}:`,
+    },
+    body: DEMO_BODY,
+  };
+  const requireContentDigestDefaultVerification = verifyRequest(
+    requireContentDigestSigned,
+    { key: publicKey, now: DEMO_CREATED + 60 },
+  );
+  const requireContentDigestRequiredVerification = verifyRequest(
+    requireContentDigestSigned,
+    {
+      key: publicKey,
+      now: DEMO_CREATED + 60,
+      requireContentDigest: true,
+    },
+  );
+  const requireContentDigestWithDigestSigned = signRequest(
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEMO_BODY,
+    },
+    {
+      keyId: DEMO_KEY_ID,
+      alg: "ed25519",
+      key: privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_NONCE,
+    },
+  );
+  const requireContentDigestWithDigestVerification = verifyRequest(
+    requireContentDigestWithDigestSigned,
+    {
+      key: publicKey,
+      now: DEMO_CREATED + 60,
+      requireContentDigest: true,
+    },
+  );
+  if (
+    requireContentDigestSigned.headers["content-digest"] !== undefined ||
+    !requireContentDigestDefaultVerification.ok ||
+    requireContentDigestRequiredVerification.ok ||
+    requireContentDigestRequiredVerification.code !==
+      DEMO_REQUIRE_CONTENT_DIGEST_CODE ||
+    requireContentDigestRequiredVerification.reason !==
+      DEMO_REQUIRE_CONTENT_DIGEST_REASON ||
+    !requireContentDigestWithDigestVerification.ok
+  ) {
+    throw new Error(
+      `demo fixture broken: requireContentDigest segment gave default ${JSON.stringify({ ok: requireContentDigestDefaultVerification.ok, code: requireContentDigestDefaultVerification.code })} / ` +
+        `required ${JSON.stringify({ ok: requireContentDigestRequiredVerification.ok, code: requireContentDigestRequiredVerification.code, reason: requireContentDigestRequiredVerification.reason })} / ` +
+        `with-digest ${JSON.stringify({ ok: requireContentDigestWithDigestVerification.ok, code: requireContentDigestWithDigestVerification.code })} ` +
+        `instead of default ok / required ${DEMO_REQUIRE_CONTENT_DIGEST_CODE} / with-digest ok`,
     );
   }
 
@@ -21591,6 +21758,17 @@ export async function runDemo(): Promise<DemoResult> {
     `contentDigestAlgOf on the sha-256 peer line's Content-Digest: ${sha256ContentDigestAlg}`,
     `contentDigestAlgOf on the unrecognized value "${DEMO_UNRECOGNIZED_DIGEST_VALUE}": ${unrecognizedContentDigestAlg} (an algorithm this library cannot emit — a caller must reject it)`,
     "",
+    "Required Content-Digest: a signed request with a body but no content-digest header — the opt-in requireContentDigest gate (backlog #1457) rejects the unbound body, while the default options still verify it",
+    requireContentDigestDefaultVerification.ok
+      ? `Required Content-Digest, default options: OK (label ${requireContentDigestDefaultVerification.label}, keyid="${requireContentDigestDefaultVerification.keyId}", alg="${requireContentDigestDefaultVerification.alg}" — the gate is opt-in, so a digest-less body still verifies)`
+      : `Required Content-Digest, default options: FAILED (code ${requireContentDigestDefaultVerification.code}: ${requireContentDigestDefaultVerification.reason})`,
+    requireContentDigestRequiredVerification.ok
+      ? "Required Content-Digest, requireContentDigest: true: OK (unexpected — the gate did not reject the digest-less body)"
+      : `Required Content-Digest, requireContentDigest: true: FAILED (code ${requireContentDigestRequiredVerification.code}: ${requireContentDigestRequiredVerification.reason})`,
+    requireContentDigestWithDigestVerification.ok
+      ? `Required Content-Digest, content-digest re-issued: OK (label ${requireContentDigestWithDigestVerification.label}, keyid="${requireContentDigestWithDigestVerification.keyId}", alg="${requireContentDigestWithDigestVerification.alg}" — the re-issued digest binds the same body)`
+      : `Required Content-Digest, content-digest re-issued: FAILED (code ${requireContentDigestWithDigestVerification.code}: ${requireContentDigestWithDigestVerification.reason})`,
+    "",
     "Inbound normalization: mock Node IncomingMessage normalized with fromNodeRequest (mixed-case headers, multi-value x-trace-hops, host with port)",
     `Inbound normalized: ${inboundNormalized.method} ${inboundNormalized.url} (host "${inboundNormalized.headers["host"]}", x-trace-hops "${inboundNormalized.headers["x-trace-hops"]}", content-type "${inboundNormalized.headers["content-type"]}")`,
     inboundVerification.ok
@@ -22633,6 +22811,11 @@ export async function runDemo(): Promise<DemoResult> {
     contentDigestAlg,
     sha256ContentDigestAlg,
     unrecognizedContentDigestAlg,
+    requireContentDigestSigned,
+    requireContentDigestDefaultVerification,
+    requireContentDigestRequiredVerification,
+    requireContentDigestWithDigestSigned,
+    requireContentDigestWithDigestVerification,
     inboundSigned,
     inboundNormalized,
     inboundVerification,
