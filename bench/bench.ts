@@ -621,7 +621,13 @@
  * measured pass against the hand-pinned `{ size, hits, misses,
  * evictions }` snapshot, with the detached-copy, empty-resolver
  * and cleared-resolver readings asserted outside timing, plus the
- * snapshot-restore
+ * async twin of that observability path:
+ * `memoizeAsyncKeyResolver(...).stats()` over the same fixed-clock
+ * fixture and the same hand-pinned snapshot (the construction
+ * script is identical, only the counting resolver is async) —
+ * self-checked on every measured pass the same way, with the same
+ * detached-copy, empty-resolver and cleared-resolver readings
+ * asserted outside timing, plus the snapshot-restore
  * path a single-process verifier runs at startup to rebuild its
  * replay cache from the persisted snapshot:
  * `ReplayCache.fromSnapshot` over a pinned envelope exported from
@@ -1218,6 +1224,7 @@ import {
   type JwksFetchImpl,
   type JwksFetchInit,
   type JwksFetchResponse,
+  type MemoizedAsyncKeyResolver,
   type MemoizedKeyResolver,
   type NonceStore,
   type RequestLike,
@@ -15184,6 +15191,146 @@ function benchmarkMemoizeKeyResolverStats(): number {
   }, ITERATIONS);
 }
 
+/**
+ * Build the fixed memoized-async-resolver stats fixture: the async
+ * twin of {@link memoizeStatsFixture} — the same construction
+ * script (three keys cached, three hits, two lookups of an unknown
+ * keyid that is never cached, a fourth key whose insertion
+ * LRU-evicts the oldest entry) over a counting async resolver, so
+ * the hand-pinned expectation {@link MEMOIZE_STATS_EXPECTED} is
+ * shared verbatim. The keys are the same cheap deterministic
+ * secret keys — memoization never inspects key material, so the
+ * key shape is irrelevant to the counters.
+ *
+ * Every miss penetrates to the underlying resolver exactly once,
+ * so the underlying call count equals the miss count.
+ */
+async function memoizeAsyncStatsFixture(): Promise<{
+  memoized: MemoizedAsyncKeyResolver;
+  calls: () => number;
+}> {
+  const store = new Map<string, KeyObject>(
+    MEMOIZE_STATS_KIDS.map((id) => [
+      id,
+      createSecretKey(Buffer.from(`memoize-stats-${id}`, "utf8")),
+    ]),
+  );
+  let underlying = 0;
+  const counting = async (
+    keyId: string,
+  ): Promise<KeyObject | undefined> => {
+    underlying++;
+    return store.get(keyId);
+  };
+  const memoized = memoizeAsyncKeyResolver(counting, {
+    ttlSec: MEMOIZE_STATS_TTL_SEC,
+    maxEntries: MEMOIZE_STATS_MAX_ENTRIES,
+    now: () => MEMOIZE_STATS_NOW,
+  });
+  const resolve = async (keyId: string): Promise<void> => {
+    const resolved = await memoized(keyId);
+    if (resolved !== store.get(keyId))
+      throw new Error(
+        `benchmark self-check failed: memoize async stats fixture kid ${JSON.stringify(keyId)} ` +
+          `resolved to ${resolved === undefined ? "undefined" : "the wrong key"}`,
+      );
+  };
+  for (const kid of MEMOIZE_STATS_KIDS.slice(0, 3)) await resolve(kid);
+  await resolve(MEMOIZE_STATS_KIDS[0]!);
+  await resolve(MEMOIZE_STATS_KIDS[2]!);
+  await resolve(MEMOIZE_STATS_KIDS[0]!);
+  await resolve(MEMOIZE_STATS_UNKNOWN_KID);
+  await resolve(MEMOIZE_STATS_UNKNOWN_KID);
+  await resolve(MEMOIZE_STATS_KIDS[3]!);
+  assertMemoizeAsyncKeyResolverStats(memoized, () => underlying);
+  return { memoized, calls: () => underlying };
+}
+
+/**
+ * Pin one stats reading of the async fixture against the same
+ * hand-written expectation as the sync twin, field by field, with
+ * the underlying call count agreeing with the miss count (every
+ * miss penetrates exactly once; hits never do).
+ */
+function assertMemoizeAsyncKeyResolverStats(
+  memoized: MemoizedAsyncKeyResolver,
+  calls: () => number,
+): void {
+  const stats = memoized.stats();
+  if (
+    stats.size !== MEMOIZE_STATS_EXPECTED.size ||
+    stats.hits !== MEMOIZE_STATS_EXPECTED.hits ||
+    stats.misses !== MEMOIZE_STATS_EXPECTED.misses ||
+    stats.evictions !== MEMOIZE_STATS_EXPECTED.evictions ||
+    calls() !== MEMOIZE_STATS_EXPECTED.misses
+  )
+    throw new Error(
+      `benchmark self-check failed: memoize async stats ${JSON.stringify(stats)} ` +
+        `(expected ${JSON.stringify(MEMOIZE_STATS_EXPECTED)}, ` +
+        `underlying calls ${calls()})`,
+    );
+}
+
+/**
+ * `memoizeAsyncKeyResolver(...).stats` steady state: the async
+ * twin of {@link benchmarkMemoizeKeyResolverStats} — every measured
+ * call re-reads the observability snapshot of the fixed-clock
+ * fixture and re-pins it (see
+ * {@link assertMemoizeAsyncKeyResolverStats}) — the four-counter
+ * detached copy a verifier's monitoring pays on every polling
+ * tick. `stats()` is a pure synchronous read, so the timed loop
+ * reuses this one fixture and runs on the sync `measure`. Outside
+ * timing, the detached-copy semantics are asserted (mutating a
+ * returned snapshot — every field rewritten to 999 — leaves a
+ * re-read unchanged), a fresh resolver must report all-zero stats,
+ * and clearing a second primed fixture must reset all four
+ * counters (with `size` 0).
+ */
+async function benchmarkMemoizeAsyncKeyResolverStats(): Promise<number> {
+  const { memoized, calls } = await memoizeAsyncStatsFixture();
+  assertMemoizeAsyncKeyResolverStats(memoized, calls);
+  const detached = memoized.stats();
+  detached.size = 999;
+  detached.hits = 999;
+  detached.misses = 999;
+  detached.evictions = 999;
+  assertMemoizeAsyncKeyResolverStats(memoized, calls);
+  const empty = memoizeAsyncKeyResolver(async () => undefined, {
+    now: () => MEMOIZE_STATS_NOW,
+  }).stats();
+  if (
+    empty.size !== 0 ||
+    empty.hits !== 0 ||
+    empty.misses !== 0 ||
+    empty.evictions !== 0
+  )
+    throw new Error(
+      `benchmark self-check failed: empty memoize async stats ${JSON.stringify(empty)} ` +
+        `(expected { size: 0, hits: 0, misses: 0, evictions: 0 })`,
+    );
+  // Outside timing: clearing a primed fixture resets all four
+  // counters, so a post-clear stats() reads as a fresh resolver
+  // (the same rule the memoizeAsyncKeyResolver stats test pins). A
+  // second fixture is primed for this probe so the measured
+  // fixture stays intact.
+  const cleared = await memoizeAsyncStatsFixture();
+  cleared.memoized.clear();
+  const clearedStats = cleared.memoized.stats();
+  if (
+    clearedStats.size !== 0 ||
+    clearedStats.hits !== 0 ||
+    clearedStats.misses !== 0 ||
+    clearedStats.evictions !== 0
+  )
+    throw new Error(
+      `benchmark self-check failed: cleared memoize async stats ${JSON.stringify(clearedStats)} ` +
+        `(expected all-zero stats)`,
+    );
+  return measure(() => {
+    assertMemoizeAsyncKeyResolverStats(memoized, calls);
+  }, ITERATIONS);
+}
+
 /** Export instant of the ReplayCache restore fixture (no wall clock). */
 const REPLAY_RESTORE_NOW = 1_700_200_000;
 /** TTL of the ReplayCache restore fixture, in seconds. */
@@ -22472,6 +22619,11 @@ results.push({
   alg: "memoizeKeyResolver stats (3 keys)",
   op: "stats",
   ops: benchmarkMemoizeKeyResolverStats(),
+});
+results.push({
+  alg: "memoizeAsyncKeyResolver stats (3 keys)",
+  op: "stats",
+  ops: await benchmarkMemoizeAsyncKeyResolverStats(),
 });
 results.push({
   alg: "ReplayCache.fromSnapshot (4 live)",
