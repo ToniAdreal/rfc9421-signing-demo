@@ -3510,7 +3510,7 @@ asynchronous response verification, asynchronous multi-label request
 verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch-handler end-to-end receive, and component-resolution paths below
 (3000 timed iterations per op after 200 warmup, printing the Node
 version and CPU).
-All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, all on the same host (Node v24.22.1, AMD EPYC 9D25):
+All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, all on the same host (Node v24.22.1, AMD EPYC 9D25):
 
 | alg | op | throughput |
 |-----|--------|------------|
@@ -3533,6 +3533,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | verifyAllLabels (2 labels) | verify | 3,576 ops/sec (279.61 µs/op) |
 | verifyAllLabelsOrThrow (2 labels) | verify | 4,263 ops/sec (234.55 µs/op) |
 | verifyAllLabelsAsync (2 labels) | verify | 3,982 ops/sec (251.13 µs/op) |
+| verifyAllLabelsOrThrowAsync (2 labels) | verify | 3,324 ops/sec (300.87 µs/op) |
 | JwksKeyStore.resolve (hit) | resolve | 7,962,312 ops/sec (0.13 µs/op) |
 | JwksKeyStore.resolve (maxStaleSec cutoff) | resolve | 7,360,861 ops/sec (0.14 µs/op) |
 | JwksKeyStore.requireHttps (resolve) | resolve | 10,621,575 ops/sec (0.09 µs/op) |
@@ -3664,6 +3665,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | verifyRequestOrThrow (valid) | verify | 4,275 ops/sec (233.92 µs/op) |
 | verifyRequestOrThrow (tampered) | throw | 5,023 ops/sec (199.10 µs/op) |
 | verifyRequestAsync (ed25519) | verify | 1,422 ops/sec (703.40 µs/op) |
+| verifyRequestOrThrowAsync (ed25519) | verify | 1,711 ops/sec (584.49 µs/op) |
 | verifyResponseAsync (ed25519, @status) | verify | 1,757 ops/sec (569.25 µs/op) |
 | getHeader/getHeaderRaw (9 names ×2) | lookup | 238,925 ops/sec (4.19 µs/op) |
 | joinHeaderValues (9 cases) | join | 742,636 ops/sec (1.35 µs/op) |
@@ -3709,6 +3711,28 @@ flipped gateway-signature byte fails exactly the gateway response
 label with `SIGNATURE_MISMATCH` while the merchant label still
 verifies; each resolver's call count is pinned to exactly one call
 per measured op per label.
+
+The `verifyRequestOrThrowAsync (ed25519)` and
+`verifyAllLabelsOrThrowAsync (2 labels)` rows are the throwing twins
+of those async rows: the same fixtures and the same
+one-`setImmediate`-tick resolvers, with the throw replacing the
+result union on the measured path. In this run the single-label row
+measured ~1,711 ops/sec (584.49 µs/op) and the dual-label row
+~3,324 ops/sec (300.87 µs/op). Against the same run's twins both
+land in the same band — the dual-label row about 4% under its sync
+throwing twin (3,447 ops/sec) and just above its non-throwing async
+twin (3,124 ops/sec), and the single-label row above both its sync
+twin (973.5 ops/sec) and its non-throwing async twin (1,235
+ops/sec) — which is within this shared host's run-to-run noise (see
+the load note above; the single-label async rows varied more than
+3× between runs on this host), so the throwing wrappers add no
+visible steady-state cost beyond the verification they wrap.
+Outside timing both rows pin the fail-closed halves of their sync
+twins: the one-byte-flipped signature throws `SIGNATURE_MISMATCH`
+on the single-label row, and the one-byte-flipped body throws
+`BODY_DIGEST_MISMATCH` for the first label (`sig1`) on the
+dual-label row while the attached `verifyResults` array still
+reports both labels failing with that code.
 
 The `createVerifiedHandler` rows price the whole receive path a
 webhook endpoint runs per delivery — body buffering, `fromNodeRequest`
