@@ -1621,6 +1621,7 @@ import {
   JwksKeyStore,
   joinHeaderValues,
   listSignatureLabels,
+  memoizeAsyncKeyResolver,
   memoizeKeyResolver,
   parseSignatureField,
   parseSignatureInput,
@@ -1656,6 +1657,7 @@ import {
   type JwksSetIntervalImpl,
   type JwksSignedSnapshotEnvelope,
   type JwksKeyStoreStats,
+  type MemoizeKeyResolverStats,
   type NonceStore,
   type ParsedSignatureInput,
   type ReplayCacheSignedSnapshotEnvelope,
@@ -4700,6 +4702,69 @@ export const DEMO_ASYNC_KEY_RESOLVER_UNRESOLVED_CODE =
 export const DEMO_ASYNC_KEY_RESOLVER_THROWING_CODE = "VERIFICATION_ERROR";
 /** Pinned `reason` for the throwing async resolver (the library's own wording, never the resolver's error). */
 export const DEMO_ASYNC_KEY_RESOLVER_THROWING_REASON =
+  "key resolver threw an error";
+
+/** Key id the async-memoized-keyResolver segment's request carries. */
+export const DEMO_ASYNC_MEMOIZED_KEY_ID = "demo-async-memoized-1";
+/** Nonce of the async-memoized-keyResolver segment's request. */
+export const DEMO_ASYNC_MEMOIZED_NONCE = "demo-async-memoized-nonce-001";
+/**
+ * TTL (seconds) of the async-memoized-keyResolver segment's
+ * `memoizeAsyncKeyResolver` wrapper: the library default (300),
+ * with the wrapper's injected clock starting at the demo's fixed
+ * verify instant (`DEMO_CREATED + 60`) and advanced past the TTL
+ * only for the expiry verification, so the repeat counts below
+ * are deterministic.
+ */
+export const DEMO_ASYNC_MEMOIZED_TTL_SEC = 300;
+/**
+ * Seconds the segment advances its injected clock for the expiry
+ * verification: one past the TTL, so the cached entry is expired
+ * on read and must be re-resolved.
+ */
+export const DEMO_ASYNC_MEMOIZED_EXPIRY_ADVANCE_SEC =
+  DEMO_ASYNC_MEMOIZED_TTL_SEC + 1;
+/**
+ * Hand-pinned underlying-resolver call counts of the
+ * async-memoized-keyResolver segment: verifying the same keyid
+ * three times in a row resolves it exactly once (the second and
+ * third verifications are cache hits), and verifying again after
+ * the injected clock moves past the TTL advances the count to
+ * exactly two (one expired-entry reclamation, one re-resolution)
+ * — the same counting shape `test/memoizeAsyncKeyResolver.test.ts`
+ * pins. The expectations are written out here, never derived from
+ * the counter the demo is checking.
+ */
+export const DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT = 1;
+export const DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY = 2;
+/**
+ * Hand-pinned `stats()` snapshots of the async-memoized-keyResolver
+ * segment, in the same `{ size, hits, misses, evictions }` shape
+ * `test/memoizeAsyncKeyResolver.test.ts` pins: after three verifies
+ * of one keyid the cache holds one entry with two hits and one
+ * miss; after the TTL-expiry verification the expired entry was
+ * reclaimed on read (one eviction) and re-resolved (second miss).
+ */
+export const DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT: MemoizeKeyResolverStats =
+  {
+    size: 1,
+    hits: 2,
+    misses: 1,
+    evictions: 0,
+  };
+export const DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY: MemoizeKeyResolverStats =
+  {
+    size: 1,
+    hits: 2,
+    misses: 2,
+    evictions: 1,
+  };
+/** Resolver call count of the throwing async resolver wrapped in `memoizeAsyncKeyResolver` (one attempted hop per verification — rejections are never cached). */
+export const DEMO_ASYNC_MEMOIZED_THROWING_CALLS = 2;
+/** Failure code for the throwing async resolver (contained, error not copied). */
+export const DEMO_ASYNC_MEMOIZED_THROWING_CODE = "VERIFICATION_ERROR";
+/** Pinned `reason` for the throwing async resolver (the library's own wording, never the resolver's error). */
+export const DEMO_ASYNC_MEMOIZED_THROWING_REASON =
   "key resolver threw an error";
 
 /** Key id the async-response-keyResolver segment's pre-rotation response carries. */
@@ -8477,6 +8542,62 @@ export interface DemoResult {
   asyncKeyResolverCallsAfterUnknown: number;
   /** Async-keyResolver segment: call count of the throwing async resolver. */
   asyncKeyResolverThrowingCalls: number;
+  /**
+   * Async-memoized-keyResolver segment: the first of three
+   * consecutive verifications of the same keyid through the
+   * memoized async resolver (ok — a cache miss that resolves
+   * `DEMO_ASYNC_MEMOIZED_KEY_ID` once).
+   */
+  asyncMemoizedFirstVerification: VerifyResult;
+  /**
+   * Async-memoized-keyResolver segment: the second verification
+   * of the same request (ok — served from the cache).
+   */
+  asyncMemoizedSecondVerification: VerifyResult;
+  /**
+   * Async-memoized-keyResolver segment: the third verification
+   * of the same request (ok — served from the cache).
+   */
+  asyncMemoizedThirdVerification: VerifyResult;
+  /** Async-memoized-keyResolver segment: underlying resolver calls after the three verifications (`DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT`: 1). */
+  asyncMemoizedResolverCallsAfterRepeat: number;
+  /**
+   * Async-memoized-keyResolver segment: the memoized wrapper's
+   * `stats()` after the three verifications (equals the
+   * hand-pinned `DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT`: one
+   * entry, two hits, one miss, no evictions).
+   */
+  asyncMemoizedStatsAfterRepeat: MemoizeKeyResolverStats;
+  /**
+   * Async-memoized-keyResolver segment: the verification after
+   * the injected clock moved past the TTL (ok — the expired
+   * entry was reclaimed and the keyid re-resolved).
+   */
+  asyncMemoizedExpiryVerification: VerifyResult;
+  /** Async-memoized-keyResolver segment: underlying resolver calls after the expiry verification (`DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY`: 2). */
+  asyncMemoizedResolverCallsAfterExpiry: number;
+  /**
+   * Async-memoized-keyResolver segment: the memoized wrapper's
+   * `stats()` after the expiry verification (equals the
+   * hand-pinned `DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY`: one
+   * entry, two hits, two misses, one eviction).
+   */
+  asyncMemoizedStatsAfterExpiry: MemoizeKeyResolverStats;
+  /**
+   * Async-memoized-keyResolver segment: the first verification
+   * through the memoized throwing async resolver
+   * (`VERIFICATION_ERROR`).
+   */
+  asyncMemoizedThrowingFirstVerification: VerifyResult;
+  /**
+   * Async-memoized-keyResolver segment: the second verification
+   * through the same memoized throwing resolver
+   * (`VERIFICATION_ERROR` — the rejection was not cached, so the
+   * resolver ran again).
+   */
+  asyncMemoizedThrowingSecondVerification: VerifyResult;
+  /** Async-memoized-keyResolver segment: call count of the throwing async resolver (`DEMO_ASYNC_MEMOIZED_THROWING_CALLS`: 2). */
+  asyncMemoizedThrowingCalls: number;
   /**
    * Async-response-keyResolver segment: the pre-rotation
    * verification (old keyid resolves through the counting async
@@ -21057,6 +21178,182 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Asynchronous key-resolver memoization segment (backlog
+  // #1501): the async twin of the closing sync `memoizeKeyResolver`
+  // segment — the async entry points (`verifyRequestAsync`) are
+  // exactly where slow keystores hurt most, so the async cache
+  // primitive gets its own end-to-end demo. A counting async
+  // resolver (each call awaits one zero-delay tick, so the async
+  // hop is real) wrapped in `memoizeAsyncKeyResolver` with the
+  // library-default TTL and an injected clock pinned to the fixed
+  // verify instant serves the same keyid three times in a row:
+  // the first verification misses and resolves, the second and
+  // third are cache hits. The injected clock then advances one
+  // second past the TTL, so the next verification reclaims the
+  // expired entry and re-resolves. A second, throwing async
+  // resolver wrapped the same way is verified twice to show a
+  // rejection is never cached (each verification calls the
+  // resolver again, contained to `VERIFICATION_ERROR`). Outside
+  // the printed lines the demo asserts every verification, code,
+  // reason, call count and `stats()` snapshot equals the
+  // hand-pinned `DEMO_ASYNC_MEMOIZED_*` expectations (the same
+  // counting and stats shapes
+  // `test/memoizeAsyncKeyResolver.test.ts` pins) — a mismatch
+  // throws instead of printing a misleading segment.
+  const asyncMemoizedKeyPair = generateEd25519KeyPair();
+  let asyncMemoizedNow = DEMO_CREATED + 60;
+  let asyncMemoizedResolverCalls = 0;
+  const asyncMemoizedResolver = async (keyId: string) => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    asyncMemoizedResolverCalls++;
+    return keyId === DEMO_ASYNC_MEMOIZED_KEY_ID
+      ? asyncMemoizedKeyPair.publicKey
+      : undefined;
+  };
+  const asyncMemoizedResolverMemoized = memoizeAsyncKeyResolver(
+    asyncMemoizedResolver,
+    {
+      ttlSec: DEMO_ASYNC_MEMOIZED_TTL_SEC,
+      now: () => asyncMemoizedNow,
+    },
+  );
+  const asyncMemoizedSigned = signRequest(
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEMO_BODY,
+    },
+    {
+      keyId: DEMO_ASYNC_MEMOIZED_KEY_ID,
+      alg: "ed25519",
+      key: asyncMemoizedKeyPair.privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_ASYNC_MEMOIZED_NONCE,
+    },
+  );
+  const asyncMemoizedFirstVerification = await verifyRequestAsync(
+    asyncMemoizedSigned,
+    {
+      keyResolver: asyncMemoizedResolverMemoized,
+      now: DEMO_CREATED + 60,
+    },
+  );
+  const asyncMemoizedSecondVerification = await verifyRequestAsync(
+    asyncMemoizedSigned,
+    {
+      keyResolver: asyncMemoizedResolverMemoized,
+      now: DEMO_CREATED + 60,
+    },
+  );
+  const asyncMemoizedThirdVerification = await verifyRequestAsync(
+    asyncMemoizedSigned,
+    {
+      keyResolver: asyncMemoizedResolverMemoized,
+      now: DEMO_CREATED + 60,
+    },
+  );
+  const asyncMemoizedResolverCallsAfterRepeat = asyncMemoizedResolverCalls;
+  const asyncMemoizedStatsAfterRepeat =
+    asyncMemoizedResolverMemoized.stats();
+  // TTL expiry: the wrapper clock moves one second past the TTL
+  // (the verifier's own `now` stays at the fixed verify instant,
+  // so freshness is untouched — only the cache entry expires).
+  asyncMemoizedNow =
+    DEMO_CREATED + 60 + DEMO_ASYNC_MEMOIZED_EXPIRY_ADVANCE_SEC;
+  const asyncMemoizedExpiryVerification = await verifyRequestAsync(
+    asyncMemoizedSigned,
+    {
+      keyResolver: asyncMemoizedResolverMemoized,
+      now: DEMO_CREATED + 60,
+    },
+  );
+  const asyncMemoizedResolverCallsAfterExpiry = asyncMemoizedResolverCalls;
+  const asyncMemoizedStatsAfterExpiry =
+    asyncMemoizedResolverMemoized.stats();
+  let asyncMemoizedThrowingCalls = 0;
+  const asyncMemoizedThrowingResolver = memoizeAsyncKeyResolver(
+    async (keyId: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      asyncMemoizedThrowingCalls++;
+      throw new Error(`async keystore down for keyid "${keyId}"`);
+    },
+    {
+      ttlSec: DEMO_ASYNC_MEMOIZED_TTL_SEC,
+      now: () => asyncMemoizedNow,
+    },
+  );
+  const asyncMemoizedThrowingFirstVerification = await verifyRequestAsync(
+    asyncMemoizedSigned,
+    {
+      keyResolver: asyncMemoizedThrowingResolver,
+      now: DEMO_CREATED + 60,
+    },
+  );
+  const asyncMemoizedThrowingSecondVerification = await verifyRequestAsync(
+    asyncMemoizedSigned,
+    {
+      keyResolver: asyncMemoizedThrowingResolver,
+      now: DEMO_CREATED + 60,
+    },
+  );
+  if (
+    !asyncMemoizedFirstVerification.ok ||
+    asyncMemoizedFirstVerification.keyId !== DEMO_ASYNC_MEMOIZED_KEY_ID ||
+    asyncMemoizedFirstVerification.alg !== "ed25519" ||
+    asyncMemoizedFirstVerification.nonce !== DEMO_ASYNC_MEMOIZED_NONCE ||
+    !asyncMemoizedSecondVerification.ok ||
+    !asyncMemoizedThirdVerification.ok ||
+    asyncMemoizedResolverCallsAfterRepeat !==
+      DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT ||
+    asyncMemoizedStatsAfterRepeat.size !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT.size ||
+    asyncMemoizedStatsAfterRepeat.hits !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT.hits ||
+    asyncMemoizedStatsAfterRepeat.misses !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT.misses ||
+    asyncMemoizedStatsAfterRepeat.evictions !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT.evictions ||
+    !asyncMemoizedExpiryVerification.ok ||
+    asyncMemoizedExpiryVerification.keyId !== DEMO_ASYNC_MEMOIZED_KEY_ID ||
+    asyncMemoizedResolverCallsAfterExpiry !==
+      DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY ||
+    asyncMemoizedStatsAfterExpiry.size !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY.size ||
+    asyncMemoizedStatsAfterExpiry.hits !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY.hits ||
+    asyncMemoizedStatsAfterExpiry.misses !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY.misses ||
+    asyncMemoizedStatsAfterExpiry.evictions !==
+      DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY.evictions ||
+    asyncMemoizedThrowingFirstVerification.ok !== false ||
+    asyncMemoizedThrowingFirstVerification.code !==
+      DEMO_ASYNC_MEMOIZED_THROWING_CODE ||
+    asyncMemoizedThrowingFirstVerification.reason !==
+      DEMO_ASYNC_MEMOIZED_THROWING_REASON ||
+    asyncMemoizedThrowingSecondVerification.ok !== false ||
+    asyncMemoizedThrowingSecondVerification.code !==
+      DEMO_ASYNC_MEMOIZED_THROWING_CODE ||
+    asyncMemoizedThrowingSecondVerification.reason !==
+      DEMO_ASYNC_MEMOIZED_THROWING_REASON ||
+    asyncMemoizedThrowingCalls !== DEMO_ASYNC_MEMOIZED_THROWING_CALLS
+  ) {
+    throw new Error(
+      `demo fixture broken: async memoized keyResolver gave first/second/third ` +
+        `${asyncMemoizedFirstVerification.ok}/${asyncMemoizedSecondVerification.ok}/${asyncMemoizedThirdVerification.ok} ` +
+        `(${asyncMemoizedResolverCallsAfterRepeat} calls, stats ${JSON.stringify(asyncMemoizedStatsAfterRepeat)}), ` +
+        `expiry ${asyncMemoizedExpiryVerification.ok} (${asyncMemoizedResolverCallsAfterExpiry} calls, stats ${JSON.stringify(asyncMemoizedStatsAfterExpiry)}), ` +
+        `throwing ${asyncMemoizedThrowingFirstVerification.code}/${asyncMemoizedThrowingSecondVerification.code} ` +
+        `(${asyncMemoizedThrowingCalls} calls), instead of the pinned ` +
+        `three ok with ${DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT} call and stats ` +
+        `${JSON.stringify(DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT)}, expiry ok with ` +
+        `${DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY} calls and stats ` +
+        `${JSON.stringify(DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY)}, throwing ` +
+        `${DEMO_ASYNC_MEMOIZED_THROWING_CODE} with ` +
+        `${DEMO_ASYNC_MEMOIZED_THROWING_CALLS} calls`,
+    );
+  }
+
   // Asynchronous response keyResolver segment (backlog #1463):
   // the response-side twin of the #1450 request segment — the
   // newest response API, `verifyResponseAsync`, has no end-to-end
@@ -22261,6 +22558,24 @@ export async function runDemo(): Promise<DemoResult> {
       ? `Throwing async resolver: FAILED (code ${asyncKeyResolverThrowingVerification.code}: ${asyncKeyResolverThrowingVerification.reason}) — the resolver's own error is never copied into the verdict`
       : `Throwing async resolver: ${asyncKeyResolverThrowingVerification.ok ? "OK (unexpected — the throwing resolver was not supposed to verify)" : `code ${asyncKeyResolverThrowingVerification.code}`}`,
     "",
+    "Asynchronous key-resolver memoization: memoizeAsyncKeyResolver caches each keyid's resolved key for a TTL, so a gateway verifying through an async keystore pays the keystore lookup once per keyid instead of once per request",
+    asyncMemoizedFirstVerification.ok
+      ? `Async memoized keyResolver, first verification of keyid "${DEMO_ASYNC_MEMOIZED_KEY_ID}": OK (label ${asyncMemoizedFirstVerification.label}, keyid="${asyncMemoizedFirstVerification.keyId}", alg="ed25519", nonce="${asyncMemoizedFirstVerification.nonce}") — resolved after ${asyncMemoizedResolverCallsAfterRepeat} async call`
+      : `Async memoized keyResolver, first verification of keyid "${DEMO_ASYNC_MEMOIZED_KEY_ID}": FAILED (code ${asyncMemoizedFirstVerification.code}: ${asyncMemoizedFirstVerification.reason}) (unexpected — the first verification was supposed to resolve)`,
+    `Underlying async resolver calls after verifying keyid "${DEMO_ASYNC_MEMOIZED_KEY_ID}" three times: ${asyncMemoizedResolverCallsAfterRepeat} (the second and third verifications were served from the cache)`,
+    `Cache stats after the three verifications: size ${asyncMemoizedStatsAfterRepeat.size}, hits ${asyncMemoizedStatsAfterRepeat.hits}, misses ${asyncMemoizedStatsAfterRepeat.misses}, evictions ${asyncMemoizedStatsAfterRepeat.evictions}`,
+    asyncMemoizedExpiryVerification.ok
+      ? `TTL expiry: the injected clock advanced ${DEMO_ASYNC_MEMOIZED_EXPIRY_ADVANCE_SEC}s past the ${DEMO_ASYNC_MEMOIZED_TTL_SEC}s TTL — the next verification re-resolved (underlying calls ${asyncMemoizedResolverCallsAfterExpiry}, stats size ${asyncMemoizedStatsAfterExpiry.size}, hits ${asyncMemoizedStatsAfterExpiry.hits}, misses ${asyncMemoizedStatsAfterExpiry.misses}, evictions ${asyncMemoizedStatsAfterExpiry.evictions})`
+      : `TTL expiry: the injected clock advanced ${DEMO_ASYNC_MEMOIZED_EXPIRY_ADVANCE_SEC}s past the ${DEMO_ASYNC_MEMOIZED_TTL_SEC}s TTL — the next verification FAILED (code ${asyncMemoizedExpiryVerification.code}: ${asyncMemoizedExpiryVerification.reason}) (unexpected — the expired entry was supposed to re-resolve)`,
+    asyncMemoizedThrowingFirstVerification.ok === false &&
+    asyncMemoizedThrowingFirstVerification.code ===
+      DEMO_ASYNC_MEMOIZED_THROWING_CODE &&
+    asyncMemoizedThrowingSecondVerification.ok === false &&
+    asyncMemoizedThrowingSecondVerification.code ===
+      DEMO_ASYNC_MEMOIZED_THROWING_CODE
+      ? `Throwing async resolver wrapped in memoizeAsyncKeyResolver: FAILED twice (code ${DEMO_ASYNC_MEMOIZED_THROWING_CODE}: ${DEMO_ASYNC_MEMOIZED_THROWING_REASON}) — a rejection is never cached, so the resolver ran again (${asyncMemoizedThrowingCalls} calls total)`
+      : `Throwing async resolver wrapped in memoizeAsyncKeyResolver: first ${asyncMemoizedThrowingFirstVerification.ok ? "OK" : `code ${asyncMemoizedThrowingFirstVerification.code}`}, second ${asyncMemoizedThrowingSecondVerification.ok ? "OK" : `code ${asyncMemoizedThrowingSecondVerification.code}`} (unexpected — both verifications were supposed to fail with ${DEMO_ASYNC_MEMOIZED_THROWING_CODE})`,
+    "",
     "Asynchronous response keyResolver: verifyResponseAsync awaits the resolver — a signed settlement response verifies through the same async hop as a request, and a key rotation is just the resolver returning a different key on the next call",
     asyncResponseKeyResolverOldVerification.ok
       ? `Async response keyResolver (old keyid "${DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID}"): OK (label ${asyncResponseKeyResolverOldVerification.label}, keyid="${asyncResponseKeyResolverOldVerification.keyId}", alg="ed25519", nonce="${asyncResponseKeyResolverOldVerification.nonce}") — resolved after ${asyncResponseKeyResolverCallsAfterOld} async call`
@@ -22837,6 +23152,17 @@ export async function runDemo(): Promise<DemoResult> {
     asyncKeyResolverCallsAfterRetired,
     asyncKeyResolverCallsAfterUnknown,
     asyncKeyResolverThrowingCalls,
+    asyncMemoizedFirstVerification,
+    asyncMemoizedSecondVerification,
+    asyncMemoizedThirdVerification,
+    asyncMemoizedResolverCallsAfterRepeat,
+    asyncMemoizedStatsAfterRepeat,
+    asyncMemoizedExpiryVerification,
+    asyncMemoizedResolverCallsAfterExpiry,
+    asyncMemoizedStatsAfterExpiry,
+    asyncMemoizedThrowingFirstVerification,
+    asyncMemoizedThrowingSecondVerification,
+    asyncMemoizedThrowingCalls,
     asyncResponseKeyResolverOldVerification,
     asyncResponseKeyResolverNewVerification,
     asyncResponseKeyResolverRetiredVerification,

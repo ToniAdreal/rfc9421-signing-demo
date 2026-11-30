@@ -268,6 +268,17 @@ import {
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_KEY_ID,
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_NONCE,
   DEMO_ASYNC_KEY_RESOLVER_UNRESOLVED_CODE,
+  DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY,
+  DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT,
+  DEMO_ASYNC_MEMOIZED_EXPIRY_ADVANCE_SEC,
+  DEMO_ASYNC_MEMOIZED_KEY_ID,
+  DEMO_ASYNC_MEMOIZED_NONCE,
+  DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY,
+  DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT,
+  DEMO_ASYNC_MEMOIZED_THROWING_CALLS,
+  DEMO_ASYNC_MEMOIZED_THROWING_CODE,
+  DEMO_ASYNC_MEMOIZED_THROWING_REASON,
+  DEMO_ASYNC_MEMOIZED_TTL_SEC,
   DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_NEW,
   DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OLD,
   DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OVERSIZED,
@@ -14544,6 +14555,204 @@ test("demo async keyResolver segment lines print the rotation, the retired and u
     `Throwing async resolver: FAILED (code VERIFICATION_ERROR: key resolver threw an error) — the resolver's own error is never copied into the verdict`,
   ]);
   assert.equal(lines[headerIdx + 6], "");
+  // The async-memoized-keyResolver segment follows it (backlog
+  // #1501), and the response-side async-keyResolver twin follows
+  // that (backlog #1463) — the request segment is no longer
+  // adjacent to the response twin.
+  assert.ok(
+    lines[headerIdx + 7].startsWith(
+      "Asynchronous key-resolver memoization:",
+    ),
+  );
+
+  // Deterministic double run: only keyids, counts and outcomes
+  // are printed — never fresh key material — so the segment's
+  // lines are byte-identical between runs.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Asynchronous keyResolver:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 6),
+    lines.slice(headerIdx, headerIdx + 6),
+  );
+});
+
+test("demo async memoized keyResolver segment caches one keyid across three verifies, re-resolves after TTL expiry, and never caches a rejection", async () => {
+  const {
+    asyncMemoizedFirstVerification,
+    asyncMemoizedSecondVerification,
+    asyncMemoizedThirdVerification,
+    asyncMemoizedResolverCallsAfterRepeat,
+    asyncMemoizedStatsAfterRepeat,
+    asyncMemoizedExpiryVerification,
+    asyncMemoizedResolverCallsAfterExpiry,
+    asyncMemoizedStatsAfterExpiry,
+    asyncMemoizedThrowingFirstVerification,
+    asyncMemoizedThrowingSecondVerification,
+    asyncMemoizedThrowingCalls,
+  } = await runDemo();
+
+  // The fixtures are the literals pinned in src/demo.ts — the
+  // test pins them again here so a drift in either place fails
+  // loudly.
+  assert.equal(DEMO_ASYNC_MEMOIZED_KEY_ID, "demo-async-memoized-1");
+  assert.equal(
+    DEMO_ASYNC_MEMOIZED_NONCE,
+    "demo-async-memoized-nonce-001",
+  );
+  assert.equal(DEMO_ASYNC_MEMOIZED_TTL_SEC, 300);
+  assert.equal(DEMO_ASYNC_MEMOIZED_EXPIRY_ADVANCE_SEC, 301);
+  assert.equal(DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT, 1);
+  assert.equal(DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY, 2);
+  assert.deepEqual(DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT, {
+    size: 1,
+    hits: 2,
+    misses: 1,
+    evictions: 0,
+  });
+  assert.deepEqual(DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY, {
+    size: 1,
+    hits: 2,
+    misses: 2,
+    evictions: 1,
+  });
+  assert.equal(DEMO_ASYNC_MEMOIZED_THROWING_CALLS, 2);
+  assert.equal(DEMO_ASYNC_MEMOIZED_THROWING_CODE, "VERIFICATION_ERROR");
+  assert.equal(
+    DEMO_ASYNC_MEMOIZED_THROWING_REASON,
+    "key resolver threw an error",
+  );
+
+  // Three consecutive verifies of one keyid cost one underlying
+  // call: the first misses, the second and third are cache hits.
+  assert.equal(asyncMemoizedFirstVerification.ok, true);
+  assert.equal(
+    asyncMemoizedFirstVerification.keyId,
+    DEMO_ASYNC_MEMOIZED_KEY_ID,
+  );
+  assert.equal(asyncMemoizedFirstVerification.alg, "ed25519");
+  assert.equal(
+    asyncMemoizedFirstVerification.nonce,
+    DEMO_ASYNC_MEMOIZED_NONCE,
+  );
+  assert.equal(asyncMemoizedSecondVerification.ok, true);
+  assert.equal(asyncMemoizedThirdVerification.ok, true);
+  assert.equal(
+    asyncMemoizedResolverCallsAfterRepeat,
+    DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT,
+  );
+  assert.deepEqual(
+    asyncMemoizedStatsAfterRepeat,
+    DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT,
+  );
+
+  // Past the TTL the expired entry is reclaimed and re-resolved:
+  // one more underlying call, one eviction, same identity.
+  assert.equal(asyncMemoizedExpiryVerification.ok, true);
+  assert.equal(
+    asyncMemoizedExpiryVerification.keyId,
+    DEMO_ASYNC_MEMOIZED_KEY_ID,
+  );
+  assert.equal(
+    asyncMemoizedResolverCallsAfterExpiry,
+    DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY,
+  );
+  assert.deepEqual(
+    asyncMemoizedStatsAfterExpiry,
+    DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY,
+  );
+
+  // The throwing resolver is contained, and the rejection is
+  // never cached: both verifications fail with the library's own
+  // code and reason, and the resolver ran once per verification.
+  assert.equal(asyncMemoizedThrowingFirstVerification.ok, false);
+  assert.equal(
+    asyncMemoizedThrowingFirstVerification.code,
+    DEMO_ASYNC_MEMOIZED_THROWING_CODE,
+  );
+  assert.equal(
+    asyncMemoizedThrowingFirstVerification.reason,
+    DEMO_ASYNC_MEMOIZED_THROWING_REASON,
+  );
+  assert.doesNotMatch(
+    asyncMemoizedThrowingFirstVerification.reason ?? "",
+    /async keystore down/,
+  );
+  assert.equal(asyncMemoizedThrowingSecondVerification.ok, false);
+  assert.equal(
+    asyncMemoizedThrowingSecondVerification.code,
+    DEMO_ASYNC_MEMOIZED_THROWING_CODE,
+  );
+  assert.equal(
+    asyncMemoizedThrowingSecondVerification.reason,
+    DEMO_ASYNC_MEMOIZED_THROWING_REASON,
+  );
+  assert.equal(
+    asyncMemoizedThrowingCalls,
+    DEMO_ASYNC_MEMOIZED_THROWING_CALLS,
+  );
+
+  // Deterministic double run: the counts and stats are pinned
+  // constants, not values read off a wall clock or a random
+  // keystore.
+  const again = await runDemo();
+  assert.equal(
+    again.asyncMemoizedResolverCallsAfterRepeat,
+    DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT,
+  );
+  assert.deepEqual(
+    again.asyncMemoizedStatsAfterRepeat,
+    DEMO_ASYNC_MEMOIZED_STATS_AFTER_REPEAT,
+  );
+  assert.equal(
+    again.asyncMemoizedResolverCallsAfterExpiry,
+    DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY,
+  );
+  assert.deepEqual(
+    again.asyncMemoizedStatsAfterExpiry,
+    DEMO_ASYNC_MEMOIZED_STATS_AFTER_EXPIRY,
+  );
+  assert.equal(
+    again.asyncMemoizedThrowingCalls,
+    DEMO_ASYNC_MEMOIZED_THROWING_CALLS,
+  );
+});
+
+test("demo async memoized keyResolver segment lines print the three-verify cache hit, the TTL-expiry re-resolution, and the uncached rejection — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const out = lines.join("\n");
+
+  assert.match(
+    out,
+    /Asynchronous key-resolver memoization: memoizeAsyncKeyResolver caches each keyid's resolved key/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous key-resolver memoization:"),
+  );
+  const asyncResolverIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous keyResolver:"),
+  );
+  const responseIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous response keyResolver:"),
+  );
+  assert.ok(
+    asyncResolverIdx !== -1 && headerIdx !== -1 && responseIdx !== -1,
+  );
+  // The segment sits after the async keyResolver segment and
+  // before the async-response-keyResolver twin.
+  assert.ok(asyncResolverIdx < headerIdx && headerIdx < responseIdx);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 6), [
+    "Asynchronous key-resolver memoization: memoizeAsyncKeyResolver caches each keyid's resolved key for a TTL, so a gateway verifying through an async keystore pays the keystore lookup once per keyid instead of once per request",
+    `Async memoized keyResolver, first verification of keyid "${DEMO_ASYNC_MEMOIZED_KEY_ID}": OK (label sig1, keyid="${DEMO_ASYNC_MEMOIZED_KEY_ID}", alg="ed25519", nonce="${DEMO_ASYNC_MEMOIZED_NONCE}") — resolved after 1 async call`,
+    `Underlying async resolver calls after verifying keyid "${DEMO_ASYNC_MEMOIZED_KEY_ID}" three times: 1 (the second and third verifications were served from the cache)`,
+    "Cache stats after the three verifications: size 1, hits 2, misses 1, evictions 0",
+    "TTL expiry: the injected clock advanced 301s past the 300s TTL — the next verification re-resolved (underlying calls 2, stats size 1, hits 2, misses 2, evictions 1)",
+    "Throwing async resolver wrapped in memoizeAsyncKeyResolver: FAILED twice (code VERIFICATION_ERROR: key resolver threw an error) — a rejection is never cached, so the resolver ran again (2 calls total)",
+  ]);
+  assert.equal(lines[headerIdx + 6], "");
   assert.ok(
     lines[headerIdx + 7].startsWith("Asynchronous response keyResolver:"),
   );
@@ -14553,7 +14762,7 @@ test("demo async keyResolver segment lines print the rotation, the retired and u
   // lines are byte-identical between runs.
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
-    l.startsWith("Asynchronous keyResolver:"),
+    l.startsWith("Asynchronous key-resolver memoization:"),
   );
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 6),
