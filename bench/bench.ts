@@ -1201,6 +1201,7 @@ import {
   verifyAllResponseLabels,
   verifyAllResponseLabelsAsync,
   verifyAllResponseLabelsOrThrow,
+  verifyAllResponseLabelsOrThrowAsync,
   verifyRequest,
   verifyRequestAsync,
   verifyRequestOrThrow,
@@ -1208,6 +1209,7 @@ import {
   verifyResponse,
   verifyResponseAsync,
   verifyResponseOrThrow,
+  verifyResponseOrThrowAsync,
   type AsyncKeyResolver,
   type ContentDigestAlg,
   type HttpResponseLike,
@@ -2069,6 +2071,123 @@ async function benchmarkVerifyAllResponseLabelsAsync(): Promise<number> {
   )
     throw new Error(
       `benchmark self-check failed: verifyAllResponseLabelsAsync resolvers called merchant ${merchantCalls} / gateway ${gatewayCalls} times (expected ${WARMUP + ITERATIONS} each)`,
+    );
+  return ops;
+}
+
+/**
+ * Async throwing twin of `benchmarkVerifyAllResponseLabelsAsync`:
+ * the same dual-signed fixture (merchant ed25519 + gateway hmac,
+ * same keys, same pinned `created`, same `@status` + content-digest
+ * coverage) verified in one `verifyAllResponseLabelsOrThrowAsync`
+ * call, each label resolved through its own async resolver that
+ * yields one `setImmediate` tick. The measured cost is the sync
+ * throwing dual-label response verify cost plus two awaits and two
+ * resolver ticks. Self-checked on every measured pass (both results
+ * ok, in wire order, each with its pinned label / keyid / alg /
+ * covered components), with each resolver's call count pinned to
+ * exactly warmup + timed iterations after the run; outside timing,
+ * the 200 -> 500 status flip is pinned to throw the first failing
+ * label's `SIGNATURE_MISMATCH` VerifyError with both labels
+ * attached as failures, so the row cannot be measuring a path that
+ * lets either label through.
+ */
+async function benchmarkVerifyAllResponseLabelsOrThrowAsync(): Promise<number> {
+  const { publicKey: merchantPublic, privateKey: merchantPrivate } =
+    generateEd25519KeyPair();
+  const gatewaySecret = secretKey("gateway-shared-secret-32-bytes-0!");
+
+  const merchantSigned = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: merchantPrivate,
+      created: RESPONSE_BENCH_CREATED,
+      label: "merchant",
+    },
+  );
+  const dual = addResponseSignature(merchantSigned, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+  let merchantCalls = 0;
+  let gatewayCalls = 0;
+  const keyResolvers: Record<string, AsyncKeyResolver> = {
+    merchant: async (keyId) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      merchantCalls++;
+      return keyId === RESPONSE_BENCH_KID ? merchantPublic : undefined;
+    },
+    gateway: async (keyId) => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      gatewayCalls++;
+      return keyId === RESPONSE_BENCH_GATEWAY_KID ? gatewaySecret : undefined;
+    },
+  };
+  const verifyOpts = { keyResolvers, now: RESPONSE_BENCH_NOW };
+  const assertAccepted = async (where: string): Promise<void> => {
+    const results = await verifyAllResponseLabelsOrThrowAsync(
+      dual,
+      verifyOpts,
+    );
+    if (
+      results.length !== 2 ||
+      results[0].label !== "merchant" ||
+      !results[0].ok ||
+      results[0].alg !== "ed25519" ||
+      results[0].keyId !== RESPONSE_BENCH_KID ||
+      JSON.stringify(results[0].coveredComponents) !==
+        JSON.stringify(RESPONSE_BENCH_COVERED) ||
+      results[1].label !== "gateway" ||
+      !results[1].ok ||
+      results[1].alg !== "hmac-sha256" ||
+      results[1].keyId !== RESPONSE_BENCH_GATEWAY_KID ||
+      JSON.stringify(results[1].coveredComponents) !==
+        JSON.stringify(RESPONSE_BENCH_COVERED)
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabelsOrThrowAsync (${where}) gave ${JSON.stringify(results)}`,
+      );
+  };
+
+  // Outside timing: the dual-signed fixture verifies on both labels
+  // through the throwing async entry point, and the status flip
+  // (200 -> 500) throws the first failing label's VerifyError with
+  // both labels attached as failures — both signatures cover
+  // `@status`, so both fail with SIGNATURE_MISMATCH.
+  await assertAccepted("outside timing");
+  const tampered: SignedHttpResponse = { ...dual, status: 500 };
+  let thrown: unknown;
+  try {
+    await verifyAllResponseLabelsOrThrowAsync(tampered, verifyOpts);
+  } catch (e) {
+    thrown = e;
+  }
+  if (!isPinnedDualResponseOrThrowError(thrown))
+    throw new Error(
+      `benchmark self-check failed: verifyAllResponseLabelsOrThrowAsync(tampered) gave ` +
+        `${thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : "no throw"} ` +
+        "(expected VerifyError SIGNATURE_MISMATCH for merchant with both labels attached as failures)",
+    );
+
+  // The outside-timing calls above also consulted both resolvers, so
+  // the per-label counts are reset before the timed loop: each
+  // measured op must resolve each label exactly once.
+  merchantCalls = 0;
+  gatewayCalls = 0;
+  const ops = await measureAsync(async () => {
+    await assertAccepted("measured pass");
+  }, ITERATIONS);
+  if (
+    merchantCalls !== WARMUP + ITERATIONS ||
+    gatewayCalls !== WARMUP + ITERATIONS
+  )
+    throw new Error(
+      `benchmark self-check failed: verifyAllResponseLabelsOrThrowAsync resolvers called merchant ${merchantCalls} / gateway ${gatewayCalls} times (expected ${WARMUP + ITERATIONS} each)`,
     );
   return ops;
 }
@@ -20744,6 +20863,62 @@ async function benchmarkVerifyResponseAsync(): Promise<number> {
 }
 
 /**
+ * Async throwing twin of `benchmarkVerifyResponseAsync`: the same
+ * ed25519-signed settlement response (same keys, same pinned
+ * `created`, same `@status` + content-digest coverage) verified in
+ * one `verifyResponseOrThrowAsync` call, the key resolved through an
+ * async resolver that yields one `setImmediate` tick. The measured
+ * cost is the sync throwing single-label response verify cost plus
+ * one await and one resolver tick. Self-checked on every measured
+ * pass with `assertVerifiedResponseIdentity` (label, keyid, alg,
+ * `created`, covered components re-pinned); outside timing the
+ * 200 -> 500 status tamper is pinned to throw the
+ * `SIGNATURE_MISMATCH` VerifyError for the `sig1` label, so the row
+ * cannot be measuring an unsigned path.
+ */
+async function benchmarkVerifyResponseOrThrowAsync(): Promise<number> {
+  const { signed, publicKey } = responseSigningFixture();
+  const keyResolver: AsyncKeyResolver = async (keyId) => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return keyId === RESPONSE_BENCH_KID ? publicKey : undefined;
+  };
+  const verifyOpts = { keyResolver, now: RESPONSE_BENCH_NOW };
+  // Outside timing: the fixture verifies through the throwing async
+  // entry point, and the status flip (200 -> 500) throws a
+  // VerifyError carrying the pinned code — the measured row is not
+  // accepting an unsigned path.
+  assertVerifiedResponseIdentity(
+    "outside timing",
+    await verifyResponseOrThrowAsync(signed, verifyOpts),
+  );
+  let thrown: unknown;
+  try {
+    await verifyResponseOrThrowAsync(
+      { ...signed, status: 500 },
+      verifyOpts,
+    );
+  } catch (e) {
+    thrown = e;
+  }
+  if (
+    !isVerifyError(thrown) ||
+    thrown.code !== "SIGNATURE_MISMATCH" ||
+    thrown.label !== "sig1"
+  )
+    throw new Error(
+      `benchmark self-check failed: verifyResponseOrThrowAsync(tampered) gave ` +
+        `${thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : "no throw"} ` +
+        "(expected VerifyError SIGNATURE_MISMATCH for label \"sig1\")",
+    );
+  return measureAsync(async () => {
+    assertVerifiedResponseIdentity(
+      "measured pass",
+      await verifyResponseOrThrowAsync(signed, verifyOpts),
+    );
+  }, ITERATIONS);
+}
+
+/**
  * Fixed multi-header fixture for the `getHeader` / `getHeaderRaw`
  * paths — one headers object written out literally here, holding
  * eight entries in insertion order:
@@ -22194,6 +22369,11 @@ results.push({
   ops: await benchmarkVerifyAllResponseLabelsAsync(),
 });
 results.push({
+  alg: "verifyAllResponseLabelsOrThrowAsync (2 labels)",
+  op: "verify",
+  ops: await benchmarkVerifyAllResponseLabelsOrThrowAsync(),
+});
+results.push({
   alg: "verifyResponseOrThrow (signed response, @status)",
   op: "verify",
   ops: benchmarkVerifyResponseOrThrow(),
@@ -22563,6 +22743,11 @@ results.push({
   alg: "verifyResponseAsync (ed25519, @status)",
   op: "verify",
   ops: await benchmarkVerifyResponseAsync(),
+});
+results.push({
+  alg: "verifyResponseOrThrowAsync (ed25519, @status)",
+  op: "verify",
+  ops: await benchmarkVerifyResponseOrThrowAsync(),
 });
 results.push({
   alg: "getHeader/getHeaderRaw (9 names ×2)",
