@@ -3471,7 +3471,7 @@ see [SECURITY.md](SECURITY.md).
 ## Benchmarks
 
 `npm run bench` measures locally-observed sign/verify throughput per
-algorithm plus the key-resolution, JWKS snapshot-export, JWKS document-build, JWKS snapshot-restore, JWKS signed snapshot-export, JWKS signed snapshot-restore, JWKS key retirement, resolver-based verification, maximum-signature-age verification, expiry-presence verification, created-presence verification, clock-skew verification, expiry-grace verification, key-id binding verification, per-label key-id binding verification, per-label key-resolution verification, per-label nonce-presence verification, per-label candidate-keys verification, per-label candidate-keys plus key-id-pinning verification, per-label tag-presence verification, key-id-binding plus global tag-presence verification, per-label required-freshness verification, per-label dual-required freshness-existence verification, per-label tag-pinning verification, per-label freshness-window verification, per-label signature-length verification, per-label nonce-presence plus freshness-window verification, per-label candidate-keys plus tag-presence verification, per-label clock-skew verification, per-label expiry-grace verification, per-label component-coverage verification, per-label algorithm-inference verification, per-label replay-cache verification, per-label key-id binding plus nonce-presence verification, per-label candidate-keys plus freshness-window verification, per-label JWKS key-resolution verification, single-label JWKS key-resolution verification, per-label JWKS key-resolution plus dictionary-member verification, per-label JWKS key-resolution plus replay-cache verification, per-label content-digest verification, per-label structured-field-types verification, algorithm-inference verification, application-tag-pinning verification, component-coverage verification, replay-cache verification, custom NonceStore verification, nonce-presence verification, tag-presence verification, JWKS refresh, JWKS concurrent single-flight refresh, JWKS fetch-retry refresh, JWKS Retry-After refresh, JWKS loopback refresh, JWKS Cache-Control max-age refresh, JWKS maxBodyBytes rejection refresh, JWKS refresh-if-stale fresh check, JWKS maxStaleSec cutoff resolution, JWKS https-only endpoint enforcement, thumbprint-derivation, replay-check, replay snapshot-export, replay stats, JWKS stats, memoized key resolver stats, replay snapshot-restore, replay signed snapshot sealing by label, replay release,
+algorithm plus the key-resolution, JWKS snapshot-export, JWKS document-build, JWKS snapshot-restore, JWKS signed snapshot-export, JWKS signed snapshot-restore, JWKS key retirement, resolver-based verification, maximum-signature-age verification, expiry-presence verification, created-presence verification, clock-skew verification, expiry-grace verification, key-id binding verification, per-label key-id binding verification, per-label key-resolution verification, per-label nonce-presence verification, per-label candidate-keys verification, per-label candidate-keys plus key-id-pinning verification, per-label tag-presence verification, key-id-binding plus global tag-presence verification, per-label required-freshness verification, per-label dual-required freshness-existence verification, per-label tag-pinning verification, per-label freshness-window verification, per-label signature-length verification, per-label nonce-presence plus freshness-window verification, per-label candidate-keys plus tag-presence verification, per-label clock-skew verification, per-label expiry-grace verification, per-label component-coverage verification, per-label algorithm-inference verification, per-label replay-cache verification, per-label key-id binding plus nonce-presence verification, per-label candidate-keys plus freshness-window verification, per-label JWKS key-resolution verification, single-label JWKS key-resolution verification, per-label JWKS key-resolution plus dictionary-member verification, per-label JWKS key-resolution plus replay-cache verification, per-label content-digest verification, per-label structured-field-types verification, algorithm-inference verification, application-tag-pinning verification, component-coverage verification, replay-cache verification, custom NonceStore verification, nonce-presence verification, tag-presence verification, JWKS refresh, JWKS concurrent single-flight refresh, JWKS fetch-retry refresh, JWKS Retry-After refresh, JWKS loopback refresh, JWKS Cache-Control max-age refresh, JWKS maxBodyBytes rejection refresh, JWKS refresh-if-stale fresh check, JWKS maxStaleSec cutoff resolution, JWKS https-only endpoint enforcement, thumbprint-derivation, replay-check, replay snapshot-export, replay stats, JWKS stats, memoized key resolver stats, memoized async key resolver, replay snapshot-restore, replay signed snapshot sealing by label, replay release,
 malformed-input rejection, oversized signature-input rejection,
 within-limit signature-input verification, standalone content-digest,
 inbound-normalization, inbound trailer-bound verification,
@@ -3483,7 +3483,7 @@ asynchronous response verification, asynchronous multi-label request
 verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch-handler end-to-end receive, and component-resolution paths below
 (3000 timed iterations per op after 200 warmup, printing the Node
 version and CPU).
-All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, all on the same host (Node v24.22.1, AMD EPYC 9D25):
+All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, all on the same host (Node v24.22.1, AMD EPYC 9D25):
 
 | alg | op | throughput |
 |-----|--------|------------|
@@ -3511,6 +3511,8 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | JwksKeyStore.requireHttps (resolve) | resolve | 10,621,575 ops/sec (0.09 µs/op) |
 | memoizeKeyResolver (hit) | resolve | 1,283,127 ops/sec (0.78 µs/op) |
 | memoizeKeyResolver (miss) | resolve | 5,723,694 ops/sec (0.17 µs/op) |
+| memoizeAsyncKeyResolver (hit) | resolve | 2,076,728 ops/sec (0.48 µs/op) |
+| memoizeAsyncKeyResolver (miss) | resolve | 694,385 ops/sec (1.44 µs/op) |
 | JwksKeyStore.exportSnapshot (3 keys) | export | 20,519 ops/sec (48.74 µs/op) |
 | buildJwksDocument (3 keys) | build | 7,514 ops/sec (133.09 µs/op) |
 | JwksKeyStore.restoreSnapshot (3 keys) | restore | 6,606 ops/sec (151.38 µs/op) |
@@ -4696,6 +4698,42 @@ pure detached copies of a few counters, the replay one only
 slightly slower for scanning its six-entry map for live entries
 first. The bench performs zero network I/O and makes no
 wall-clock assertions.
+
+The `memoizeAsyncKeyResolver (hit)` / `(miss)` rows are new:
+they are the async twins of the `memoizeKeyResolver (hit)` /
+`(miss)` rows — the per-request cost a verifier pays when its
+keys live behind a JWKS endpoint fetched on demand, a Vault, or
+a KMS — with the counting underlying resolver a plain async
+function (one microtask hop, no `setImmediate` tick), so the
+rows price the memoizer wrapper itself rather than a backing
+store's network cost. One measured op is one awaited lookup of
+the pinned `bench-key` (hit) or of an unknown keyid (miss)
+against a fixed-clock resolver (`now` frozen at the bench
+instant, 300-second TTL). Every measured pass re-pins the
+outcome: the hit returns the pinned key object and
+`stats().hits` grows by exactly one with `misses` unchanged,
+the miss returns `undefined` and `stats().misses` grows by
+exactly one with `hits` unchanged; after timing the hit's
+underlying resolver must still have been called exactly once
+(priming only) and the miss's exactly warmup + timed
+iterations, with the miss's `misses` counter agreeing and the
+cache still empty. Outside timing both rows pin the
+never-cached halves: the unknown keyid leaves no entry, and a
+rejecting resolver is called again on a second lookup.
+Measured 2026-11-30 the hit row came in at 2,076,728 ops/sec
+(0.48 µs/op) and the miss row at 694,385 ops/sec (1.44
+µs/op). Against the same run's sync twins the hit is about
+2.1x the per-op cost (4,264,465 ops/sec) — one await on top of
+the same Map lookup — and the miss about 4.2x (2,910,025
+ops/sec), since the miss additionally awaits the underlying
+async resolver; the miss being slower than the hit is the
+expected shape for the async path, where the miss pays an
+extra await through the resolver while the hit returns a ready
+promise. Do not compare these numbers directly against the
+table's 2026-11-23 sync rows: this run's host was under load
+(see the load note above), so only same-run relative
+comparisons hold. The bench performs zero network I/O and makes
+no wall-clock assertions.
 
 The `ReplayCache.fromSnapshot` row is new: it measures the
 snapshot restore a single-process verifier runs at startup to

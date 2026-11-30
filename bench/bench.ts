@@ -26,7 +26,14 @@
  * and the `staleResolutions` counter stepping by exactly warmup + timed
  * iterations, with the in-window, exact-boundary, refresh-recovery and
  * restored-old-snapshot halves asserted outside timing), and
- * `memoizeKeyResolver` cache hits / misses, plus the endpoint-rule
+ * `memoizeKeyResolver` cache hits / misses, and its async twin
+ * `memoizeAsyncKeyResolver` cache hits / misses over a counting
+ * async resolver on a fixed clock (self-checked on every measured
+ * pass with `stats().hits` / `stats().misses` stepping by exactly
+ * one, the hit returning the pinned key, the miss penetrating to
+ * the underlying resolver every time, and the never-cached halves —
+ * unknown keyid and rejecting resolver — asserted outside timing),
+ * plus the endpoint-rule
  * path a gateway runs when it hardens its JWKS endpoint against
  * plaintext downgrade: `JwksKeyStore` with `requireHttps: true` over
  * an https endpoint restored offline (the http-endpoint construction
@@ -1174,6 +1181,7 @@ import {
   joinHeaderValues,
   jwkThumbprint,
   listSignatureLabels,
+  memoizeAsyncKeyResolver,
   memoizeKeyResolver,
   parseSignatureField,
   parseSignatureInput,
@@ -13961,6 +13969,133 @@ function benchmarkMemoizeMiss(store: JwksKeyStore): number {
 }
 
 /**
+ * `memoizeAsyncKeyResolver` cache hit: the async twin of
+ * `benchmarkMemoizeHit` — the wrapper is primed once, then every
+ * measured call must be served from the cache. The counting
+ * underlying resolver is a plain async function (one microtask hop,
+ * no `setImmediate` tick), so the row prices the memoizer wrapper
+ * itself rather than a backing store's network cost — the per-request
+ * cost a verifier pays when its keys live behind a JWKS endpoint
+ * fetched on demand, a Vault, or a KMS. The self-check asserts on
+ * every measured pass that the returned key is the pinned `bench-key`
+ * object and `stats().hits` grew by exactly one with `misses`
+ * unchanged, and after the run that the underlying resolver was
+ * still called exactly once (priming only).
+ */
+async function benchmarkMemoizeAsyncHit(
+  store: JwksKeyStore,
+): Promise<number> {
+  let underlying = 0;
+  const benchKey = store.resolve("bench-key");
+  if (benchKey === undefined)
+    throw new Error("benchmark self-check failed: bench-key missing");
+  const counting = async (keyId: string) => {
+    underlying++;
+    return keyId === "bench-key" ? store.resolve(keyId) : undefined;
+  };
+  const memoized = memoizeAsyncKeyResolver(counting, {
+    ttlSec: 300,
+    now: () => 1_700_000_000,
+  });
+  if ((await memoized("bench-key")) !== benchKey)
+    throw new Error("benchmark self-check failed: priming resolve missed");
+  const ops = await measureAsync(async () => {
+    const before = memoized.stats();
+    const resolved = await memoized("bench-key");
+    if (resolved !== benchKey)
+      throw new Error(
+        "benchmark self-check failed: memoized async hit missed",
+      );
+    const after = memoized.stats();
+    if (after.hits !== before.hits + 1 || after.misses !== before.misses)
+      throw new Error(
+        `benchmark self-check failed: async hit stats moved hits ${before.hits} -> ${after.hits}, misses ${before.misses} -> ${after.misses} (expected exactly +1 hit, no miss)`,
+      );
+  }, ITERATIONS);
+  if (underlying !== 1)
+    throw new Error(
+      `benchmark self-check failed: async hit path penetrated to the underlying resolver ${underlying} times (expected 1)`,
+    );
+  return ops;
+}
+
+/**
+ * `memoizeAsyncKeyResolver` cache miss: the async twin of
+ * `benchmarkMemoizeMiss` — every call uses an unknown keyid, which
+ * is deliberately never cached, so every measured call penetrates
+ * to the counting underlying resolver and returns undefined. The
+ * self-check asserts on every measured pass that `stats().misses`
+ * grew by exactly one with `hits` unchanged, and after the run that
+ * the underlying call count equals warmup + timed iterations
+ * exactly, the `misses` counter agrees, and the cache stayed empty.
+ * Outside timing the bench pins the two never-cached halves: a
+ * rejecting resolver is called again on a second lookup (the
+ * rejection was not cached), and the unknown keyid leaves no entry.
+ */
+async function benchmarkMemoizeAsyncMiss(
+  store: JwksKeyStore,
+): Promise<number> {
+  let underlying = 0;
+  const counting = async (keyId: string) => {
+    underlying++;
+    return keyId === "bench-key" ? store.resolve(keyId) : undefined;
+  };
+  const memoized = memoizeAsyncKeyResolver(counting, {
+    ttlSec: 300,
+    now: () => 1_700_000_000,
+  });
+  const ops = await measureAsync(async () => {
+    const before = memoized.stats();
+    const resolved = await memoized("bench-unknown");
+    if (resolved !== undefined)
+      throw new Error(
+        "benchmark self-check failed: unknown keyid resolved",
+      );
+    const after = memoized.stats();
+    if (after.misses !== before.misses + 1 || after.hits !== before.hits)
+      throw new Error(
+        `benchmark self-check failed: async miss stats moved hits ${before.hits} -> ${after.hits}, misses ${before.misses} -> ${after.misses} (expected exactly +1 miss, no hit)`,
+      );
+  }, ITERATIONS);
+  if (underlying !== WARMUP + ITERATIONS)
+    throw new Error(
+      `benchmark self-check failed: async miss path made ${underlying} underlying calls (expected ${WARMUP + ITERATIONS})`,
+    );
+  const stats = memoized.stats();
+  if (stats.misses !== WARMUP + ITERATIONS || stats.size !== 0)
+    throw new Error(
+      `benchmark self-check failed: async miss stats ${JSON.stringify(stats)} (expected misses ${WARMUP + ITERATIONS}, size 0)`,
+    );
+  // Outside timing: a rejecting resolver is never cached — two
+  // consecutive lookups must both reach the underlying resolver.
+  let rejections = 0;
+  const failing = memoizeAsyncKeyResolver(
+    async () => {
+      rejections++;
+      throw new Error("bench: keystore unavailable");
+    },
+    { ttlSec: 300, now: () => 1_700_000_000 },
+  );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let rejected = false;
+    try {
+      await failing("bench-key");
+    } catch {
+      rejected = true;
+    }
+    if (!rejected)
+      throw new Error(
+        "benchmark self-check failed: rejecting resolver resolved",
+      );
+  }
+  if (rejections !== 2)
+    throw new Error(
+      `benchmark self-check failed: rejecting resolver called ${rejections} times (expected 2 — rejections must not be cached)`,
+    );
+  return ops;
+}
+
+/**
  * Fixed public-JWK fixture for the `jwkThumbprint` path — the three
  * shapes this library exports, with sources that exist independently
  * of this implementation:
@@ -21580,6 +21715,16 @@ results.push({
   alg: "memoizeKeyResolver (miss)",
   op: "resolve",
   ops: benchmarkMemoizeMiss(benchStore),
+});
+results.push({
+  alg: "memoizeAsyncKeyResolver (hit)",
+  op: "resolve",
+  ops: await benchmarkMemoizeAsyncHit(benchStore),
+});
+results.push({
+  alg: "memoizeAsyncKeyResolver (miss)",
+  op: "resolve",
+  ops: await benchmarkMemoizeAsyncMiss(benchStore),
 });
 results.push({
   alg: "JwksKeyStore.exportSnapshot (3 keys)",
