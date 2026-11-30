@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3237 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3240 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -447,7 +447,7 @@ settlement response verifies through a counting async resolver
 (each call awaits one `setImmediate` tick first), the resolver
 rotates to a new keyid and the re-signed response verifies, and
 the retired old keyid is refused with `KEY_RESOLUTION_FAILED`.
-An async verified-fetch-handler segment closes the demo:
+An async verified-fetch-handler segment follows it:
 `createVerifiedFetchHandlerAsync` awaits the same counting
 async resolver through the same rotation — the old keyid's
 signed webhook reaches the business handler, the new keyid's
@@ -455,7 +455,18 @@ does after the rotation, the retired old keyid is refused with
 `KEY_RESOLUTION_FAILED`, a one-byte body tamper is refused with
 `BODY_DIGEST_MISMATCH`, and an over-large body is refused with
 `BODY_TOO_LARGE` before any verification; only statuses, codes
-and call counts are printed, never key bytes.
+and call counts are printed, never key bytes. An async
+verified-handler segment closes the demo:
+`createVerifiedHandlerAsync` awaits the same counting async
+resolver through the same rotation over a real loopback Node
+`http` server — the old keyid's signed request reaches the
+business handler, the new keyid's does after the rotation, the
+retired old keyid is refused with `KEY_RESOLUTION_FAILED`, a
+one-byte body tamper is refused with `BODY_DIGEST_MISMATCH`, an
+over-large body is refused with `BODY_TOO_LARGE` before any
+verification, and an expired request is refused with `EXPIRED`;
+only statuses, codes and call counts are printed, never key
+bytes.
 
 ```bash
 npm run demo
@@ -704,14 +715,22 @@ twin follows it over `verifyResponseAsync`: the same
 rotation shape on a signed settlement response — the old keyid
 verifies, the new keyid verifies after the rotation, and the
 retired old keyid is refused with `KEY_RESOLUTION_FAILED`. An
-async verified-fetch-handler segment closes the demo over
+async verified-fetch-handler segment follows it over
 `createVerifiedFetchHandlerAsync`: the same rotation shape
 through the newest webhook receiver API — the old keyid's signed
 webhook reaches the business handler, the new keyid's does after
 the rotation, the retired old keyid is refused with
 `KEY_RESOLUTION_FAILED`, a one-byte body tamper is refused with
 `BODY_DIGEST_MISMATCH`, and an over-large body is refused with
-`BODY_TOO_LARGE` before any verification.
+`BODY_TOO_LARGE` before any verification. An async
+verified-handler segment closes the demo over
+`createVerifiedHandlerAsync`: the same rotation shape through
+the Node `http` handler — the old keyid's signed request reaches
+the business handler, the new keyid's does after the rotation,
+the retired old keyid is refused with `KEY_RESOLUTION_FAILED`,
+a one-byte body tamper is refused with `BODY_DIGEST_MISMATCH`,
+an over-large body is refused with `BODY_TOO_LARGE` before any
+verification, and an expired request is refused with `EXPIRED`.
 
 ```ts
 const result = await verifyRequestAsync(signed, {
@@ -1748,7 +1767,15 @@ not a `KeyObject`, is contained to `VERIFICATION_ERROR` without its
 error text, exactly as `verifyRequestAsync` documents it. There is no
 timeout on the resolver: bound its latency in your own layer (see
 SECURITY.md). See the "Async verification" section above for the
-underlying entry points.
+underlying entry points. The CLI demo (`npm run demo`) closes with
+a segment for this factory: the same counting async resolver
+through a keyid rotation over a real loopback Node `http` server
+— the old keyid's signed request reaches the business handler,
+the new keyid's does after the rotation, the retired old keyid
+is refused with `KEY_RESOLUTION_FAILED`, a one-byte body tamper
+is refused with `BODY_DIGEST_MISMATCH`, an over-large body is
+refused with `BODY_TOO_LARGE` before any verification, and an
+expired request is refused with `EXPIRED`.
 
 The `verifyOpts` are validated when the handler is built, at the same
 level as the `maxBodyBytes` check: a dry-run `verifyRequest` over a
@@ -6137,7 +6164,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3237 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3240 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

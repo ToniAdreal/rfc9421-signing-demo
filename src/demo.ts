@@ -1576,6 +1576,7 @@ import {
   createVerifiedFetchHandler,
   createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
+  createVerifiedHandlerAsync,
   describeKey,
   exportPrivateKeyJwk,
   exportPrivateKeyJwkP256,
@@ -4784,6 +4785,84 @@ export const DEMO_ASYNC_FETCH_HANDLER_TAMPER_CODE: VerifyFailureCode =
  * without ever calling the key resolver.
  */
 export const DEMO_ASYNC_FETCH_HANDLER_OVERSIZED_CODE = "BODY_TOO_LARGE";
+
+/** Key id the async-verified-handler segment's pre-rotation request carries. */
+export const DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID =
+  "demo-async-verified-handler-old-1";
+/** Key id the async-verified-handler segment's post-rotation request carries. */
+export const DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID =
+  "demo-async-verified-handler-new-1";
+/** Nonce of the async-verified-handler segment's pre-rotation request. */
+export const DEMO_ASYNC_VERIFIED_HANDLER_OLD_NONCE =
+  "demo-async-verified-handler-nonce-old-001";
+/** Nonce of the async-verified-handler segment's post-rotation request. */
+export const DEMO_ASYNC_VERIFIED_HANDLER_NEW_NONCE =
+  "demo-async-verified-handler-nonce-new-001";
+/** Nonce of the async-verified-handler segment's expired request. */
+export const DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_NONCE =
+  "demo-async-verified-handler-nonce-expired-001";
+/**
+ * `expires` of the async-verified-handler segment's expired request:
+ * 30s after `DEMO_CREATED`, so at the handler's verify instant
+ * (`DEMO_CREATED + 60`) the signature is past its window and the
+ * handler answers 401 `EXPIRED`.
+ */
+export const DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_EXPIRES = DEMO_CREATED + 30;
+/** Resolver call count after the pre-rotation signed request (one async hop). */
+export const DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OLD = 1;
+/** Resolver call count after the post-rotation signed request. */
+export const DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_NEW = 2;
+/** Resolver call count after the retired-keyid request. */
+export const DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_RETIRED = 3;
+/**
+ * Resolver call count after the tampered-body request: key
+ * resolution runs before the content-digest check inside
+ * `verifyRequestAsync`, so the hop still happens and the request
+ * then fails on the digest.
+ */
+export const DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_TAMPERED = 4;
+/**
+ * Resolver call count after the oversized request: the 413 body
+ * cap fires before any verification runs, so the resolver is
+ * never called for it.
+ */
+export const DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OVERSIZED = 4;
+/**
+ * Resolver call count after the expired request: key resolution
+ * runs before the freshness check inside `verifyRequestAsync`
+ * (freshness is checked after the cryptographic check), so the
+ * hop still happens and the request then fails as expired.
+ */
+export const DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED = 5;
+/** Business-handler invocations across the segment's six requests (2 — only the two signed requests reach it). */
+export const DEMO_ASYNC_VERIFIED_HANDLER_HANDLER_CALLS = 2;
+/** Failure code for the retired keyid (the resolver returns `undefined`). */
+export const DEMO_ASYNC_VERIFIED_HANDLER_RETIRED_CODE =
+  "KEY_RESOLUTION_FAILED";
+/**
+ * Hand-pinned failure code for the async-verified-handler
+ * segment's tampered-body request (`BODY_DIGEST_MISMATCH`): the
+ * one-byte body change breaks the signed content-digest, so the
+ * handler answers 401 and the business handler never runs.
+ */
+export const DEMO_ASYNC_VERIFIED_HANDLER_TAMPER_CODE: VerifyFailureCode =
+  "BODY_DIGEST_MISMATCH";
+/**
+ * Hand-pinned failure code for the async-verified-handler
+ * segment's oversized request (`BODY_TOO_LARGE`): the body cap is
+ * checked before any verification, so the handler answers 413
+ * without ever calling the key resolver.
+ */
+export const DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE = "BODY_TOO_LARGE";
+/**
+ * Hand-pinned failure code for the async-verified-handler
+ * segment's expired request (`EXPIRED`): the signature's
+ * `expires` is 30s past `DEMO_CREATED` while the handler
+ * verifies at `DEMO_CREATED + 60`, so the handler answers 401
+ * and the business handler never runs.
+ */
+export const DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE: VerifyFailureCode =
+  "EXPIRED";
 
 /** Absolute URL the `@query-param` segment signs (`a` bound, `b` unbound). */
 export const DEMO_QUERY_PARAM_URL =
@@ -8464,6 +8543,60 @@ export interface DemoResult {
   asyncFetchHandlerResolverCallsAfterTampered: number;
   /** Async verified-fetch-handler segment: resolver call count after the oversized request. */
   asyncFetchHandlerResolverCallsAfterOversized: number;
+  /** Async verified-handler segment: status for the pre-rotation signed request (200 — the business handler ran). */
+  asyncVerifiedHandlerOldStatus: number;
+  /** Async verified-handler segment: status for the post-rotation signed request (200 — the business handler ran). */
+  asyncVerifiedHandlerNewStatus: number;
+  /**
+   * Async verified-handler segment: business-handler
+   * invocations across the segment's six requests (2 — only the
+   * two signed requests reach it).
+   */
+  asyncVerifiedHandlerCalls: number;
+  /** Async verified-handler segment: status for the retired-keyid request (401 — the business handler never ran). */
+  asyncVerifiedHandlerRetiredStatus: number;
+  /**
+   * Async verified-handler segment: `code` from the 401 body
+   * for the retired-keyid request
+   * (`DEMO_ASYNC_VERIFIED_HANDLER_RETIRED_CODE`).
+   */
+  asyncVerifiedHandlerRetiredCode: string;
+  /** Async verified-handler segment: status for the tampered-body request (401 — the business handler never ran). */
+  asyncVerifiedHandlerTamperedStatus: number;
+  /**
+   * Async verified-handler segment: `code` from the 401 body
+   * for the tampered-body request
+   * (`DEMO_ASYNC_VERIFIED_HANDLER_TAMPER_CODE`).
+   */
+  asyncVerifiedHandlerTamperedCode: string;
+  /** Async verified-handler segment: status for the oversized request (413 — refused before any verification). */
+  asyncVerifiedHandlerOversizedStatus: number;
+  /**
+   * Async verified-handler segment: `code` from the 413 body
+   * for the oversized request
+   * (`DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE`).
+   */
+  asyncVerifiedHandlerOversizedCode: string;
+  /** Async verified-handler segment: status for the expired request (401 — the business handler never ran). */
+  asyncVerifiedHandlerExpiredStatus: number;
+  /**
+   * Async verified-handler segment: `code` from the 401 body
+   * for the expired request
+   * (`DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE`).
+   */
+  asyncVerifiedHandlerExpiredCode: string;
+  /** Async verified-handler segment: resolver call count after the pre-rotation signed request. */
+  asyncVerifiedHandlerResolverCallsAfterOld: number;
+  /** Async verified-handler segment: resolver call count after the post-rotation signed request. */
+  asyncVerifiedHandlerResolverCallsAfterNew: number;
+  /** Async verified-handler segment: resolver call count after the retired-keyid request. */
+  asyncVerifiedHandlerResolverCallsAfterRetired: number;
+  /** Async verified-handler segment: resolver call count after the tampered-body request. */
+  asyncVerifiedHandlerResolverCallsAfterTampered: number;
+  /** Async verified-handler segment: resolver call count after the oversized request. */
+  asyncVerifiedHandlerResolverCallsAfterOversized: number;
+  /** Async verified-handler segment: resolver call count after the expired request. */
+  asyncVerifiedHandlerResolverCallsAfterExpired: number;
   lines: string[];
 }
 
@@ -10989,6 +11122,278 @@ async function fetchVerifiedFetchHandlerAsyncVerdicts(): Promise<VerifiedFetchHa
     );
   }
   return fixture;
+}
+
+/**
+ * The async twin of `fetchVerifiedHandlerVerdicts`: the same
+ * loopback shape over `createVerifiedHandlerAsync` with a
+ * counting async resolver (each call awaits one `setImmediate`
+ * tick first, so the async hop is real) that rotates keyids
+ * mid-segment. Six requests hit it: a request signed under the
+ * old keyid before the rotation, a request signed under the new
+ * keyid after it, the old request re-presented after the
+ * rotation, the new request with one byte of its body changed,
+ * an unsigned request whose body exceeds `maxBodyBytes`, and a
+ * request signed under the new keyid whose `expires` is already
+ * past at the handler's verify instant. The two signed requests
+ * reach the business handler (200); the retired keyid is
+ * answered 401 with `KEY_RESOLUTION_FAILED`, the tampered body
+ * 401 with `BODY_DIGEST_MISMATCH` — the resolver still runs for
+ * it, because key resolution precedes the content-digest check
+ * inside `verifyRequestAsync` — the oversized body 413 with
+ * `BODY_TOO_LARGE` before any verification runs, the resolver
+ * never called for it, and the expired request 401 with
+ * `EXPIRED` — the resolver still runs for it, because key
+ * resolution precedes the freshness check. The business handler
+ * never runs for the last four.
+ *
+ * Only statuses, failure codes, and the resolver / business-handler
+ * call counts are returned — no signature bytes, no port — so the
+ * printed segment is byte-identical between runs.
+ */
+interface VerifiedHandlerAsyncFixture {
+  /** Status the handler answered for the pre-rotation signed request (200). */
+  oldStatus: number;
+  /** Status the handler answered for the post-rotation signed request (200). */
+  newStatus: number;
+  /** Business-handler invocations across the six requests (2). */
+  calls: number;
+  /** Status the handler answered for the retired-keyid request (401). */
+  retiredStatus: number;
+  /** `code` from the 401 body for the retired-keyid request. */
+  retiredCode: string;
+  /** Status the handler answered for the tampered-body request (401). */
+  tamperedStatus: number;
+  /** `code` from the 401 body for the tampered-body request. */
+  tamperedCode: string;
+  /** Status the handler answered for the oversized request (413). */
+  oversizedStatus: number;
+  /** `code` from the 413 body for the oversized request. */
+  oversizedCode: string;
+  /** Status the handler answered for the expired request (401). */
+  expiredStatus: number;
+  /** `code` from the 401 body for the expired request. */
+  expiredCode: string;
+  /** Resolver call count after the pre-rotation signed request (1). */
+  resolverCallsAfterOld: number;
+  /** Resolver call count after the post-rotation signed request (2). */
+  resolverCallsAfterNew: number;
+  /** Resolver call count after the retired-keyid request (3). */
+  resolverCallsAfterRetired: number;
+  /** Resolver call count after the tampered-body request (4). */
+  resolverCallsAfterTampered: number;
+  /** Resolver call count after the oversized request (4). */
+  resolverCallsAfterOversized: number;
+  /** Resolver call count after the expired request (5). */
+  resolverCallsAfterExpired: number;
+}
+
+async function fetchVerifiedHandlerAsyncVerdicts(): Promise<VerifiedHandlerAsyncFixture> {
+  const oldPair = generateEd25519KeyPair();
+  const newPair = generateEd25519KeyPair();
+  let resolverCalls = 0;
+  let generation = 0;
+  const resolver = async (keyId: string) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    resolverCalls++;
+    if (generation === 0)
+      return keyId === DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID
+        ? oldPair.publicKey
+        : undefined;
+    return keyId === DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID
+      ? newPair.publicKey
+      : undefined;
+  };
+  let calls = 0;
+  const server = createServer(
+    createVerifiedHandlerAsync(
+      { keyResolver: resolver, now: DEMO_CREATED + 60 },
+      (_req, res) => {
+        calls += 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      },
+      { maxBodyBytes: DEMO_VERIFIED_FETCH_HANDLER_MAX_BODY_BYTES },
+    ),
+  );
+  try {
+    const { port } = await new Promise<AddressInfo>((resolve, reject) => {
+      server.on("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        resolve(server.address() as AddressInfo);
+      });
+    });
+    const url = `http://127.0.0.1:${port}${DEMO_VERIFIED_HANDLER_PATH}`;
+    const sign = (
+      keyId: string,
+      key: KeyObject,
+      nonce: string,
+      expires?: number,
+    ): SignedHttpRequest =>
+      signRequest(
+        {
+          method: "POST",
+          url,
+          headers: { "content-type": "application/json" },
+          body: DEMO_VERIFIED_FETCH_HANDLER_BODY,
+        },
+        {
+          keyId,
+          alg: "ed25519",
+          key,
+          created: DEMO_CREATED,
+          ...(expires !== undefined ? { expires } : {}),
+          nonce,
+        },
+      );
+    const wireHeaders = (
+      s: SignedHttpRequest,
+    ): Record<string, string | undefined> => ({
+      "Content-Type": "application/json",
+      "Signature-Input": s.headers["signature-input"] as string,
+      Signature: s.headers["signature"] as string,
+      "Content-Digest": s.headers["content-digest"] as string,
+    });
+    const post = (
+      headers: Record<string, string | undefined>,
+      body: string,
+    ): Promise<{ status: number; body: string }> =>
+      new Promise((resolve, reject) => {
+        const req = request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: DEMO_VERIFIED_HANDLER_PATH,
+            method: "POST",
+            headers,
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (c: Buffer) => chunks.push(c));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                body: Buffer.concat(chunks).toString("utf8"),
+              }),
+            );
+            res.on("error", reject);
+          },
+        );
+        req.on("error", reject);
+        req.end(body);
+      });
+    const codeOf = (body: string): string => {
+      try {
+        const parsed = JSON.parse(body) as { code?: unknown };
+        return typeof parsed.code === "string" ? parsed.code : "";
+      } catch {
+        return "";
+      }
+    };
+    const oldSigned = sign(
+      DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID,
+      oldPair.privateKey,
+      DEMO_ASYNC_VERIFIED_HANDLER_OLD_NONCE,
+    );
+    const oldVerdict = await post(
+      wireHeaders(oldSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    const resolverCallsAfterOld = resolverCalls;
+    // Key rotation: the resolver now serves the new keyid and the old
+    // keyid is retired.
+    generation = 1;
+    const newSigned = sign(
+      DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID,
+      newPair.privateKey,
+      DEMO_ASYNC_VERIFIED_HANDLER_NEW_NONCE,
+    );
+    const newVerdict = await post(
+      wireHeaders(newSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    const resolverCallsAfterNew = resolverCalls;
+    const retiredVerdict = await post(
+      wireHeaders(oldSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    const resolverCallsAfterRetired = resolverCalls;
+    const tamperedVerdict = await post(
+      wireHeaders(newSigned),
+      DEMO_ASYNC_FETCH_HANDLER_TAMPERED_BODY,
+    );
+    const resolverCallsAfterTampered = resolverCalls;
+    const oversizedVerdict = await post(
+      { "Content-Type": "application/json" },
+      DEMO_VERIFIED_FETCH_HANDLER_OVERSIZED_BODY,
+    );
+    const resolverCallsAfterOversized = resolverCalls;
+    const expiredSigned = sign(
+      DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID,
+      newPair.privateKey,
+      DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_NONCE,
+      DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_EXPIRES,
+    );
+    const expiredVerdict = await post(
+      wireHeaders(expiredSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    const resolverCallsAfterExpired = resolverCalls;
+    const fixture: VerifiedHandlerAsyncFixture = {
+      oldStatus: oldVerdict.status,
+      newStatus: newVerdict.status,
+      calls,
+      retiredStatus: retiredVerdict.status,
+      retiredCode: codeOf(retiredVerdict.body),
+      tamperedStatus: tamperedVerdict.status,
+      tamperedCode: codeOf(tamperedVerdict.body),
+      oversizedStatus: oversizedVerdict.status,
+      oversizedCode: codeOf(oversizedVerdict.body),
+      expiredStatus: expiredVerdict.status,
+      expiredCode: codeOf(expiredVerdict.body),
+      resolverCallsAfterOld,
+      resolverCallsAfterNew,
+      resolverCallsAfterRetired,
+      resolverCallsAfterTampered,
+      resolverCallsAfterOversized,
+      resolverCallsAfterExpired,
+    };
+    if (
+      fixture.oldStatus !== 200 ||
+      fixture.newStatus !== 200 ||
+      fixture.calls !== DEMO_ASYNC_VERIFIED_HANDLER_HANDLER_CALLS ||
+      fixture.retiredStatus !== 401 ||
+      fixture.retiredCode !== DEMO_ASYNC_VERIFIED_HANDLER_RETIRED_CODE ||
+      fixture.tamperedStatus !== 401 ||
+      fixture.tamperedCode !== DEMO_ASYNC_VERIFIED_HANDLER_TAMPER_CODE ||
+      fixture.oversizedStatus !== 413 ||
+      fixture.oversizedCode !== DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE ||
+      fixture.expiredStatus !== 401 ||
+      fixture.expiredCode !== DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE ||
+      fixture.resolverCallsAfterOld !==
+        DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OLD ||
+      fixture.resolverCallsAfterNew !==
+        DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_NEW ||
+      fixture.resolverCallsAfterRetired !==
+        DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_RETIRED ||
+      fixture.resolverCallsAfterTampered !==
+        DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_TAMPERED ||
+      fixture.resolverCallsAfterOversized !==
+        DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OVERSIZED ||
+      fixture.resolverCallsAfterExpired !==
+        DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED
+    ) {
+      throw new Error(
+        `demo fixture broken: async verified-handler segment gave old ${fixture.oldStatus} / new ${fixture.newStatus} (${fixture.calls} handler calls) / retired ` +
+          `${fixture.retiredStatus} (${fixture.retiredCode}) / tampered ${fixture.tamperedStatus} (${fixture.tamperedCode}) / oversized ${fixture.oversizedStatus} ` +
+          `(${fixture.oversizedCode}) / expired ${fixture.expiredStatus} (${fixture.expiredCode}) with resolver calls ${fixture.resolverCallsAfterOld}/${fixture.resolverCallsAfterNew}/${fixture.resolverCallsAfterRetired}/${fixture.resolverCallsAfterTampered}/${fixture.resolverCallsAfterOversized}/${fixture.resolverCallsAfterExpired} instead of 200 / 200 (${DEMO_ASYNC_VERIFIED_HANDLER_HANDLER_CALLS} calls) / 401 (${DEMO_ASYNC_VERIFIED_HANDLER_RETIRED_CODE}) / 401 (${DEMO_ASYNC_VERIFIED_HANDLER_TAMPER_CODE}) / 413 (${DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE}) / 401 (${DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE}) with resolver calls ${DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OLD}/${DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_NEW}/${DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_RETIRED}/${DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_TAMPERED}/${DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OVERSIZED}/${DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED}`,
+      );
+    }
+    return fixture;
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 }
 
 export async function runDemo(): Promise<DemoResult> {
@@ -20783,6 +21188,21 @@ export async function runDemo(): Promise<DemoResult> {
   // runs.
   const asyncFetchHandler = await fetchVerifiedFetchHandlerAsyncVerdicts();
 
+  // Async verified-handler segment (backlog #1493): the Node
+  // `http` twin of the async verified-fetch-handler segment
+  // above — `createVerifiedHandlerAsync` awaits the same counting
+  // async resolver through the same keyid rotation, so the
+  // server-side webhook receiver API is visible end to end in
+  // the CLI demo: the pre-rotation signed request reaches the
+  // business handler, the post-rotation one does too, the retired
+  // old keyid is refused, a one-byte body tamper is refused on
+  // the digest, an over-large body is refused before any
+  // verification, and an expired request is refused on freshness.
+  // Only statuses, failure codes, and call counts are printed,
+  // never signature bytes, so the segment is byte-identical
+  // between runs.
+  const asyncVerifiedHandler = await fetchVerifiedHandlerAsyncVerdicts();
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -21860,6 +22280,14 @@ export async function runDemo(): Promise<DemoResult> {
     `Retired keyid re-presented (old keyid "${DEMO_ASYNC_FETCH_HANDLER_OLD_KEY_ID}" after rotation): ${asyncFetchHandler.retiredStatus} (code ${asyncFetchHandler.retiredCode}, business handler did not run)`,
     `Tampered body to the async verified fetch handler: ${asyncFetchHandler.tamperedStatus} (code ${asyncFetchHandler.tamperedCode}, business handler did not run)`,
     `Oversized request to the async verified fetch handler: ${asyncFetchHandler.oversizedStatus} (code ${asyncFetchHandler.oversizedCode}, refused before verification)`,
+    "",
+    "Asynchronous verified handler: createVerifiedHandlerAsync is the async twin of createVerifiedHandler — the same verify-before-handler loop over a real loopback Node http server, with the key lookup awaited, so a key behind a remote JWKS endpoint, a Vault, or a KMS can be handed to the handler directly; a signed request reaches the business handler, a retired keyid is refused before the handler runs, a tampered body is refused on the digest, an over-large body is refused before any verification, and an expired request is refused on freshness",
+    `Signed request to the async verified handler (old keyid "${DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID}"): ${asyncVerifiedHandler.oldStatus} (verified, business handler ran)`,
+    `Key rotation: the resolver now serves the new keyid "${DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID}" — signed request to the async verified handler: ${asyncVerifiedHandler.newStatus} (verified, business handler ran)`,
+    `Retired keyid re-presented (old keyid "${DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID}" after rotation): ${asyncVerifiedHandler.retiredStatus} (code ${asyncVerifiedHandler.retiredCode}, business handler did not run)`,
+    `Tampered body to the async verified handler: ${asyncVerifiedHandler.tamperedStatus} (code ${asyncVerifiedHandler.tamperedCode}, business handler did not run)`,
+    `Oversized request to the async verified handler: ${asyncVerifiedHandler.oversizedStatus} (code ${asyncVerifiedHandler.oversizedCode}, refused before verification)`,
+    `Expired request to the async verified handler: ${asyncVerifiedHandler.expiredStatus} (code ${asyncVerifiedHandler.expiredCode}, business handler did not run)`,
   ];
 
   return {
@@ -22434,6 +22862,30 @@ export async function runDemo(): Promise<DemoResult> {
       asyncFetchHandler.resolverCallsAfterTampered,
     asyncFetchHandlerResolverCallsAfterOversized:
       asyncFetchHandler.resolverCallsAfterOversized,
+    asyncVerifiedHandlerOldStatus: asyncVerifiedHandler.oldStatus,
+    asyncVerifiedHandlerNewStatus: asyncVerifiedHandler.newStatus,
+    asyncVerifiedHandlerCalls: asyncVerifiedHandler.calls,
+    asyncVerifiedHandlerRetiredStatus: asyncVerifiedHandler.retiredStatus,
+    asyncVerifiedHandlerRetiredCode: asyncVerifiedHandler.retiredCode,
+    asyncVerifiedHandlerTamperedStatus: asyncVerifiedHandler.tamperedStatus,
+    asyncVerifiedHandlerTamperedCode: asyncVerifiedHandler.tamperedCode,
+    asyncVerifiedHandlerOversizedStatus:
+      asyncVerifiedHandler.oversizedStatus,
+    asyncVerifiedHandlerOversizedCode: asyncVerifiedHandler.oversizedCode,
+    asyncVerifiedHandlerExpiredStatus: asyncVerifiedHandler.expiredStatus,
+    asyncVerifiedHandlerExpiredCode: asyncVerifiedHandler.expiredCode,
+    asyncVerifiedHandlerResolverCallsAfterOld:
+      asyncVerifiedHandler.resolverCallsAfterOld,
+    asyncVerifiedHandlerResolverCallsAfterNew:
+      asyncVerifiedHandler.resolverCallsAfterNew,
+    asyncVerifiedHandlerResolverCallsAfterRetired:
+      asyncVerifiedHandler.resolverCallsAfterRetired,
+    asyncVerifiedHandlerResolverCallsAfterTampered:
+      asyncVerifiedHandler.resolverCallsAfterTampered,
+    asyncVerifiedHandlerResolverCallsAfterOversized:
+      asyncVerifiedHandler.resolverCallsAfterOversized,
+    asyncVerifiedHandlerResolverCallsAfterExpired:
+      asyncVerifiedHandler.resolverCallsAfterExpired,
     lines,
   };
 }

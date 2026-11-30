@@ -64,6 +64,7 @@ import {
   createVerifiedFetchHandler,
   createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
+  createVerifiedHandlerAsync,
   describeKey,
   resolveComponent,
   secretKey,
@@ -289,6 +290,23 @@ import {
   DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_KEY_ID,
   DEMO_ASYNC_RESPONSE_KEY_RESOLVER_OLD_NONCE,
   DEMO_ASYNC_RESPONSE_KEY_RESOLVER_UNRESOLVED_CODE,
+  DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED,
+  DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_NEW,
+  DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OLD,
+  DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OVERSIZED,
+  DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_RETIRED,
+  DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_TAMPERED,
+  DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE,
+  DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_EXPIRES,
+  DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_NONCE,
+  DEMO_ASYNC_VERIFIED_HANDLER_HANDLER_CALLS,
+  DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID,
+  DEMO_ASYNC_VERIFIED_HANDLER_NEW_NONCE,
+  DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID,
+  DEMO_ASYNC_VERIFIED_HANDLER_OLD_NONCE,
+  DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE,
+  DEMO_ASYNC_VERIFIED_HANDLER_RETIRED_CODE,
+  DEMO_ASYNC_VERIFIED_HANDLER_TAMPER_CODE,
   DEMO_JWKS_FETCHED_AT_SEC,
   DEMO_JWKS_URL,
   DEMO_HMAC_GUARD_ACCEPTED,
@@ -14932,12 +14950,18 @@ test("demo async verified fetch handler segment rotates the keyid through create
     DEMO_ASYNC_FETCH_HANDLER_CALLS_AFTER_OVERSIZED,
   );
 
-  // The segment is the last one in the demo.
+  // The segment is followed by the async verified-handler segment,
+  // which now closes the demo.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Asynchronous verified fetch handler:"),
   );
   assert.ok(headerIdx !== -1);
-  assert.equal(headerIdx + 6, lines.length);
+  const asyncHandlerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified handler:"),
+  );
+  assert.ok(asyncHandlerIdx !== -1);
+  assert.equal(asyncHandlerIdx, headerIdx + 7);
+  assert.equal(asyncHandlerIdx + 7, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -14957,8 +14981,10 @@ test("demo async verified fetch handler segment lines print the rotation and the
   );
   assert.ok(responseIdx !== -1 && headerIdx !== -1);
   // Ordering: the segment follows the async-response-keyResolver
-  // segment and closes the demo — a blank separator, then the
-  // header and five verdict lines, then end of output.
+  // segment and is followed by the async verified-handler segment
+  // that closes the demo — a blank separator, then the header and
+  // five verdict lines, then a blank separator and the closing
+  // segment.
   assert.ok(responseIdx < headerIdx);
   assert.equal(lines[headerIdx - 1], "");
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 6), [
@@ -14969,7 +14995,14 @@ test("demo async verified fetch handler segment lines print the rotation and the
     `Tampered body to the async verified fetch handler: 401 (code BODY_DIGEST_MISMATCH, business handler did not run)`,
     `Oversized request to the async verified fetch handler: 413 (code BODY_TOO_LARGE, refused before verification)`,
   ]);
-  assert.equal(headerIdx + 6, lines.length);
+  // The async verified-handler segment follows this one and
+  // closes the demo.
+  const asyncHeaderIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified handler:"),
+  );
+  assert.ok(asyncHeaderIdx !== -1);
+  assert.equal(asyncHeaderIdx, headerIdx + 7);
+  assert.equal(lines[asyncHeaderIdx - 1], "");
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -14994,8 +15027,8 @@ test("demo async verified fetch handler segment prints byte-identical lines acro
   assert.ok(a !== -1 && b !== -1);
   // Only statuses, failure codes and call counts are printed — the
   // key pair and the signature bytes never appear — so the tail of
-  // the demo (the async verified-fetch-handler segment that closes
-  // it) is identical.
+  // the demo (the async verified-fetch-handler segment plus the
+  // async verified-handler segment that closes it) is identical.
   assert.deepEqual(second.lines.slice(b), first.lines.slice(a));
 });
 
@@ -15127,4 +15160,371 @@ test("demo async verified fetch handler rotation re-derived outside the demo wit
   assert.equal(calls, 2);
   // The 413 body cap fires before any verification runs.
   assert.equal(resolverCalls, 4);
+});
+
+test("demo async verified handler segment rotates the keyid through createVerifiedHandlerAsync and refuses the retired keyid, the tampered body, the oversized body, and the expired request", async () => {
+  const {
+    lines,
+    asyncVerifiedHandlerOldStatus,
+    asyncVerifiedHandlerNewStatus,
+    asyncVerifiedHandlerCalls,
+    asyncVerifiedHandlerRetiredStatus,
+    asyncVerifiedHandlerRetiredCode,
+    asyncVerifiedHandlerTamperedStatus,
+    asyncVerifiedHandlerTamperedCode,
+    asyncVerifiedHandlerOversizedStatus,
+    asyncVerifiedHandlerOversizedCode,
+    asyncVerifiedHandlerExpiredStatus,
+    asyncVerifiedHandlerExpiredCode,
+    asyncVerifiedHandlerResolverCallsAfterOld,
+    asyncVerifiedHandlerResolverCallsAfterNew,
+    asyncVerifiedHandlerResolverCallsAfterRetired,
+    asyncVerifiedHandlerResolverCallsAfterTampered,
+    asyncVerifiedHandlerResolverCallsAfterOversized,
+    asyncVerifiedHandlerResolverCallsAfterExpired,
+  } = await runDemo();
+
+  // Pinned segment constants.
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID,
+    "demo-async-verified-handler-old-1",
+  );
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID,
+    "demo-async-verified-handler-new-1",
+  );
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_OLD_NONCE,
+    "demo-async-verified-handler-nonce-old-001",
+  );
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_NEW_NONCE,
+    "demo-async-verified-handler-nonce-new-001",
+  );
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_NONCE,
+    "demo-async-verified-handler-nonce-expired-001",
+  );
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_EXPIRES,
+    DEMO_CREATED + 30,
+  );
+  assert.equal(
+    Buffer.byteLength(DEMO_ASYNC_FETCH_HANDLER_TAMPERED_BODY),
+    Buffer.byteLength(DEMO_VERIFIED_FETCH_HANDLER_BODY),
+  );
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OLD, 1);
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_NEW, 2);
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_RETIRED, 3);
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_TAMPERED, 4);
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OVERSIZED, 4);
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED, 5);
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_HANDLER_CALLS, 2);
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_RETIRED_CODE,
+    "KEY_RESOLUTION_FAILED",
+  );
+  assert.equal(
+    DEMO_ASYNC_VERIFIED_HANDLER_TAMPER_CODE,
+    "BODY_DIGEST_MISMATCH",
+  );
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE, "BODY_TOO_LARGE");
+  assert.equal(DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE, "EXPIRED");
+
+  // The verdicts: both signed requests reach the business handler
+  // (200), the retired keyid is answered 401 before the handler
+  // runs, the one-byte body tamper is answered 401 on the digest
+  // (the resolver still runs for it), the oversized body is
+  // refused 413 before any verification runs (the resolver is
+  // never called for it), and the expired request is answered 401
+  // on freshness (the resolver still runs for it, because key
+  // resolution precedes the freshness check).
+  assert.equal(asyncVerifiedHandlerOldStatus, 200);
+  assert.equal(asyncVerifiedHandlerNewStatus, 200);
+  assert.equal(
+    asyncVerifiedHandlerCalls,
+    DEMO_ASYNC_VERIFIED_HANDLER_HANDLER_CALLS,
+  );
+  assert.equal(asyncVerifiedHandlerRetiredStatus, 401);
+  assert.equal(
+    asyncVerifiedHandlerRetiredCode,
+    DEMO_ASYNC_VERIFIED_HANDLER_RETIRED_CODE,
+  );
+  assert.equal(asyncVerifiedHandlerTamperedStatus, 401);
+  assert.equal(
+    asyncVerifiedHandlerTamperedCode,
+    DEMO_ASYNC_VERIFIED_HANDLER_TAMPER_CODE,
+  );
+  assert.equal(asyncVerifiedHandlerOversizedStatus, 413);
+  assert.equal(
+    asyncVerifiedHandlerOversizedCode,
+    DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE,
+  );
+  assert.equal(asyncVerifiedHandlerExpiredStatus, 401);
+  assert.equal(
+    asyncVerifiedHandlerExpiredCode,
+    DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE,
+  );
+  assert.equal(
+    asyncVerifiedHandlerResolverCallsAfterOld,
+    DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OLD,
+  );
+  assert.equal(
+    asyncVerifiedHandlerResolverCallsAfterNew,
+    DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_NEW,
+  );
+  assert.equal(
+    asyncVerifiedHandlerResolverCallsAfterRetired,
+    DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_RETIRED,
+  );
+  assert.equal(
+    asyncVerifiedHandlerResolverCallsAfterTampered,
+    DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_TAMPERED,
+  );
+  assert.equal(
+    asyncVerifiedHandlerResolverCallsAfterOversized,
+    DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_OVERSIZED,
+  );
+  assert.equal(
+    asyncVerifiedHandlerResolverCallsAfterExpired,
+    DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED,
+  );
+
+  // The segment is the last one in the demo.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified handler:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(headerIdx + 7, lines.length);
+});
+
+test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const out = lines.join("\n");
+
+  assert.match(
+    out,
+    /Asynchronous verified handler: createVerifiedHandlerAsync is the async twin/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified handler:"),
+  );
+  const fetchIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified fetch handler:"),
+  );
+  assert.ok(fetchIdx !== -1 && headerIdx !== -1);
+  // Ordering: the segment follows the async verified-fetch-handler
+  // segment and closes the demo — a blank separator, then the
+  // header and six verdict lines, then end of output.
+  assert.ok(fetchIdx < headerIdx);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 7), [
+    "Asynchronous verified handler: createVerifiedHandlerAsync is the async twin of createVerifiedHandler — the same verify-before-handler loop over a real loopback Node http server, with the key lookup awaited, so a key behind a remote JWKS endpoint, a Vault, or a KMS can be handed to the handler directly; a signed request reaches the business handler, a retired keyid is refused before the handler runs, a tampered body is refused on the digest, an over-large body is refused before any verification, and an expired request is refused on freshness",
+    `Signed request to the async verified handler (old keyid "${DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID}"): 200 (verified, business handler ran)`,
+    `Key rotation: the resolver now serves the new keyid "${DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID}" — signed request to the async verified handler: 200 (verified, business handler ran)`,
+    `Retired keyid re-presented (old keyid "${DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID}" after rotation): 401 (code KEY_RESOLUTION_FAILED, business handler did not run)`,
+    `Tampered body to the async verified handler: 401 (code BODY_DIGEST_MISMATCH, business handler did not run)`,
+    `Oversized request to the async verified handler: 413 (code BODY_TOO_LARGE, refused before verification)`,
+    `Expired request to the async verified handler: 401 (code EXPIRED, business handler did not run)`,
+  ]);
+  assert.equal(headerIdx + 7, lines.length);
+
+  // Deterministic double run: only statuses, codes and call
+  // counts are printed — never fresh key material — so the
+  // segment's lines are byte-identical between runs.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Asynchronous verified handler:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 7),
+    lines.slice(headerIdx, headerIdx + 7),
+  );
+});
+
+test("demo async verified handler rotation re-derived outside the demo with a fresh resolver", async () => {
+  // Re-derive the segment's shape independently, outside the
+  // demo: a fresh async Node handler with the same generation
+  // rule must give the same status/code/count pattern — the
+  // rotation is library behavior, not a demo print artifact.
+  const oldPair = generateEd25519KeyPair();
+  const newPair = generateEd25519KeyPair();
+  let resolverCalls = 0;
+  let generation = 0;
+  const resolver = async (keyId: string) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    resolverCalls++;
+    if (generation === 0)
+      return keyId === DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID
+        ? oldPair.publicKey
+        : undefined;
+    return keyId === DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID
+      ? newPair.publicKey
+      : undefined;
+  };
+  let calls = 0;
+  const server = createServer(
+    createVerifiedHandlerAsync(
+      { keyResolver: resolver, now: DEMO_CREATED + 60 },
+      (_req, res) => {
+        calls += 1;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      },
+      { maxBodyBytes: DEMO_VERIFIED_FETCH_HANDLER_MAX_BODY_BYTES },
+    ),
+  );
+  try {
+    const { port } = await new Promise<AddressInfo>((resolve, reject) => {
+      server.on("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        resolve(server.address() as AddressInfo);
+      });
+    });
+    const url = `http://127.0.0.1:${port}${DEMO_VERIFIED_HANDLER_PATH}`;
+    const sign = (
+      keyId: string,
+      key: KeyObject,
+      nonce: string,
+      expires?: number,
+    ) =>
+      signRequest(
+        {
+          method: "POST",
+          url,
+          headers: { "content-type": "application/json" },
+          body: DEMO_VERIFIED_FETCH_HANDLER_BODY,
+        },
+        {
+          keyId,
+          alg: "ed25519",
+          key,
+          created: DEMO_CREATED,
+          ...(expires !== undefined ? { expires } : {}),
+          nonce,
+        },
+      );
+    const wireHeaders = (s: {
+      headers: Record<string, string | string[] | undefined>;
+    }): Record<string, string> => ({
+      "Content-Type": "application/json",
+      "Signature-Input": s.headers["signature-input"] as string,
+      Signature: s.headers["signature"] as string,
+      "Content-Digest": s.headers["content-digest"] as string,
+    });
+    const post = (
+      headers: Record<string, string | undefined>,
+      body: string,
+    ): Promise<{ status: number; body: string }> =>
+      new Promise((resolve, reject) => {
+        const req = request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: DEMO_VERIFIED_HANDLER_PATH,
+            method: "POST",
+            headers,
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (c: Buffer) => chunks.push(c));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                body: Buffer.concat(chunks).toString("utf8"),
+              }),
+            );
+            res.on("error", reject);
+          },
+        );
+        req.on("error", reject);
+        req.end(body);
+      });
+    const codeOf = (body: string): string => {
+      try {
+        const parsed = JSON.parse(body) as { code?: unknown };
+        return typeof parsed.code === "string" ? parsed.code : "";
+      } catch {
+        return "";
+      }
+    };
+
+    const oldSigned = sign(
+      DEMO_ASYNC_VERIFIED_HANDLER_OLD_KEY_ID,
+      oldPair.privateKey,
+      DEMO_ASYNC_VERIFIED_HANDLER_OLD_NONCE,
+    );
+    const oldRes = await post(
+      wireHeaders(oldSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    assert.equal(oldRes.status, 200);
+    assert.equal(calls, 1);
+    assert.equal(resolverCalls, 1);
+
+    generation = 1;
+    const newSigned = sign(
+      DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID,
+      newPair.privateKey,
+      DEMO_ASYNC_VERIFIED_HANDLER_NEW_NONCE,
+    );
+    const newRes = await post(
+      wireHeaders(newSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    assert.equal(newRes.status, 200);
+    assert.equal(calls, 2);
+    assert.equal(resolverCalls, 2);
+
+    const retiredRes = await post(
+      wireHeaders(oldSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    assert.equal(retiredRes.status, 401);
+    assert.equal(codeOf(retiredRes.body), "KEY_RESOLUTION_FAILED");
+    assert.equal(calls, 2);
+    assert.equal(resolverCalls, 3);
+
+    const tamperedRes = await post(
+      wireHeaders(newSigned),
+      DEMO_ASYNC_FETCH_HANDLER_TAMPERED_BODY,
+    );
+    assert.equal(tamperedRes.status, 401);
+    assert.equal(codeOf(tamperedRes.body), "BODY_DIGEST_MISMATCH");
+    assert.equal(calls, 2);
+    // Key resolution precedes the content-digest check, so the
+    // tampered body still costs one resolver hop.
+    assert.equal(resolverCalls, 4);
+
+    const oversizedRes = await post(
+      { "Content-Type": "application/json" },
+      DEMO_VERIFIED_FETCH_HANDLER_OVERSIZED_BODY,
+    );
+    assert.equal(oversizedRes.status, 413);
+    assert.equal(codeOf(oversizedRes.body), "BODY_TOO_LARGE");
+    assert.equal(calls, 2);
+    // The 413 body cap fires before any verification runs.
+    assert.equal(resolverCalls, 4);
+
+    const expiredSigned = sign(
+      DEMO_ASYNC_VERIFIED_HANDLER_NEW_KEY_ID,
+      newPair.privateKey,
+      DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_NONCE,
+      DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_EXPIRES,
+    );
+    const expiredRes = await post(
+      wireHeaders(expiredSigned),
+      DEMO_VERIFIED_FETCH_HANDLER_BODY,
+    );
+    assert.equal(expiredRes.status, 401);
+    assert.equal(codeOf(expiredRes.body), "EXPIRED");
+    assert.equal(calls, 2);
+    // Key resolution precedes the freshness check, so the expired
+    // request still costs one resolver hop.
+    assert.equal(resolverCalls, 5);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });
