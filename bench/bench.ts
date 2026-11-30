@@ -1246,6 +1246,7 @@ import {
   type SignedHttpRequest,
   type SignedHttpResponse,
   type StructuredFieldType,
+  type VerifiedFetchFn,
   type VerifyAllOptions,
 } from "../src/index.js";
 
@@ -18687,6 +18688,154 @@ async function benchmarkVerifiedFetchRedirect(): Promise<number> {
 }
 
 /**
+ * The global `fetch` as a `VerifiedFetchFn`: the library's own
+ * default transport shape — a `Buffer` body is copied into a plain
+ * `Uint8Array` because the global fetch's `BodyInit` does not accept
+ * a `Buffer` directly under this project's `ArrayBuffer` generics
+ * (see `verifiedFetch`'s default branch). The async `verifiedFetch`
+ * row injects it explicitly so the measured call does not depend on
+ * the ambient global.
+ */
+const loopbackFetchImpl: VerifiedFetchFn = async (url, init) => {
+  const body =
+    init.body === undefined
+      ? undefined
+      : typeof init.body === "string"
+        ? init.body
+        : new Uint8Array(init.body);
+  return fetch(url, {
+    method: init.method,
+    headers: init.headers,
+    ...(body !== undefined ? { body } : {}),
+    ...(init.signal !== undefined ? { signal: init.signal } : {}),
+    ...(init.redirect !== undefined ? { redirect: init.redirect } : {}),
+  });
+};
+
+/**
+ * `verifiedFetch` async-keyResolver steady state (backlog #1506): the
+ * async twin of `benchmarkVerifiedFetch` — the same loopback
+ * settlement round trip (the client signs the fixed POST, the
+ * gateway signs the fixed 200 settlement response), except the
+ * response key comes from a counting async resolver (one
+ * `setImmediate` tick, the JWKS / Vault / KMS hop a gateway client
+ * pays per settlement call) through `verify.verifyAsync`, so the row
+ * prices the whole client round trip with the awaited lookup:
+ * request signing + TCP loopback + `verifyResponseAsync` (the dry
+ * run, then the live verify). The `fetchImpl` is the global `fetch`,
+ * injected explicitly so the row does not depend on the ambient
+ * global. Both key pairs are fresh per bench run, generated once
+ * before timing; nothing measured depends on their values and no
+ * replay cache is configured, so the pinned `created` / `now`
+ * (+60s) / nonce can be reused across passes without a replay
+ * rejection. The dry run never calls the resolver (it verifies a
+ * synthetic unsigned response), so the resolver-call count is
+ * exactly one per `verifiedFetch` call.
+ */
+async function benchmarkVerifiedFetchAsync(): Promise<number> {
+  const s = await startVerifiedFetchServer();
+  try {
+    const clientPair = generateEd25519KeyPair();
+    const sign = {
+      keyId: VERIFIED_FETCH_CLIENT_KEY_ID,
+      alg: "ed25519" as const,
+      key: clientPair.privateKey,
+      created: VERIFIED_FETCH_CREATED,
+      nonce: VERIFIED_FETCH_CLIENT_NONCE,
+    };
+    const resolverCounter = { count: 0 };
+    const resolverCalls = () => resolverCounter.count;
+    const verify = {
+      verifyAsync: {
+        keyResolver: countingAsyncResolver(resolverCounter, (keyId) =>
+          keyId === VERIFIED_FETCH_KEY_ID ? s.gatewayPublicKey : undefined,
+        ),
+        now: VERIFIED_FETCH_NOW,
+      },
+    };
+    const base = `http://127.0.0.1:${s.port}`;
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: VERIFIED_FETCH_REQUEST_BODY,
+    };
+    const opts = { sign, verify, fetchImpl: loopbackFetchImpl };
+    assertVerifiedFetchRoundTrip(
+      await verifiedFetch(`${base}/settled`, init, opts),
+      "probe",
+    );
+    if (resolverCalls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: async probe called the resolver ${resolverCalls()} times (expected 1)`,
+      );
+    let tampered: unknown;
+    try {
+      await verifiedFetch(`${base}/tampered`, init, opts);
+    } catch (e) {
+      tampered = e;
+    }
+    if (!isVerifyError(tampered) || tampered.code !== "BODY_DIGEST_MISMATCH")
+      throw new Error(
+        `benchmark self-check failed: tampered async verifiedFetch delivery gave ` +
+          `${tampered instanceof Error ? `${tampered.name}: ${tampered.message}` : "no throw"} ` +
+          `(expected VerifyError BODY_DIGEST_MISMATCH)`,
+      );
+    if (resolverCalls() !== 2)
+      throw new Error(
+        `benchmark self-check failed: tampered async delivery called the resolver ${resolverCalls()} times (expected 2)`,
+      );
+    const throwingCounter = { count: 0 };
+    let rejected: unknown;
+    try {
+      await verifiedFetch(`${base}/settled`, init, {
+        sign,
+        verify: {
+          verifyAsync: {
+            keyResolver: async () => {
+              throwingCounter.count++;
+              await new Promise<void>((resolve) => setImmediate(resolve));
+              throw new Error("vault exploded: secret-token-123");
+            },
+            now: VERIFIED_FETCH_NOW,
+          },
+        },
+        fetchImpl: loopbackFetchImpl,
+      });
+    } catch (e) {
+      rejected = e;
+    }
+    if (
+      !isVerifyError(rejected) ||
+      rejected.code !== "VERIFICATION_ERROR" ||
+      rejected.reason !== "key resolver threw an error" ||
+      rejected.message.includes("secret-token-123")
+    )
+      throw new Error(
+        `benchmark self-check failed: throwing-resolver async verifiedFetch delivery gave ` +
+          `${rejected instanceof Error ? `${rejected.name}: ${rejected.message}` : "no throw"} ` +
+          `(expected VerifyError VERIFICATION_ERROR "key resolver threw an error", no leak)`,
+      );
+    if (throwingCounter.count !== 1)
+      throw new Error(
+        `benchmark self-check failed: throwing async resolver was called ${throwingCounter.count} times (expected 1)`,
+      );
+    const ops = await measureAsync(async () => {
+      assertVerifiedFetchRoundTrip(
+        await verifiedFetch(`${base}/settled`, init, opts),
+        "timed",
+      );
+    }, ITERATIONS);
+    if (resolverCalls() !== 2 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: async resolver called ${resolverCalls()} times (expected ${2 + WARMUP + ITERATIONS})`,
+      );
+    return ops;
+  } finally {
+    await s.close();
+  }
+}
+
+/**
  * Fixed fixture for the `createVerifiedFetchHandler` end-to-end row
  * (backlog #1150): the fetch twin of the `createVerifiedHandler`
  * rows — no TCP server, no loopback: the handler is called
@@ -23201,6 +23350,11 @@ results.push({
   alg: "verifiedFetch redirect (default error, loopback 302)",
   op: "reject",
   ops: await benchmarkVerifiedFetchRedirect(),
+});
+results.push({
+  alg: "verifiedFetch async keyResolver (signed POST, loopback)",
+  op: "sign+fetch+verify",
+  ops: await benchmarkVerifiedFetchAsync(),
 });
 results.push({
   alg: "createVerifiedFetchHandler (signed POST, in-process)",
