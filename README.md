@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3253 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3256 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -315,7 +315,14 @@ same-origin 302 and verifies the landing response with
 landing is refused before verification unless the caller opts
 in with `allowCrossOriginRedirect`, and `"manual"` hands the
 unsigned 302 back, which fails verification with
-`MISSING_SIGNATURE_INPUT` while the target stays unfetched. The demo
+`MISSING_SIGNATURE_INPUT` while the target stays unfetched. A
+verified-fetch timeout segment follows: the same signed
+settlement response under a `timeoutMs` — a hung peer cut off
+by a 50ms deadline (the abort reaches the injected fetch
+through the merged signal), the same response verified inside
+a 5000ms deadline, and three illegal deadlines (0, -1, 1.5)
+rejected as configuration errors before any fetch is attempted.
+The demo
 closes with an HMAC `oct` JWK key distribution segment: a
 fixed 32-byte HMAC secret is exported as an `oct` JWK
 (`exportSymmetricKeyJwk`, HS256 + kid), read back through a
@@ -2138,7 +2145,11 @@ read, and the timer is cleared as soon as the fetch settles, so a
 settled call leaves no handle behind; it is a client-side bound only
 and does not extend the server's verification window. A
 non-positive-integer `timeoutMs` is a configuration error, thrown
-before any network happens. The body is returned as a UTF-8 string by default; pass
+before any network happens. The CLI demo (`npm run demo`) shows
+all three shapes in its verified-fetch timeout segment: a hung
+peer under a tiny deadline, the same signed settlement response
+verified inside a generous deadline, and the illegal deadlines
+rejected before any fetch. The body is returned as a UTF-8 string by default; pass
 `opts.responseBody: "bytes"` when the peer answers with binary (a
 PDF statement, a protobuf settlement receipt) and the raw `Buffer`
 is returned instead, byte-for-byte, with no decode at all.
@@ -6275,7 +6286,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3253 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3256 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

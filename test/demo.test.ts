@@ -157,6 +157,11 @@ import {
   DEMO_VERIFIED_FETCH_POST_NONCE,
   DEMO_VERIFIED_FETCH_REDIRECT_DEFAULT_ERROR,
   DEMO_VERIFIED_FETCH_REDIRECT_NONCE,
+  DEMO_VERIFIED_FETCH_TIMEOUT_ERROR,
+  DEMO_VERIFIED_FETCH_TIMEOUT_GENEROUS_MS,
+  DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS,
+  DEMO_VERIFIED_FETCH_TIMEOUT_NONCE,
+  DEMO_VERIFIED_FETCH_TIMEOUT_TINY_MS,
   DEMO_DUAL_RESPONSE_GATEWAY_KEY_ID,
   DEMO_DUAL_RESPONSE_GATEWAY_LABEL,
   DEMO_DUAL_RESPONSE_GATEWAY_NONCE,
@@ -8283,7 +8288,7 @@ test("demo verifiedFetch segment prints byte-identical lines across runs", async
   const start = (ls: string[]) =>
     ls.findIndex((l) => l.startsWith("Verified fetch client:"));
   const end = (ls: string[]) =>
-    ls.findIndex((l) => l.startsWith("Allowed-algs whitelist:"));
+    ls.findIndex((l) => l.startsWith("Verified fetch multi-label client:"));
   const a = start(first.lines);
   const b = start(second.lines);
   const aEnd = end(first.lines);
@@ -8598,7 +8603,7 @@ test("demo JWKS maxStaleSec segment resolves inside the window and at the bound,
   assert.ok(lines[headerIdx + 7]!.startsWith("Header lookup:"));
 });
 
-test("demo verifiedFetch redirect segment prints the four policy outcomes between the multi-label and allowed-algs segments", async () => {
+test("demo verifiedFetch redirect segment prints the four policy outcomes between the multi-label and timeout segments", async () => {
   const { lines } = await runDemo();
 
   const out = lines.join("\n");
@@ -8618,7 +8623,7 @@ test("demo verifiedFetch redirect segment prints the four policy outcomes betwee
     "Verified fetch redirect manual: 302 returned unsigned — verification failed (code MISSING_SIGNATURE_INPUT), target still hit 1 time — manual never follows",
   ]);
   // The segment sits between the multi-label verified-fetch and
-  // allowed-algs segments: a blank line on each side.
+  // timeout segments: a blank line on each side.
   const multiLabelIdx = lines.findIndex((l) =>
     l.startsWith("Verified fetch multi-label client:"),
   );
@@ -8627,7 +8632,7 @@ test("demo verifiedFetch redirect segment prints the four policy outcomes betwee
   assert.equal(lines[headerIdx - 1], "");
   assert.equal(lines[headerIdx + 6], "");
   assert.ok(
-    lines[headerIdx + 7]!.startsWith("Allowed-algs whitelist:"),
+    lines[headerIdx + 7]!.startsWith("Verified fetch timeout:"),
   );
 });
 
@@ -8637,7 +8642,7 @@ test("demo verifiedFetch redirect segment prints byte-identical lines across run
   const start = (ls: string[]) =>
     ls.findIndex((l) => l.startsWith("Verified fetch redirect policy:"));
   const end = (ls: string[]) =>
-    ls.findIndex((l) => l.startsWith("Allowed-algs whitelist:"));
+    ls.findIndex((l) => l.startsWith("Verified fetch timeout:"));
   const a = start(first.lines);
   const b = start(second.lines);
   const aEnd = end(first.lines);
@@ -8648,6 +8653,117 @@ test("demo verifiedFetch redirect segment prints byte-identical lines across run
   // the segment's printed lines — header, the default refusal,
   // the follow, its body, the cross-origin refusal and the
   // manual 302 — are byte-identical.
+  assert.deepEqual(
+    first.lines.slice(a, aEnd),
+    second.lines.slice(b, bEnd),
+  );
+});
+
+test("demo verifiedFetch timeout segment bounds a hung peer, verifies inside a generous deadline, and rejects illegal deadlines before any fetch", async () => {
+  const {
+    verifiedFetchTimeoutError,
+    verifiedFetchTimeoutFetchCalls,
+    verifiedFetchTimeoutAborted,
+    verifiedFetchTimeoutGenerousStatus,
+    verifiedFetchTimeoutGenerousBody,
+    verifiedFetchTimeoutGenerousVerification,
+    verifiedFetchTimeoutIllegalErrors,
+    verifiedFetchTimeoutIllegalFetchCalls,
+  } = await runDemo();
+
+  // The hung peer: the tiny deadline ends the call with the pinned
+  // timeout message, and the abort reaches the fetch through the
+  // merged signal.
+  assert.equal(
+    verifiedFetchTimeoutError,
+    DEMO_VERIFIED_FETCH_TIMEOUT_ERROR,
+  );
+  assert.equal(verifiedFetchTimeoutFetchCalls, 1);
+  assert.equal(verifiedFetchTimeoutAborted, true);
+
+  // The generous deadline: the same signed settlement response
+  // verifies, under the timeout segment's own nonce.
+  assert.equal(
+    verifiedFetchTimeoutGenerousStatus,
+    DEMO_GATEWAY_RESPONSE_STATUS,
+  );
+  assert.equal(
+    verifiedFetchTimeoutGenerousBody,
+    DEMO_GATEWAY_RESPONSE_BODY,
+  );
+  assert.equal(verifiedFetchTimeoutGenerousVerification.ok, true);
+  assert.equal(verifiedFetchTimeoutGenerousVerification.label, "sig1");
+  assert.equal(
+    verifiedFetchTimeoutGenerousVerification.keyId,
+    DEMO_VERIFIED_FETCH_KEY_ID,
+  );
+  assert.equal(verifiedFetchTimeoutGenerousVerification.alg, "ed25519");
+  assert.equal(
+    verifiedFetchTimeoutGenerousVerification.nonce,
+    DEMO_VERIFIED_FETCH_TIMEOUT_NONCE,
+  );
+  assert.deepEqual(
+    verifiedFetchTimeoutGenerousVerification.coveredComponents,
+    ["@status", "content-digest"],
+  );
+
+  // The illegal deadlines: each is a configuration error thrown
+  // before any fetch is attempted.
+  assert.deepEqual(
+    verifiedFetchTimeoutIllegalErrors,
+    DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS,
+  );
+  assert.equal(verifiedFetchTimeoutIllegalFetchCalls, 0);
+});
+
+test("demo verifiedFetch timeout segment prints the three deadline shapes between the redirect and allowed-algs segments", async () => {
+  const { lines } = await runDemo();
+
+  const out = lines.join("\n");
+  assert.match(
+    out,
+    /Verified fetch timeout: verifiedFetch timeoutMs bounds a hung gateway call/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Verified fetch timeout:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx + 1, headerIdx + 5), [
+    `Verified fetch timeout hung peer: the ${DEMO_VERIFIED_FETCH_TIMEOUT_TINY_MS}ms deadline ended the call (${DEMO_VERIFIED_FETCH_TIMEOUT_ERROR}) — fetchImpl called 1 time and saw the abort through the merged signal`,
+    `Verified fetch timeout generous deadline: the same signed settlement response verified inside ${DEMO_VERIFIED_FETCH_TIMEOUT_GENEROUS_MS}ms — status ${DEMO_GATEWAY_RESPONSE_STATUS}, verification OK (label sig1, keyid="${DEMO_VERIFIED_FETCH_KEY_ID}", alg="ed25519", nonce="${DEMO_VERIFIED_FETCH_TIMEOUT_NONCE}")`,
+    `Verified fetch timeout generous body: ${DEMO_GATEWAY_RESPONSE_BODY}`,
+    `Verified fetch timeout illegal timeoutMs: ${DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS.join("; ")} — all three rejected before any fetch (fetchImpl called 0 times)`,
+  ]);
+  // The segment sits between the redirect-policy and allowed-algs
+  // segments: a blank line on each side.
+  const redirectIdx = lines.findIndex((l) =>
+    l.startsWith("Verified fetch redirect policy:"),
+  );
+  assert.ok(redirectIdx !== -1);
+  assert.equal(headerIdx, redirectIdx + 7);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.equal(lines[headerIdx + 5], "");
+  assert.ok(
+    lines[headerIdx + 6]!.startsWith("Allowed-algs whitelist:"),
+  );
+});
+
+test("demo verifiedFetch timeout segment prints byte-identical lines across runs", async () => {
+  const first = await runDemo();
+  const second = await runDemo();
+  const start = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Verified fetch timeout:"));
+  const end = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Allowed-algs whitelist:"));
+  const a = start(first.lines);
+  const b = start(second.lines);
+  const aEnd = end(first.lines);
+  const bEnd = end(second.lines);
+  assert.ok(a !== -1 && b !== -1 && aEnd !== -1 && bEnd !== -1);
+  // Only the key pairs are fresh per run and the signatures
+  // themselves are never printed, so the segment's printed lines
+  // — header, the hung peer, the generous round-trip, its body
+  // and the illegal deadlines — are byte-identical.
   assert.deepEqual(
     first.lines.slice(a, aEnd),
     second.lines.slice(b, bEnd),

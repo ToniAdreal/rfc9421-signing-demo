@@ -1667,6 +1667,7 @@ import {
   type SignatureParams,
   type SignedHttpRequest,
   type SignedHttpResponse,
+  type VerifiedFetchFn,
   type VerifyAllOptions,
   type VerifyError,
   type VerifyFailureCode,
@@ -5533,6 +5534,38 @@ export const DEMO_VERIFIED_FETCH_REDIRECT_NONCE =
  * live before this segment was written, not assumed).
  */
 export const DEMO_VERIFIED_FETCH_REDIRECT_DEFAULT_ERROR = "fetch failed";
+/** URL the verified-fetch timeout segment calls: a gateway settlement endpoint that is never really fetched — both the hung peer and the fast responder are injected `fetchImpl` doubles, so no network happens. */
+export const DEMO_VERIFIED_FETCH_TIMEOUT_URL =
+  "https://gateway.example/v1/settlements";
+/** Tiny deadline (ms) the timeout segment gives the hung peer: long enough for the timer to fire deterministically, short enough that the call ends on the deadline, not on any fetch. */
+export const DEMO_VERIFIED_FETCH_TIMEOUT_TINY_MS = 50;
+/** Generous deadline (ms) the timeout segment gives the fast responder: the signed response arrives immediately, so the timer is cleared before it can fire. */
+export const DEMO_VERIFIED_FETCH_TIMEOUT_GENEROUS_MS = 5000;
+/** Nonce the verified-fetch timeout segment's gateway signature carries on the generous-deadline response. */
+export const DEMO_VERIFIED_FETCH_TIMEOUT_NONCE =
+  "demo-verified-fetch-timeout-nonce-1";
+/**
+ * Hand-pinned rejection for the timeout segment's hung peer: the
+ * exact message `verifiedFetch` rejects with when the
+ * `DEMO_VERIFIED_FETCH_TIMEOUT_TINY_MS` deadline elapses.
+ */
+export const DEMO_VERIFIED_FETCH_TIMEOUT_ERROR =
+  "verifiedFetch: request timed out after 50ms";
+/** Illegal `timeoutMs` values the timeout segment probes (zero, negative, non-integer). */
+export const DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_VALUES: ReadonlyArray<number> =
+  [0, -1, 1.5];
+/**
+ * Hand-pinned configuration errors for the illegal `timeoutMs`
+ * probes, in the order of
+ * `DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_VALUES`: each is thrown
+ * before any fetch is attempted.
+ */
+export const DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS: ReadonlyArray<string> =
+  [
+    "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got 0",
+    "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got -1",
+    "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got 1.5",
+  ];
 /** Label of the merchant signature in the dual-signed response segment. */
 export const DEMO_DUAL_RESPONSE_MERCHANT_LABEL = "merchant";
 /** Label of the gateway signature in the dual-signed response segment. */
@@ -8183,6 +8216,48 @@ export interface DemoResult {
    */
   verifiedFetchRedirectManualTargetHits: number;
   /**
+   * The pinned timeout rejection for the verified-fetch timeout
+   * segment's hung peer (verbatim
+   * `DEMO_VERIFIED_FETCH_TIMEOUT_ERROR`).
+   */
+  verifiedFetchTimeoutError: string;
+  /**
+   * `fetchImpl` calls made for the timeout segment's hung peer
+   * (exactly one).
+   */
+  verifiedFetchTimeoutFetchCalls: number;
+  /**
+   * Whether the timeout segment's hung `fetchImpl` saw its
+   * signal aborted (true — the deadline reached it through the
+   * merged signal).
+   */
+  verifiedFetchTimeoutAborted: boolean;
+  /**
+   * Status the timeout segment's generous-deadline call's signed
+   * response carried (200).
+   */
+  verifiedFetchTimeoutGenerousStatus: number;
+  /**
+   * Body of the timeout segment's generous-deadline call (the
+   * pinned `DEMO_GATEWAY_RESPONSE_BODY` settlement body).
+   */
+  verifiedFetchTimeoutGenerousBody: string;
+  /**
+   * Verification of the timeout segment's generous-deadline
+   * response (ok).
+   */
+  verifiedFetchTimeoutGenerousVerification: VerifyResult;
+  /**
+   * Verbatim configuration errors for the timeout segment's
+   * illegal `timeoutMs` probes, in probe order.
+   */
+  verifiedFetchTimeoutIllegalErrors: string[];
+  /**
+   * `fetchImpl` calls made across the timeout segment's illegal
+   * probes (zero — fail-fast before any network).
+   */
+  verifiedFetchTimeoutIllegalFetchCalls: number;
+  /**
    * Verification of the whitelisted ed25519 signature in the
    * allowed-algs segment (ok under `allowedAlgs: ["ed25519"]`).
    */
@@ -10448,6 +10523,201 @@ async function fetchVerifiedFetchRedirectPolicy(): Promise<VerifiedFetchRedirect
     crossServer.closeAllConnections();
     crossServer.close();
   }
+}
+
+/**
+ * The verified-fetch timeout segment's fixture (backlog #1507):
+ * the client twin of the loopback timeout tests — three shapes
+ * of `verifiedFetch`'s `timeoutMs` (backlog #1460), all without
+ * a real network: a hung peer under a tiny deadline, the same
+ * signed settlement response under a generous deadline, and the
+ * illegal deadlines that must fail before any fetch. The hung
+ * peer is an injected `fetchImpl` that waits on its signal and
+ * records the abort, the fast responder is an injected
+ * `fetchImpl` returning the gateway-signed response double, and
+ * the illegal probes share a counting `fetchImpl` that must
+ * never be called. Only statuses, bodies, verification
+ * identities and error messages are returned — no ports, no key
+ * bytes — so the printed segment is byte-identical between runs
+ * even though both key pairs are fresh per run.
+ */
+interface VerifiedFetchTimeoutFixture {
+  /** The pinned timeout rejection for the hung peer (verbatim message). */
+  timeoutError: string;
+  /** `fetchImpl` calls made for the hung peer (exactly one). */
+  timeoutFetchCalls: number;
+  /** Whether the hung `fetchImpl` saw its signal aborted (true). */
+  timeoutAborted: boolean;
+  /** Status the generous-deadline call's signed response carried (200). */
+  generousStatus: number;
+  /** Body of the generous-deadline call (the pinned settlement body). */
+  generousBody: string;
+  /** Verification of the generous-deadline response (ok). */
+  generousVerification: VerifyResult;
+  /** Verbatim configuration errors for the illegal `timeoutMs` probes, in probe order. */
+  illegalErrors: string[];
+  /** `fetchImpl` calls made across the illegal probes (zero — fail-fast before any network). */
+  illegalFetchCalls: number;
+}
+
+async function fetchVerifiedFetchTimeoutPolicy(): Promise<VerifiedFetchTimeoutFixture> {
+  const gatewayPair = generateEd25519KeyPair();
+  const clientPair = generateEd25519KeyPair();
+  const sign = {
+    keyId: DEMO_VERIFIED_FETCH_CLIENT_KEY_ID,
+    alg: "ed25519" as const,
+    key: clientPair.privateKey,
+    created: DEMO_CREATED,
+    nonce: DEMO_VERIFIED_FETCH_CLIENT_NONCE,
+  };
+  const verify = {
+    key: gatewayPair.publicKey,
+    now: DEMO_CREATED + 60,
+  };
+  // The signed settlement response the fast responder returns:
+  // the same gateway key, `created` and coverage as the
+  // round-trip segment, under the timeout segment's own nonce.
+  const signedResponse = signResponse(
+    {
+      status: DEMO_GATEWAY_RESPONSE_STATUS,
+      headers: { "content-type": "application/json" },
+      body: DEMO_GATEWAY_RESPONSE_BODY,
+    },
+    {
+      keyId: DEMO_VERIFIED_FETCH_KEY_ID,
+      alg: "ed25519",
+      key: gatewayPair.privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_VERIFIED_FETCH_TIMEOUT_NONCE,
+    },
+  );
+  const signedResponseHeaders = new Headers({
+    "content-type": "application/json",
+    "content-digest": signedResponse.headers["content-digest"] as string,
+    "signature-input": signedResponse.headers[
+      "signature-input"
+    ] as string,
+    signature: signedResponse.headers["signature"] as string,
+  });
+  const signedResponseBytes = () =>
+    new TextEncoder().encode(DEMO_GATEWAY_RESPONSE_BODY)
+      .buffer as ArrayBuffer;
+
+  // The hung peer: waits on the signal the deadline fires and
+  // records that the abort reached it — what a real fetch does
+  // on abort. It never resolves on its own, so only the
+  // deadline can end the call.
+  let timeoutFetchCalls = 0;
+  let timeoutAborted = false;
+  const hangingFetchImpl: VerifiedFetchFn = async (_url, init) => {
+    timeoutFetchCalls++;
+    await new Promise<never>((_resolve, reject) => {
+      init.signal?.addEventListener(
+        "abort",
+        () => {
+          timeoutAborted = true;
+          reject(init.signal?.reason ?? new Error("aborted"));
+        },
+        { once: true },
+      );
+    });
+    throw new Error("unreachable");
+  };
+  let timeoutError = "";
+  try {
+    await verifiedFetch(
+      DEMO_VERIFIED_FETCH_TIMEOUT_URL,
+      { method: "POST", body: DEMO_VERIFIED_FETCH_POST_BODY },
+      {
+        sign,
+        verify,
+        fetchImpl: hangingFetchImpl,
+        timeoutMs: DEMO_VERIFIED_FETCH_TIMEOUT_TINY_MS,
+      },
+    );
+  } catch (e) {
+    if (e instanceof Error) timeoutError = e.message;
+  }
+
+  // The fast responder: the signed response at once, so the
+  // generous deadline never fires and the timer is cleared.
+  const fastFetchImpl: VerifiedFetchFn = async () => ({
+    status: DEMO_GATEWAY_RESPONSE_STATUS,
+    headers: signedResponseHeaders,
+    arrayBuffer: async () => signedResponseBytes(),
+  });
+  const generousResult = await verifiedFetch(
+    DEMO_VERIFIED_FETCH_TIMEOUT_URL,
+    { method: "POST", body: DEMO_VERIFIED_FETCH_POST_BODY },
+    {
+      sign,
+      verify,
+      fetchImpl: fastFetchImpl,
+      timeoutMs: DEMO_VERIFIED_FETCH_TIMEOUT_GENEROUS_MS,
+    },
+  );
+
+  // The illegal deadlines: each must throw the pinned
+  // configuration error before the counting fetch is called.
+  let illegalFetchCalls = 0;
+  const countingFetchImpl: VerifiedFetchFn = async () => {
+    illegalFetchCalls++;
+    return {
+      status: DEMO_GATEWAY_RESPONSE_STATUS,
+      headers: signedResponseHeaders,
+      arrayBuffer: async () => signedResponseBytes(),
+    };
+  };
+  const illegalErrors: string[] = [];
+  for (const bad of DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_VALUES) {
+    try {
+      await verifiedFetch(
+        DEMO_VERIFIED_FETCH_TIMEOUT_URL,
+        { method: "POST", body: DEMO_VERIFIED_FETCH_POST_BODY },
+        { sign, verify, fetchImpl: countingFetchImpl, timeoutMs: bad },
+      );
+      illegalErrors.push("no error (unexpected)");
+    } catch (e) {
+      illegalErrors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  const fixture: VerifiedFetchTimeoutFixture = {
+    timeoutError,
+    timeoutFetchCalls,
+    timeoutAborted,
+    generousStatus: generousResult.response.status,
+    generousBody: generousResult.body,
+    generousVerification: generousResult.verifyResult,
+    illegalErrors,
+    illegalFetchCalls,
+  };
+  if (
+    fixture.timeoutError !== DEMO_VERIFIED_FETCH_TIMEOUT_ERROR ||
+    fixture.timeoutFetchCalls !== 1 ||
+    !fixture.timeoutAborted ||
+    fixture.generousStatus !== DEMO_GATEWAY_RESPONSE_STATUS ||
+    fixture.generousBody !== DEMO_GATEWAY_RESPONSE_BODY ||
+    !fixture.generousVerification.ok ||
+    fixture.generousVerification.label !== "sig1" ||
+    fixture.generousVerification.keyId !== DEMO_VERIFIED_FETCH_KEY_ID ||
+    fixture.generousVerification.alg !== "ed25519" ||
+    fixture.generousVerification.nonce !==
+      DEMO_VERIFIED_FETCH_TIMEOUT_NONCE ||
+    fixture.generousVerification.coveredComponents?.join(" ") !==
+      "@status content-digest" ||
+    fixture.illegalErrors.length !==
+      DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS.length ||
+    !fixture.illegalErrors.every(
+      (msg, i) => msg === DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS[i],
+    ) ||
+    fixture.illegalFetchCalls !== 0
+  ) {
+    throw new Error(
+      `demo fixture broken: verified-fetch timeout segment gave hung-peer error=${JSON.stringify(fixture.timeoutError)} (fetch calls=${fixture.timeoutFetchCalls}, aborted=${fixture.timeoutAborted}), generous ${fixture.generousStatus}/${JSON.stringify(fixture.generousVerification)}, illegal errors=${JSON.stringify(fixture.illegalErrors)} (fetch calls=${fixture.illegalFetchCalls}), instead of the pinned timeout message after one aborted fetch, a verified generous round-trip, and three fail-fast configuration errors with zero fetches`,
+    );
+  }
+  return fixture;
 }
 
 interface JwksPublishFixture {
@@ -17657,6 +17927,21 @@ export async function runDemo(): Promise<DemoResult> {
   const verifiedFetchRedirectPolicy =
     await fetchVerifiedFetchRedirectPolicy();
 
+  // Verified-fetch timeout segment (client direction): the
+  // `timeoutMs` twin of the verified-fetch segment above — the
+  // same signed settlement response, but the peer is an injected
+  // `fetchImpl` double, so the segment shows all three deadline
+  // shapes with zero real network: a hung peer cut off by a tiny
+  // deadline (the abort reaches the fetch through the merged
+  // signal), the same signed response verified inside a generous
+  // deadline, and the illegal deadlines rejected before any
+  // fetch is attempted. The helper's fail-fast asserts already
+  // pinned every outcome outside the printed lines; only the key
+  // pairs are fresh per run, so the segment's printed lines are
+  // byte-identical between runs.
+  const verifiedFetchTimeoutPolicy =
+    await fetchVerifiedFetchTimeoutPolicy();
+
   // Allowed-algs whitelist segment: a gateway that only accepts
   // ed25519 should not have to hand-roll a pre-check before
   // verifying — `allowedAlgs: ["ed25519"]` (backlog #851) is
@@ -22390,6 +22675,16 @@ export async function runDemo(): Promise<DemoResult> {
     `Verified fetch redirect cross-origin: 302 to a different origin refused before verification (allowCrossOriginRedirect not set, cross-origin target hit ${verifiedFetchRedirectPolicy.crossOriginTargetHits} time)`,
     `Verified fetch redirect manual: ${verifiedFetchRedirectPolicy.manualStatus} returned unsigned — verification failed (code ${verifiedFetchRedirectPolicy.manualCode}), target still hit ${verifiedFetchRedirectPolicy.manualTargetHits} time — manual never follows`,
     "",
+    "Verified fetch timeout: verifiedFetch timeoutMs bounds a hung gateway call — a tiny deadline aborts the peer and rejects with the pinned timeout message, a generous deadline lets the same signed settlement response verify normally, and an illegal timeoutMs is a configuration error thrown before any fetch is attempted",
+    verifiedFetchTimeoutPolicy.timeoutAborted
+      ? `Verified fetch timeout hung peer: the ${DEMO_VERIFIED_FETCH_TIMEOUT_TINY_MS}ms deadline ended the call (${verifiedFetchTimeoutPolicy.timeoutError}) — fetchImpl called ${verifiedFetchTimeoutPolicy.timeoutFetchCalls} time and saw the abort through the merged signal`
+      : `Verified fetch timeout hung peer: the ${DEMO_VERIFIED_FETCH_TIMEOUT_TINY_MS}ms deadline ended the call (${verifiedFetchTimeoutPolicy.timeoutError}) — fetchImpl called ${verifiedFetchTimeoutPolicy.timeoutFetchCalls} time but never saw the abort (unexpected — the deadline did not reach the fetch)`,
+    verifiedFetchTimeoutPolicy.generousVerification.ok
+      ? `Verified fetch timeout generous deadline: the same signed settlement response verified inside ${DEMO_VERIFIED_FETCH_TIMEOUT_GENEROUS_MS}ms — status ${verifiedFetchTimeoutPolicy.generousStatus}, verification OK (label ${verifiedFetchTimeoutPolicy.generousVerification.label}, keyid="${verifiedFetchTimeoutPolicy.generousVerification.keyId}", alg="${verifiedFetchTimeoutPolicy.generousVerification.alg}", nonce="${verifiedFetchTimeoutPolicy.generousVerification.nonce}")`
+      : `Verified fetch timeout generous deadline: FAILED (code ${verifiedFetchTimeoutPolicy.generousVerification.code}: ${verifiedFetchTimeoutPolicy.generousVerification.reason})`,
+    `Verified fetch timeout generous body: ${verifiedFetchTimeoutPolicy.generousBody}`,
+    `Verified fetch timeout illegal timeoutMs: ${verifiedFetchTimeoutPolicy.illegalErrors.join("; ")} — all three rejected before any fetch (fetchImpl called ${verifiedFetchTimeoutPolicy.illegalFetchCalls} times)`,
+    "",
     "Allowed-algs whitelist: a gateway that only accepts ed25519 verifies both signatures under allowedAlgs [\"ed25519\"] — the ed25519 signature verifies, the RSA-PSS signature is rejected with ALG_NOT_ALLOWED before any cryptographic verification, so a foreign algorithm never reaches the crypto path",
     allowedAlgsEdVerification.ok
       ? `Whitelisted algorithm verifies: the same request signed with ed25519 verified under allowedAlgs ["ed25519"]: OK (label ${allowedAlgsEdVerification.label}, keyid="${allowedAlgsEdVerification.keyId}", alg="${allowedAlgsEdVerification.alg}", nonce="${allowedAlgsEdVerification.nonce}")`
@@ -23166,6 +23461,21 @@ export async function runDemo(): Promise<DemoResult> {
       verifiedFetchRedirectPolicy.manualCode,
     verifiedFetchRedirectManualTargetHits:
       verifiedFetchRedirectPolicy.manualTargetHits,
+    verifiedFetchTimeoutError: verifiedFetchTimeoutPolicy.timeoutError,
+    verifiedFetchTimeoutFetchCalls:
+      verifiedFetchTimeoutPolicy.timeoutFetchCalls,
+    verifiedFetchTimeoutAborted:
+      verifiedFetchTimeoutPolicy.timeoutAborted,
+    verifiedFetchTimeoutGenerousStatus:
+      verifiedFetchTimeoutPolicy.generousStatus,
+    verifiedFetchTimeoutGenerousBody:
+      verifiedFetchTimeoutPolicy.generousBody,
+    verifiedFetchTimeoutGenerousVerification:
+      verifiedFetchTimeoutPolicy.generousVerification,
+    verifiedFetchTimeoutIllegalErrors:
+      verifiedFetchTimeoutPolicy.illegalErrors,
+    verifiedFetchTimeoutIllegalFetchCalls:
+      verifiedFetchTimeoutPolicy.illegalFetchCalls,
     allowedAlgsEdVerification,
     allowedAlgsRsaVerification,
     jwksRequireHttpsError,
