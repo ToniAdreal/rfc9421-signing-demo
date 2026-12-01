@@ -2112,7 +2112,7 @@ function verifyWithKey(
     const expected = createHash(dm === dm512 ? "sha512" : "sha256")
       .update(bodyBytes)
       .digest();
-    const actual = Buffer.from(dm[1], "base64");
+    const actual = Buffer.from(dm[1]!, "base64");
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
       return {
         ok: false,
@@ -2182,7 +2182,7 @@ function verifyWithKey(
       const expected = createHash(dm === dm512 ? "sha512" : "sha256")
         .update(bodyBytes)
         .digest();
-      const actual = Buffer.from(dm[1], "base64");
+      const actual = Buffer.from(dm[1]!, "base64");
       if (
         actual.length !== expected.length ||
         !timingSafeEqual(actual, expected)

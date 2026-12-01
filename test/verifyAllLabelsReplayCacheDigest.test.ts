@@ -125,12 +125,12 @@ test("verifyAllLabels x replayCacheByLabel x content-digest: dual labels share o
     verifyDual(merged, merchant, gateway, merchantCache, gatewayCache),
   );
   for (const label of ["merchant", "gateway"]) {
-    assert.equal(first[label].ok, true, JSON.stringify(first[label]));
+    assert.equal(first[label]?.ok, true, JSON.stringify(first[label]));
     assert.ok(
-      first[label].coveredComponents?.includes("content-digest"),
+      first[label]?.coveredComponents?.includes("content-digest"),
       `${label} must cover content-digest`,
     );
-    assert.equal(first[label].nonce, "shared-nonce-775-a");
+    assert.equal(first[label]?.nonce, "shared-nonce-775-a");
   }
   // Recording really happened in both stores (nothing was bypassed):
   // a second verification of the same request replays in each.
@@ -139,10 +139,10 @@ test("verifyAllLabels x replayCacheByLabel x content-digest: dual labels share o
   const second = byLabel(
     verifyDual(merged, merchant, gateway, merchantCache, gatewayCache),
   );
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
 });
 
 test("verifyAllLabels x replayCacheByLabel x content-digest: body swapped after signing fails both labels as BODY_DIGEST_MISMATCH and records nothing", () => {
@@ -156,9 +156,9 @@ test("verifyAllLabels x replayCacheByLabel x content-digest: body swapped after 
     // The header value is untouched, so the crypto check passes and
     // the body-vs-digest check rejects: the digest dimension must
     // surface on its own, not as SIGNATURE_MISMATCH, on both labels.
-    assert.equal(results[label].ok, false);
-    assert.equal(results[label].code, "BODY_DIGEST_MISMATCH");
-    assert.equal(results[label].reason, "body does not match content-digest");
+    assert.equal(results[label]?.ok, false);
+    assert.equal(results[label]?.code, "BODY_DIGEST_MISMATCH");
+    assert.equal(results[label]?.reason, "body does not match content-digest");
   }
   // A failed verification must never pollute either replay store:
   // the digest check runs before the cache is consulted.
@@ -185,14 +185,14 @@ test("verifyAllLabels x replayCacheByLabel x content-digest: one label's replay 
   const results = byLabel(
     verifyDual(merged, merchant, gateway, merchantCache, gatewayCache),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "NONCE_REPLAY");
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "NONCE_REPLAY");
   // The gateway label's digest still binds the same wire body and
   // its store has never seen this nonce: a neighbour's replay must
   // not turn into any failure on this label.
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
   assert.ok(
-    results["gateway"].coveredComponents?.includes("content-digest"),
+    results["gateway"]?.coveredComponents?.includes("content-digest"),
   );
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 1);
@@ -205,8 +205,8 @@ test("verifyAllLabels x replayCacheByLabel x content-digest: after a digest fail
   const failed = byLabel(
     verifyDual(swapped, merchant, gateway, merchantCache, gatewayCache),
   );
-  assert.equal(failed["merchant"].code, "BODY_DIGEST_MISMATCH");
-  assert.equal(failed["gateway"].code, "BODY_DIGEST_MISMATCH");
+  assert.equal(failed["merchant"]?.code, "BODY_DIGEST_MISMATCH");
+  assert.equal(failed["gateway"]?.code, "BODY_DIGEST_MISMATCH");
   assert.equal(merchantCache.size, 0);
   assert.equal(gatewayCache.size, 0);
   // The digest failure left no trace in either store, so resending
@@ -214,8 +214,8 @@ test("verifyAllLabels x replayCacheByLabel x content-digest: after a digest fail
   const retried = byLabel(
     verifyDual(merged, merchant, gateway, merchantCache, gatewayCache),
   );
-  assert.equal(retried["merchant"].ok, true, JSON.stringify(retried["merchant"]));
-  assert.equal(retried["gateway"].ok, true, JSON.stringify(retried["gateway"]));
+  assert.equal(retried["merchant"]?.ok, true, JSON.stringify(retried["merchant"]));
+  assert.equal(retried["gateway"]?.ok, true, JSON.stringify(retried["gateway"]));
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 1);
 });

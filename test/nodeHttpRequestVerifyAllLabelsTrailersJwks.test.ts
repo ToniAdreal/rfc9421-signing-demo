@@ -188,15 +188,15 @@ test("verifyAllLabels x fromNodeRequest x trailers x JwksKeyStore: a dual-signed
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.ok(results[0].coveredComponents?.includes("@method"));
-  assert.ok(results[0].coveredComponents?.includes("x-checksum;tr"));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.equal(results[1].keyId, "gateway-key-1");
-  assert.ok(results[1].coveredComponents?.includes("@method"));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.ok(results[0]?.coveredComponents?.includes("@method"));
+  assert.ok(results[0]?.coveredComponents?.includes("x-checksum;tr"));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.equal(results[1]?.keyId, "gateway-key-1");
+  assert.ok(results[1]?.coveredComponents?.includes("@method"));
   assert.equal(
-    results[1].coveredComponents?.includes("x-checksum;tr"),
+    results[1]?.coveredComponents?.includes("x-checksum;tr"),
     false,
     "the plain gateway label must not claim trailer coverage",
   );
@@ -212,11 +212,11 @@ test("verifyAllLabels x fromNodeRequest x trailers x JwksKeyStore: a tampered tr
     },
   );
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeRequest x trailers x JwksKeyStore: after a rotation retires the merchant kid, only the trailer label fails with KEY_RESOLUTION_FAILED", async () => {
@@ -253,12 +253,12 @@ test("verifyAllLabels x fromNodeRequest x trailers x JwksKeyStore: after a rotat
     keyResolvers: resolvers({ merchantStore, gatewayStore }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeRequest x trailers x JwksKeyStore: after a rotation retires the gateway kid, only the plain label fails with KEY_RESOLUTION_FAILED", async () => {
@@ -292,10 +292,10 @@ test("verifyAllLabels x fromNodeRequest x trailers x JwksKeyStore: after a rotat
     keyResolvers: resolvers({ merchantStore, gatewayStore }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });

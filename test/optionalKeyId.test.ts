@@ -24,9 +24,9 @@ test("optional keyId: signature without keyId round-trips", () => {
   });
 
   // RFC 9421 leaves `keyid` optional: the wire must not carry it.
-  assert.ok(!signed.headers["signature-input"].includes("keyid="));
+  assert.ok(!signed.headers["signature-input"]!.includes("keyid="));
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^sig1=\("@method" "@authority" "@path"\);created=1700000000;alg="ed25519"$/,
   );
 
@@ -44,7 +44,7 @@ test("optional keyId: hmac signature without keyId round-trips", () => {
     created: CREATED,
   });
 
-  assert.ok(!signed.headers["signature-input"].includes("keyid="));
+  assert.ok(!signed.headers["signature-input"]!.includes("keyid="));
   const res = verifyRequest(signed, { key: secret, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.keyId, undefined);
@@ -60,7 +60,7 @@ test("optional keyId: supplying keyId keeps the old wire shape", () => {
   });
 
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^sig1=\("@method" "@authority" "@path"\);created=1700000000;keyid="merchant-key-1";alg="ed25519"$/,
   );
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });

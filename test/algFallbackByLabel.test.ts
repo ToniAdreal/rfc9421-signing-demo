@@ -127,14 +127,14 @@ test("algFallbackByLabel: merchant infer passes, gateway false is rejected", () 
     algFallbackByLabel: { merchant: "infer", gateway: false },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, `merchant failed: ${JSON.stringify(results[0])}`);
-  assert.equal(results[0].alg, "ecdsa-p256-sha256");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, `merchant failed: ${JSON.stringify(results[0])}`);
+  assert.equal(results[0]?.alg, "ecdsa-p256-sha256");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
   // Legacy default: a missing alg means "ed25519", which the crypto
   // layer rejects against a secret key.
-  assert.equal(results[1].code, "VERIFICATION_ERROR");
+  assert.equal(results[1]?.code, "VERIFICATION_ERROR");
 });
 
 test("algFallbackByLabel: reversed split — merchant false rejected, gateway infer passes", () => {
@@ -143,16 +143,16 @@ test("algFallbackByLabel: reversed split — merchant false rejected, gateway in
     algFallbackByLabel: { merchant: false, gateway: "infer" },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
   // Legacy default: a missing alg means "ed25519", and the ed25519
   // attempt against a P-256 key fails as a plain mismatch (the crypto
   // layer returns false for the wrong key type) — unlike the secret-key
   // case, where the shape error surfaces as VERIFICATION_ERROR.
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, `gateway failed: ${JSON.stringify(results[1])}`);
-  assert.equal(results[1].alg, "hmac-sha256");
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, `gateway failed: ${JSON.stringify(results[1])}`);
+  assert.equal(results[1]?.alg, "hmac-sha256");
 });
 
 test("algFallbackByLabel: unmapped label falls back to the global strategy", () => {
@@ -163,10 +163,10 @@ test("algFallbackByLabel: unmapped label falls back to the global strategy", () 
     algFallback: "infer",
     algFallbackByLabel: { merchant: false },
   });
-  assert.equal(gatewayInferred[0].ok, false);
-  assert.equal(gatewayInferred[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(gatewayInferred[1].ok, true);
-  assert.equal(gatewayInferred[1].alg, "hmac-sha256");
+  assert.equal(gatewayInferred[0]?.ok, false);
+  assert.equal(gatewayInferred[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(gatewayInferred[1]?.ok, true);
+  assert.equal(gatewayInferred[1]?.alg, "hmac-sha256");
 
   // Only the merchant is pinned to infer; the gateway falls back to
   // the global unset (legacy default) and fails.
@@ -174,10 +174,10 @@ test("algFallbackByLabel: unmapped label falls back to the global strategy", () 
     keys: keys(),
     algFallbackByLabel: { merchant: "infer" },
   });
-  assert.equal(merchantInferred[0].ok, true);
-  assert.equal(merchantInferred[0].alg, "ecdsa-p256-sha256");
-  assert.equal(merchantInferred[1].ok, false);
-  assert.equal(merchantInferred[1].code, "VERIFICATION_ERROR");
+  assert.equal(merchantInferred[0]?.ok, true);
+  assert.equal(merchantInferred[0]?.alg, "ecdsa-p256-sha256");
+  assert.equal(merchantInferred[1]?.ok, false);
+  assert.equal(merchantInferred[1]?.code, "VERIFICATION_ERROR");
 });
 
 test("algFallbackByLabel: without the map the global strategy applies to both labels", () => {

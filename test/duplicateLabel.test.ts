@@ -65,11 +65,11 @@ function duplicatedWire() {
 function corruptSignatureMember(fieldValue: string, index: number): string {
   const members = fieldValue.split(", ");
   const m = /^([A-Za-z][A-Za-z0-9!#$%&'*+\-.^_`|~]*)=:(.+):$/.exec(
-    members[index],
+    members[index]!,
   );
   assert.ok(m, `member ${index} must be label=:base64:`);
-  const bytes = Buffer.from(m[2], "base64");
-  bytes[0] ^= 0xff;
+  const bytes = Buffer.from(m[2]!, "base64");
+  bytes[0]! ^= 0xff;
   members[index] = `${m[1]}=:${bytes.toString("base64")}:`;
   return members.join(", ");
 }
@@ -106,7 +106,7 @@ test("listSignatureLabels returns a duplicate label once, in wire order", () => 
     ),
     ["sig1", "gateway"],
   );
-  assert.deepEqual(listSignatureLabels(duplicated.headers["signature-input"]), [
+  assert.deepEqual(listSignatureLabels(duplicated.headers["signature-input"]!), [
     "sig1",
   ]);
   // A distinct label after the duplicate still appears, exactly once.
@@ -117,11 +117,11 @@ test("listSignatureLabels returns a duplicate label once, in wire order", () => 
 test("parseSignatureInput returns the first member's components and params", () => {
   const { first, duplicated } = duplicatedWire();
   const parsed = parseSignatureInput(
-    duplicated.headers["signature-input"],
+    duplicated.headers["signature-input"]!,
     "sig1",
   );
   const firstParsed = parseSignatureInput(
-    first.headers["signature-input"],
+    first.headers["signature-input"]!,
     "sig1",
   );
   assert.deepEqual(parsed.componentIds, ["@method", "@authority", "@path"]);
@@ -132,12 +132,12 @@ test("parseSignatureInput returns the first member's components and params", () 
 
 test("parseSignatureField returns the first member's signature bytes", () => {
   const { first, second, duplicated } = duplicatedWire();
-  const bytes = parseSignatureField(duplicated.headers["signature"], "sig1");
+  const bytes = parseSignatureField(duplicated.headers["signature"]!, "sig1");
   assert.ok(
-    bytes.equals(parseSignatureField(first.headers["signature"], "sig1")),
+    bytes.equals(parseSignatureField(first.headers["signature"]!, "sig1")),
   );
   assert.ok(
-    !bytes.equals(parseSignatureField(second.headers["signature"], "sig1")),
+    !bytes.equals(parseSignatureField(second.headers["signature"]!, "sig1")),
   );
 });
 
@@ -145,11 +145,11 @@ test("verifyAllLabels returns one result for a duplicate label, decided by the f
   const { duplicated, publicKey } = duplicatedWire();
   const results = verifyAllLabels(duplicated, { key: publicKey, now: NOW });
   assert.equal(results.length, 1);
-  assert.equal(results[0].label, "sig1");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].keyId, "first-key");
-  assert.equal(results[0].created, CREATED);
-  assert.deepEqual(results[0].coveredComponents, [
+  assert.equal(results[0]?.label, "sig1");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.keyId, "first-key");
+  assert.equal(results[0]?.created, CREATED);
+  assert.deepEqual(results[0]?.coveredComponents, [
     "@method",
     "@authority",
     "@path",
@@ -170,13 +170,13 @@ test("corrupting only the second member's signature bytes leaves the verdict unc
     ...duplicated,
     headers: {
       ...duplicated.headers,
-      signature: corruptSignatureMember(duplicated.headers["signature"], 1),
+      signature: corruptSignatureMember(duplicated.headers["signature"]!, 1),
     },
   };
   const results = verifyAllLabels(tampered, { key: publicKey, now: NOW });
   assert.equal(results.length, 1);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].keyId, "first-key");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.keyId, "first-key");
 });
 
 test("retargeting only the second member's keyid leaves the verdict unchanged", () => {
@@ -186,14 +186,14 @@ test("retargeting only the second member's keyid leaves the verdict unchanged", 
     headers: {
       ...duplicated.headers,
       "signature-input": retagSecondMember(
-        duplicated.headers["signature-input"],
+        duplicated.headers["signature-input"]!,
       ),
     },
   };
   const results = verifyAllLabels(tampered, { key: publicKey, now: NOW });
   assert.equal(results.length, 1);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].keyId, "first-key");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.keyId, "first-key");
 });
 
 test("corrupting the first member's signature bytes fails the verdict", () => {
@@ -202,13 +202,13 @@ test("corrupting the first member's signature bytes fails the verdict", () => {
     ...duplicated,
     headers: {
       ...duplicated.headers,
-      signature: corruptSignatureMember(duplicated.headers["signature"], 0),
+      signature: corruptSignatureMember(duplicated.headers["signature"]!, 0),
     },
   };
   const results = verifyAllLabels(tampered, { key: publicKey, now: NOW });
   assert.equal(results.length, 1);
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("a third occurrence of the same label is still converged to one result", () => {
@@ -217,16 +217,16 @@ test("a third occurrence of the same label is still converged to one result", ()
     ...duplicated,
     headers: {
       ...duplicated.headers,
-      "signature-input": `${duplicated.headers["signature-input"]}, ${duplicated.headers["signature-input"].split(", ")[1]}`,
-      signature: `${duplicated.headers["signature"]}, ${duplicated.headers["signature"].split(", ")[1]}`,
+      "signature-input": `${duplicated.headers["signature-input"]}, ${duplicated.headers["signature-input"]!.split(", ")[1]}`,
+      signature: `${duplicated.headers["signature"]}, ${duplicated.headers["signature"]!.split(", ")[1]}`,
     },
   };
-  assert.deepEqual(listSignatureLabels(triple.headers["signature-input"]), [
+  assert.deepEqual(listSignatureLabels(triple.headers["signature-input"]!), [
     "sig1",
   ]);
   const results = verifyAllLabels(triple, { key: publicKey, now: NOW });
   assert.equal(results.length, 1);
-  assert.equal(results[0].ok, true);
+  assert.equal(results[0]?.ok, true);
 });
 
 test("sign side contrast: addSignature refuses a duplicate label", () => {

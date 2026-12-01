@@ -48,8 +48,8 @@ test("golden: ;bs line is the raw value as a :base64: byte sequence", () => {
 
 test("sign→verify round-trip: header with trailing whitespace and a comma verifies under ;bs", () => {
   const { publicKey, signed } = signBs();
-  assert.match(signed.headers["signature-input"], /"x-charge-ref";bs/);
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  assert.match(signed.headers["signature-input"]!, /"x-charge-ref";bs/);
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, ["@method", "x-charge-ref;bs"]);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -98,7 +98,7 @@ test('";bs" on a derived component fails closed (not throws) on the verify side'
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace('"@method"', '"@method";bs'),
+      "signature-input": signed.headers["signature-input"]!.replace('"@method"', '"@method";bs'),
     },
   };
   const res = verifyRequest(forged, { key: publicKey, now: CREATED + 60 });
@@ -128,7 +128,7 @@ test(";bs combines with ;req (either order): raw bytes of the associated request
       coveredComponents: ["@status", "x-charge-ref;bs;req"],
     },
   );
-  assert.match(signed.headers["signature-input"], /"x-charge-ref";req;bs/);
+  assert.match(signed.headers["signature-input"]!, /"x-charge-ref";req;bs/);
   assert.equal(verifyResponse(signed, { key: keys.publicKey, now: CREATED + 60, request: associated }).ok, true);
   const tamperedReq = { ...associated, headers: { "x-charge-ref": RAW_VALUE.trimEnd() } };
   const res = verifyResponse(signed, { key: keys.publicKey, now: CREATED + 60, request: tamperedReq });
@@ -143,7 +143,7 @@ test("malformed/unsupported ;bs forms never throw out of verifyRequest (fuzz-sty
       ...signed,
       headers: {
         ...signed.headers,
-        "signature-input": signed.headers["signature-input"].replace('"x-charge-ref";bs', bad),
+        "signature-input": signed.headers["signature-input"]!.replace('"x-charge-ref";bs', bad),
       },
     };
     let res;

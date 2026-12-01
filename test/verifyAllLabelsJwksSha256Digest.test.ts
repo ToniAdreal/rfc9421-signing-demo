@@ -60,7 +60,7 @@ function baseRequest(body: string) {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -208,8 +208,8 @@ test("verifyAllLabels x JwksKeyStore x sha-256-only content-digest: dual labels 
       `${r.label} must cover content-digest`,
     );
   }
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x JwksKeyStore x sha-256-only content-digest: body swapped after signing fails both labels as BODY_DIGEST_MISMATCH, not SIGNATURE_MISMATCH", () => {
@@ -234,16 +234,16 @@ test("verifyAllLabels x JwksKeyStore x sha-256-only content-digest: retired merc
   const merchantStore = await retireMerchantKid(merchant.publicKey);
   const results = verifyWithStores(merged, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
   // The gateway label's key still resolves and its sha-256 digest
   // still binds the same wire body: a neighbour's key failure must
   // not turn into a digest or signature failure on this label.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.ok(results[1].coveredComponents?.includes("content-digest"));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.ok(results[1]?.coveredComponents?.includes("content-digest"));
 });
 
 test("verifyAllLabels x JwksKeyStore x sha-256-only content-digest: a neighbour's key failure does not change the other label's digest failure code", async () => {
@@ -252,14 +252,14 @@ test("verifyAllLabels x JwksKeyStore x sha-256-only content-digest: a neighbour'
   const swapped = { ...merged, body: BODY_B };
   const results = verifyWithStores(swapped, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
   // The gateway label must report exactly the digest failure it
   // reported in the body-swap-only case: the merchant's key
   // failure must not mask, upgrade, or otherwise change it.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "BODY_DIGEST_MISMATCH");
-  assert.equal(results[1].reason, "body does not match content-digest");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "BODY_DIGEST_MISMATCH");
+  assert.equal(results[1]?.reason, "body does not match content-digest");
 });

@@ -103,10 +103,10 @@ test("candidateKeysByLabel x expectedKeyIds: rotated merchant key verifies and i
   const results = verifyAllLabels(dual, OPTS);
   assert.equal(results.length, 2);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-new");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-1");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-new");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-1");
 });
 
 test("candidateKeysByLabel x expectedKeyIds: old merchant key still verifies inside the rotation window when re-pinned to its own keyid", () => {
@@ -124,9 +124,9 @@ test("candidateKeysByLabel x expectedKeyIds: old merchant key still verifies ins
     expectedKeyIds: { merchant: "merchant-key-old", gateway: "gateway-key-1" },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-old");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-old");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x expectedKeyIds: merchant keyid mismatch fails KEYID_MISMATCH, not a key-rotation error", () => {
@@ -139,10 +139,10 @@ test("candidateKeysByLabel x expectedKeyIds: merchant keyid mismatch fails KEYID
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEYID_MISMATCH");
-  assert.equal(by["merchant"].keyId, "merchant-key-WRONG");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.keyId, "merchant-key-WRONG");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x expectedKeyIds: gateway keyid mismatch fails only the gateway label", () => {
@@ -152,9 +152,9 @@ test("candidateKeysByLabel x expectedKeyIds: gateway keyid mismatch fails only t
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "KEYID_MISMATCH");
 });
 
 test("candidateKeysByLabel x expectedKeyIds: a key removed from the rotation list fails SIGNATURE_MISMATCH even when its keyid is pinned", () => {
@@ -171,9 +171,9 @@ test("candidateKeysByLabel x expectedKeyIds: a key removed from the rotation lis
     expectedKeyIds: { merchant: "merchant-key-retired", gateway: "gateway-key-1" },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x expectedKeyIds: label missing from the map falls back to the global expectedKeyId", () => {
@@ -193,9 +193,9 @@ test("candidateKeysByLabel x expectedKeyIds: label missing from the map falls ba
     expectedKeyIds: { merchant: "merchant-key-new" },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-1");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-1");
 });
 
 test("candidateKeysByLabel x expectedKeyIds: global fallback mismatch fails only the unpinned label", () => {
@@ -213,9 +213,9 @@ test("candidateKeysByLabel x expectedKeyIds: global fallback mismatch fails only
     expectedKeyIds: { merchant: "merchant-key-new" },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "KEYID_MISMATCH");
 });
 
 test("candidateKeysByLabel x expectedKeyIds: no pinning configured keeps rotation-only behavior", () => {
@@ -234,7 +234,7 @@ test("candidateKeysByLabel x expectedKeyIds: no pinning configured keeps rotatio
     keys: { gateway: gateway.publicKey },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-new");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-new");
+  assert.equal(by["gateway"]?.ok, true);
 });

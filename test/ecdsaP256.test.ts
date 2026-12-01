@@ -39,11 +39,11 @@ test("ecdsa-p256-sha256 round-trip with body", () => {
   const { publicKey, signed } = signP256(BODY);
 
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /;alg="ecdsa-p256-sha256"$/,
   );
-  assert.ok(signed.headers["content-digest"].startsWith("sha-512=:"));
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.ok(signed.headers["content-digest"]!.startsWith("sha-512=:"));
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -55,8 +55,8 @@ test("ecdsa-p256-sha256 round-trip with body", () => {
 function rawToDer(raw: Buffer): Buffer {
   const encInt = (x: Buffer): Buffer => {
     let b = x;
-    while (b.length > 1 && b[0] === 0x00 && (b[1] & 0x80) === 0) b = b.subarray(1);
-    if (b[0] & 0x80) b = Buffer.concat([Buffer.from([0x00]), b]);
+    while (b.length > 1 && b[0] === 0x00 && (b[1]! & 0x80) === 0) b = b.subarray(1);
+    if (b[0]! & 0x80) b = Buffer.concat([Buffer.from([0x00]), b]);
     return Buffer.concat([Buffer.from([0x02, b.length]), b]);
   };
   const body = Buffer.concat([encInt(raw.subarray(0, 32)), encInt(raw.subarray(32, 64))]);
@@ -66,7 +66,7 @@ function rawToDer(raw: Buffer): Buffer {
 test("new ecdsa-p256-sha256 signatures are the 64-octet raw r||s form of RFC 9421 §3.3.4", () => {
   const { publicKey, signed } = signP256(BODY);
   const raw = Buffer.from(
-    signed.headers["signature"].slice("sig1=:".length, -1),
+    signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   // §3.3.4: r and s each padded to 32 octets — never a DER value, whose
@@ -97,7 +97,7 @@ test("new ecdsa-p256-sha256 signatures are the 64-octet raw r||s form of RFC 942
 test("DER-encoded signatures (the pre-fix wire form) are rejected, with no fallback", () => {
   const { publicKey, signed } = signP256(BODY);
   const raw = Buffer.from(
-    signed.headers["signature"].slice("sig1=:".length, -1),
+    signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   const der = rawToDer(raw);
@@ -117,7 +117,7 @@ test("DER-encoded signatures (the pre-fix wire form) are rejected, with no fallb
 test("signature-input serializes the alg parameter verbatim", () => {
   const { signed } = signP256(BODY);
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^sig1=\("@method" "@authority" "@path" "content-digest"\);created=1700000000;keyid="test-p256";alg="ecdsa-p256-sha256"$/,
   );
 });
@@ -163,10 +163,10 @@ test("tampered body fails with BODY_DIGEST_MISMATCH", () => {
 test("flipped signature byte fails with SIGNATURE_MISMATCH", () => {
   const { publicKey, signed } = signP256(BODY);
   const raw = Buffer.from(
-    signed.headers["signature"].slice("sig1=:".length, -1),
+    signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
-  raw[raw.length - 1] ^= 0x01;
+  raw[raw.length - 1]! ^= 0x01;
   const tampered = {
     ...signed,
     headers: {
@@ -254,10 +254,10 @@ test("verifyAllLabels verifies a mixed p256 + ed25519 request", () => {
     now: CREATED + 60,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].alg, "ecdsa-p256-sha256");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "ed25519");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.alg, "ecdsa-p256-sha256");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "ed25519");
 });
 
 test("generateP256KeyPair produces a P-256 EC pair that survives PEM export/import", () => {

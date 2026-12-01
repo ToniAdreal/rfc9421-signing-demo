@@ -143,8 +143,8 @@ test("verifyAllLabels x content-digest: dual sha-512 labels both cover the diges
       `${r.label} must cover content-digest`,
     );
   }
-  assert.equal(results[0].keyId, "merchant-key");
-  assert.equal(results[1].keyId, "gateway-key");
+  assert.equal(results[0]?.keyId, "merchant-key");
+  assert.equal(results[1]?.keyId, "gateway-key");
 });
 
 test("verifyAllLabels x content-digest: body swapped after signing fails both labels as BODY_DIGEST_MISMATCH", () => {
@@ -209,11 +209,11 @@ test("verifyAllLabels x content-digest: a label signed over a different digest f
   );
   const results = verifyAllLabels(divergent, { now: NOW, keys: keys() });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x content-digest: sha-256-only dual verifies via the sha-256 fallback", () => {
@@ -308,9 +308,9 @@ test("verifyAllLabels x content-digest: a label not covering content-digest is s
     }),
   );
   const intact = verifyAllLabels(mixed, { now: NOW, keys: keys() });
-  assert.equal(intact[0].ok, true);
-  assert.equal(intact[1].ok, true);
-  assert.ok(!intact[1].coveredComponents?.includes("content-digest"));
+  assert.equal(intact[0]?.ok, true);
+  assert.equal(intact[1]?.ok, true);
+  assert.ok(!intact[1]?.coveredComponents?.includes("content-digest"));
   // `verify.ts` checks the body against the wire digest whenever
   // the header is present, regardless of a label's covered list —
   // so the non-covering label fails on a body swap too.
@@ -318,6 +318,6 @@ test("verifyAllLabels x content-digest: a label not covering content-digest is s
     { ...mixed, body: BODY_B },
     { now: NOW, keys: keys() },
   );
-  assert.equal(swapped[0].code, "BODY_DIGEST_MISMATCH");
-  assert.equal(swapped[1].code, "BODY_DIGEST_MISMATCH");
+  assert.equal(swapped[0]?.code, "BODY_DIGEST_MISMATCH");
+  assert.equal(swapped[1]?.code, "BODY_DIGEST_MISMATCH");
 });

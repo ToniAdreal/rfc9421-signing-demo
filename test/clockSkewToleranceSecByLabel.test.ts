@@ -82,15 +82,15 @@ test("clockSkewToleranceSecByLabel: 120s skew rejected for the 5s merchant, acce
     clockSkewToleranceSecByLabel: { merchant: 5, gateway: 300 },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "CREATED_IN_FUTURE");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "CREATED_IN_FUTURE");
   assert.equal(
-    results[0].reason,
+    results[0]?.reason,
     "signature created in the future (clock skew)",
   );
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("clockSkewToleranceSecByLabel: skew exactly at the tolerance still passes (strict-greater comparison)", () => {
@@ -114,9 +114,9 @@ test("clockSkewToleranceSecByLabel: unmapped label falls back to the global tole
     clockSkewToleranceSec: 300,
     clockSkewToleranceSecByLabel: { merchant: 5 },
   });
-  assert.equal(merchantOnly[0].ok, false);
-  assert.equal(merchantOnly[0].code, "CREATED_IN_FUTURE");
-  assert.equal(merchantOnly[1].ok, true);
+  assert.equal(merchantOnly[0]?.ok, false);
+  assert.equal(merchantOnly[0]?.code, "CREATED_IN_FUTURE");
+  assert.equal(merchantOnly[1]?.ok, true);
 
   // Only the gateway is pinned (300s); the merchant falls back to the
   // global 5s and fails.
@@ -126,9 +126,9 @@ test("clockSkewToleranceSecByLabel: unmapped label falls back to the global tole
     clockSkewToleranceSec: 5,
     clockSkewToleranceSecByLabel: { gateway: 300 },
   });
-  assert.equal(gatewayOnly[0].ok, false);
-  assert.equal(gatewayOnly[0].code, "CREATED_IN_FUTURE");
-  assert.equal(gatewayOnly[1].ok, true);
+  assert.equal(gatewayOnly[0]?.ok, false);
+  assert.equal(gatewayOnly[0]?.code, "CREATED_IN_FUTURE");
+  assert.equal(gatewayOnly[1]?.ok, true);
 });
 
 test("clockSkewToleranceSecByLabel: without the map the global tolerance (or its 60s default) applies to both labels", () => {

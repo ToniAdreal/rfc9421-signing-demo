@@ -143,12 +143,12 @@ test("verifyAllLabels x fromNodeResponse x replayCacheByLabel: a dual-signed res
   const results = byLabel(
     verifyDual(dualSigned(BODY, "shared-782", "shared-782"), BODY, caches),
   );
-  assert.equal(results["merchant"].ok, true, JSON.stringify(results["merchant"]));
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
-  assert.equal(results["merchant"].nonce, "shared-782");
-  assert.equal(results["gateway"].nonce, "shared-782");
-  assert.ok(results["merchant"].coveredComponents?.includes("@status"));
-  assert.ok(results["gateway"].coveredComponents?.includes("@status"));
+  assert.equal(results["merchant"]?.ok, true, JSON.stringify(results["merchant"]));
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["merchant"]?.nonce, "shared-782");
+  assert.equal(results["gateway"]?.nonce, "shared-782");
+  assert.ok(results["merchant"]?.coveredComponents?.includes("@status"));
+  assert.ok(results["gateway"]?.coveredComponents?.includes("@status"));
   assert.equal(caches.merchantCache.size, 1);
   assert.equal(caches.gatewayCache.size, 1);
 });
@@ -157,15 +157,15 @@ test("verifyAllLabels x fromNodeResponse x replayCacheByLabel: re-presenting the
   const caches = freshCaches();
   const signed = dualSigned(BODY, "shared-782", "shared-782");
   const first = byLabel(verifyDual(signed, BODY, caches));
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   const second = byLabel(verifyDual(signed, BODY, caches));
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.ok(second["merchant"].reason?.includes("shared-782"));
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
-  assert.ok(second["gateway"].reason?.includes("shared-782"));
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.ok(second["merchant"]?.reason?.includes("shared-782"));
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
+  assert.ok(second["gateway"]?.reason?.includes("shared-782"));
   // A replay hit does not double-record: each store still holds one entry.
   assert.equal(caches.merchantCache.size, 1);
   assert.equal(caches.gatewayCache.size, 1);
@@ -176,18 +176,18 @@ test("verifyAllLabels x fromNodeResponse x replayCacheByLabel: reusing only one 
   const first = byLabel(
     verifyDual(dualSigned(BODY, "reuse-782-m", "first-782-g"), BODY, caches),
   );
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   // A second settlement response reuses the merchant nonce but mints
   // a fresh gateway nonce: only the merchant label is a replay.
   const second = byLabel(
     verifyDual(dualSigned(BODY, "reuse-782-m", "fresh-782-g"), BODY, caches),
   );
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["merchant"].nonce, "reuse-782-m");
-  assert.equal(second["gateway"].ok, true, JSON.stringify(second["gateway"]));
-  assert.equal(second["gateway"].nonce, "fresh-782-g");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.nonce, "reuse-782-m");
+  assert.equal(second["gateway"]?.ok, true, JSON.stringify(second["gateway"]));
+  assert.equal(second["gateway"]?.nonce, "fresh-782-g");
   assert.equal(caches.merchantCache.size, 1);
   assert.equal(caches.gatewayCache.size, 2);
 });
@@ -197,18 +197,18 @@ test("verifyAllLabels x fromNodeResponse x replayCacheByLabel: a re-signed respo
   const first = byLabel(
     verifyDual(dualSigned(BODY, "old-782-m", "old-782-g"), BODY, caches),
   );
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   // A new body alone does not reset replay: re-signing over
   // BODY_OTHER with the old nonces is still a replay on both labels,
   // because replay identity is the nonce, not the body.
   const replayed = byLabel(
     verifyDual(dualSigned(BODY_OTHER, "old-782-m", "old-782-g"), BODY_OTHER, caches),
   );
-  assert.equal(replayed["merchant"].ok, false);
-  assert.equal(replayed["merchant"].code, "NONCE_REPLAY");
-  assert.equal(replayed["gateway"].ok, false);
-  assert.equal(replayed["gateway"].code, "NONCE_REPLAY");
+  assert.equal(replayed["merchant"]?.ok, false);
+  assert.equal(replayed["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(replayed["gateway"]?.ok, false);
+  assert.equal(replayed["gateway"]?.code, "NONCE_REPLAY");
   assert.equal(caches.merchantCache.size, 1);
   assert.equal(caches.gatewayCache.size, 1);
   // The same new body re-signed with fresh nonces is a first
@@ -216,10 +216,10 @@ test("verifyAllLabels x fromNodeResponse x replayCacheByLabel: a re-signed respo
   const fresh = byLabel(
     verifyDual(dualSigned(BODY_OTHER, "new-782-m", "new-782-g"), BODY_OTHER, caches),
   );
-  assert.equal(fresh["merchant"].ok, true, JSON.stringify(fresh["merchant"]));
-  assert.equal(fresh["gateway"].ok, true, JSON.stringify(fresh["gateway"]));
-  assert.equal(fresh["merchant"].nonce, "new-782-m");
-  assert.equal(fresh["gateway"].nonce, "new-782-g");
+  assert.equal(fresh["merchant"]?.ok, true, JSON.stringify(fresh["merchant"]));
+  assert.equal(fresh["gateway"]?.ok, true, JSON.stringify(fresh["gateway"]));
+  assert.equal(fresh["merchant"]?.nonce, "new-782-m");
+  assert.equal(fresh["gateway"]?.nonce, "new-782-g");
   assert.equal(caches.merchantCache.size, 2);
   assert.equal(caches.gatewayCache.size, 2);
 });

@@ -176,7 +176,7 @@ test("signRequest: a legal custom label/tag/nonce/keyId still signs and verifies
     keyId: "merchant-key-1",
   });
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^merchant=\(/,
   );
   const result = verifyRequest(signed, {

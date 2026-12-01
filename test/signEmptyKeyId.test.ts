@@ -28,7 +28,7 @@ test("empty keyId throws and the message names keyId", () => {
 
 test("whitespace-only keyId is non-empty and still signs", () => {
   const { publicKey, signed } = signWithKeyId(" ");
-  assert.match(signed.headers["signature-input"], /;keyid=" "/);
+  assert.match(signed.headers["signature-input"]!, /;keyid=" "/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.keyId, " ");
@@ -37,7 +37,7 @@ test("whitespace-only keyId is non-empty and still signs", () => {
 test("keyId of exactly 256 characters signs (the length cap)", () => {
   const keyId = "k".repeat(256);
   const { publicKey, signed } = signWithKeyId(keyId);
-  assert.match(signed.headers["signature-input"], new RegExp(`;keyid="${keyId}"`));
+  assert.match(signed.headers["signature-input"]!, new RegExp(`;keyid="${keyId}"`));
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.keyId, keyId);
@@ -52,7 +52,7 @@ test("keyId of 257 characters still reports the length error (empty check does n
 
 test("normal keyId round-trips and VerifyResult.keyId echoes it", () => {
   const { publicKey, signed } = signWithKeyId("merchant-key-1");
-  assert.match(signed.headers["signature-input"], /;keyid="merchant-key-1"/);
+  assert.match(signed.headers["signature-input"]!, /;keyid="merchant-key-1"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.keyId, "merchant-key-1");
@@ -64,7 +64,7 @@ test("omitted keyId still signs with no keyid parameter (empty check does not br
     { method: "POST", url: URL, headers: {}, body: "{}" },
     { alg: "ed25519", key: kp.privateKey, created: CREATED },
   );
-  assert.ok(!/;keyid=/.test(signed.headers["signature-input"]));
+  assert.ok(!/;keyid=/.test(signed.headers["signature-input"]!));
   const res = verifyRequest(signed, { key: kp.publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.keyId, undefined);

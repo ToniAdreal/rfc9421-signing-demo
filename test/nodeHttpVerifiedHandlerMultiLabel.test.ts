@@ -234,7 +234,7 @@ test("verified handler (multi-label): dual-signed request passes both labels and
     assert.equal(status, 200);
     assert.equal(body, "ok");
     assert.equal(harness.calls.length, 1);
-    const result = harness.calls[0];
+    const result = harness.calls[0]!;
     assert.equal(result.ok, true);
     // The aggregate has no single label: the per-label results carry
     // the signers.
@@ -410,7 +410,7 @@ test("verified handler (multi-label): requiredLabels is a subset — only the ga
     assert.equal(status, 200);
     assert.equal(harness.calls.length, 1);
     assert.deepEqual(
-      harness.calls[0].perLabelResults?.map((r) => r.label),
+      harness.calls[0]?.perLabelResults?.map((r) => r.label),
       ["gateway"],
     );
   } finally {
@@ -573,8 +573,8 @@ test("verified handler (multi-label): without verifyAllLabels the single-label b
     assert.equal(ok.status, 200);
     assert.equal(harness.calls.length, 1);
     // The single-label result carries no per-label aggregate.
-    assert.equal(harness.calls[0].perLabelResults, undefined);
-    assert.equal(harness.calls[0].keyId, "gateway-key");
+    assert.equal(harness.calls[0]?.perLabelResults, undefined);
+    assert.equal(harness.calls[0]?.keyId, "gateway-key");
 
     const tampered = tamperLabelSignature(signedPost(harness.port), "sig1");
     const bad = await post(harness.port, wireHeaders(tampered), BODY);

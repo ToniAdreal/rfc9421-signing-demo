@@ -126,11 +126,11 @@ test("both time checks on merchant, neither on gateway: merchant missing created
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
   // Same missing field, unmapped label: no requirement and no window,
   // so it passes.
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both time checks on merchant, neither on gateway: stale merchant fails, same-age gateway passes", () => {
@@ -147,9 +147,9 @@ test("both time checks on merchant, neither on gateway: stale merchant fails, sa
     }),
   );
   // 3600s old against a 300s window.
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both time checks on merchant: undated merchant reports MISSING_CREATED first, never SIGNATURE_TOO_OLD", () => {
@@ -178,9 +178,9 @@ test("both time checks on merchant: undated merchant reports MISSING_CREATED fir
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both time checks on merchant, neither on gateway: fresh merchant and undated gateway both pass", () => {
@@ -196,8 +196,8 @@ test("both time checks on merchant, neither on gateway: fresh merchant and undat
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both time checks on merchant: a forged merchant signature missing created reports SIGNATURE_MISMATCH, not a policy code", () => {
@@ -223,9 +223,9 @@ test("both time checks on merchant: a forged merchant signature missing created 
   // The cryptographic check runs before the presence checks, so a
   // forgery is a signature failure even when it also violates the
   // created requirement.
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both dimensions together: global true plus mapped false on gateway leaves only the merchant checked", () => {
@@ -244,12 +244,12 @@ test("both dimensions together: global true plus mapped false on gateway leaves 
     maxSignatureAgeSecByLabel: { merchant: 300 },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
   // The mapped-false entry wins over the global true for the created
   // requirement; the age check bypasses the undated gateway signature
   // regardless of the global window.
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both time checks on merchant: window boundary is inclusive under the combination", () => {
@@ -267,8 +267,8 @@ test("both time checks on merchant: window boundary is inclusive under the combi
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(byBoundary["merchant"].ok, true);
-  assert.equal(byBoundary["gateway"].ok, true);
+  assert.equal(byBoundary["merchant"]?.ok, true);
+  assert.equal(byBoundary["gateway"]?.ok, true);
   // One second past the window fails with the age code, not a
   // presence code: the signature is dated, so requireCreated is met.
   const pastBoundary = mergeSignatures(
@@ -281,7 +281,7 @@ test("both time checks on merchant: window boundary is inclusive under the combi
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(byPast["merchant"].ok, false);
-  assert.equal(byPast["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(byPast["gateway"].ok, true);
+  assert.equal(byPast["merchant"]?.ok, false);
+  assert.equal(byPast["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(byPast["gateway"]?.ok, true);
 });

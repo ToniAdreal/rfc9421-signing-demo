@@ -124,10 +124,10 @@ test("both required on merchant, neither on gateway: merchant missing created fa
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
   // Same missing field, unmapped label: no requirement, so it passes.
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both required on merchant, neither on gateway: merchant missing expires fails, gateway missing expires passes", () => {
@@ -151,9 +151,9 @@ test("both required on merchant, neither on gateway: merchant missing expires fa
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_EXPIRES");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_EXPIRES");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both required on merchant, neither on gateway: merchant missing both reports MISSING_CREATED first, gateway passes", () => {
@@ -172,9 +172,9 @@ test("both required on merchant, neither on gateway: merchant missing both repor
   // Same order as the global pair (see test/requireFreshness.test.ts):
   // the created check runs before the expires check, so a label
   // missing both reports MISSING_CREATED, not MISSING_EXPIRES.
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both required on merchant, neither on gateway: fully dated merchant and fully undated gateway both pass", () => {
@@ -190,8 +190,8 @@ test("both required on merchant, neither on gateway: fully dated merchant and fu
       gateway: gateway.publicKey,
     }),
   );
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both required on merchant: a forged merchant signature missing both fields reports SIGNATURE_MISMATCH, not a presence code", () => {
@@ -217,9 +217,9 @@ test("both required on merchant: a forged merchant signature missing both fields
   // The cryptographic check runs before the presence checks, so a
   // forgery is a signature failure even when it also violates both
   // requirements.
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("both dimensions together: global true plus mapped false on gateway leaves only the merchant checked", () => {
@@ -238,8 +238,8 @@ test("both dimensions together: global true plus mapped false on gateway leaves 
     requireExpiresByLabel: { merchant: true, gateway: false },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
   // Both mapped-false entries win over the global true on both axes.
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });

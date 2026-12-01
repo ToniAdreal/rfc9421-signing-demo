@@ -58,7 +58,7 @@ function tamperAlg(
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         'alg="ed25519"',
         `alg="${alg}"`,
       ),

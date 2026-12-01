@@ -126,7 +126,7 @@ test("buildJwksDocument: five key shapes assemble with the right kty/crv and kid
   );
   // The published keys are the very keys the pairs hold.
   assert.equal(
-    doc.keys[0].kty,
+    doc.keys[0]?.kty,
     "OKP",
   );
 });

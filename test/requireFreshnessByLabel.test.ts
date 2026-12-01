@@ -101,9 +101,9 @@ test("requireCreatedByLabel: merchant required, gateway not — independent per-
     requireCreatedByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("requireCreatedByLabel: a mapped true overrides a global false", () => {
@@ -124,9 +124,9 @@ test("requireCreatedByLabel: a mapped true overrides a global false", () => {
     requireCreatedByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 // ---------- requireExpiresByLabel ----------
@@ -148,9 +148,9 @@ test("requireExpiresByLabel: gateway required, merchant not — independent per-
     requireExpiresByLabel: { gateway: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_EXPIRES");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_EXPIRES");
 });
 
 // ---------- combined maps ----------
@@ -177,8 +177,8 @@ test("both maps: merchant missing created and gateway missing expires fail with 
     requireExpiresByLabel: { gateway: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
-  assert.equal(by["gateway"].code, "MISSING_EXPIRES");
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
+  assert.equal(by["gateway"]?.code, "MISSING_EXPIRES");
 });
 
 test("both maps: a label missing both parameters reports MISSING_CREATED first, like the global order", () => {
@@ -195,9 +195,9 @@ test("both maps: a label missing both parameters reports MISSING_CREATED first, 
     requireExpiresByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 // ---------- fallback to the global flag ----------
@@ -224,9 +224,9 @@ test("map missing a label falls back to the global flag: mapped false passes, un
     requireCreatedByLabel: { merchant: false },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_CREATED");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_CREATED");
 });
 
 test("map missing a label falls back to the global flag for expires too", () => {
@@ -248,9 +248,9 @@ test("map missing a label falls back to the global flag for expires too", () => 
     requireExpiresByLabel: { merchant: false },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_EXPIRES");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_EXPIRES");
 });
 
 // ---------- validation ----------
@@ -352,9 +352,9 @@ test("requireCreatedByLabel: a forgery is reported as SIGNATURE_MISMATCH, not MI
     requireCreatedByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("verifyRequestOrThrow: the global requirement still throws VerifyError with a stable code", () => {
@@ -392,6 +392,6 @@ test("map entries for labels absent from the request are ignored", () => {
     requireExpiresByLabel: { unknown: true },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });

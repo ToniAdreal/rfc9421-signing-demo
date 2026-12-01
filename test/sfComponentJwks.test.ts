@@ -85,8 +85,8 @@ function restoredStore(
 test(";sf x JwksKeyStore: a dictionary component verifies through an offline-restored store", () => {
   const keys = generateEd25519KeyPair();
   const signed = signSf(keys.privateKey, "gateway-key-1");
-  assert.match(signed.headers["signature-input"], /"x-quota";sf/);
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  assert.match(signed.headers["signature-input"]!, /"x-quota";sf/);
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, ["@method", "x-quota;sf"]);
 
   const store = restoredStore(keys.publicKey, "gateway-key-1");

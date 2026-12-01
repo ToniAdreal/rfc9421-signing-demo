@@ -66,7 +66,7 @@ test("signRequest({ nonce: generateNonce() }) round-trips via verifyRequest", ()
       nonce,
     },
   );
-  assert.match(signed.headers["signature-input"], new RegExp(`;nonce="${nonce}"`));
+  assert.match(signed.headers["signature-input"]!, new RegExp(`;nonce="${nonce}"`));
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.nonce, nonce);

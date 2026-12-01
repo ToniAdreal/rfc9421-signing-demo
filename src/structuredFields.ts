@@ -107,7 +107,7 @@ class SfParser {
       throw this.fail("expected a key (lowercase letter or \"*\")");
     }
     this.pos++;
-    while (!this.atEnd && KEY_CHAR.test(this.input[this.pos])) this.pos++;
+    while (!this.atEnd && KEY_CHAR.test(this.input[this.pos] ?? "")) this.pos++;
     return this.input.slice(start, this.pos);
   }
 
@@ -118,7 +118,7 @@ class SfParser {
       this.pos++;
     }
     const intStart = this.pos;
-    while (!this.atEnd && /[0-9]/.test(this.input[this.pos])) this.pos++;
+    while (!this.atEnd && /[0-9]/.test(this.input[this.pos] ?? "")) this.pos++;
     const intDigits = this.input.slice(intStart, this.pos);
     if (intDigits.length === 0) throw this.fail("expected digits in a number");
     if (this.peek() === ".") {
@@ -127,7 +127,7 @@ class SfParser {
       }
       this.pos++;
       const fracStart = this.pos;
-      while (!this.atEnd && /[0-9]/.test(this.input[this.pos])) this.pos++;
+      while (!this.atEnd && /[0-9]/.test(this.input[this.pos] ?? "")) this.pos++;
       const fracDigits = this.input.slice(fracStart, this.pos);
       if (fracDigits.length < 1 || fracDigits.length > 3) {
         throw this.fail("decimal fractional part must have 1 to 3 digits");
@@ -176,7 +176,7 @@ class SfParser {
       throw this.fail("expected a token");
     }
     this.pos++;
-    while (!this.atEnd && TOKEN_CHAR.test(this.input[this.pos])) this.pos++;
+    while (!this.atEnd && TOKEN_CHAR.test(this.input[this.pos] ?? "")) this.pos++;
     return { kind: "token", value: this.input.slice(start, this.pos) };
   }
 

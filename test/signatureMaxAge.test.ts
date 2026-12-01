@@ -259,7 +259,7 @@ test("verifyAllLabels: age check applies per label; one stale label does not blo
   });
   assert.equal(results.length, 2);
   const byLabel = Object.fromEntries(results.map((r) => [r.label, r]));
-  assert.equal(byLabel["fresh"].ok, true);
-  assert.equal(byLabel["stale"].ok, false);
-  assert.equal(byLabel["stale"].code, "SIGNATURE_TOO_OLD");
+  assert.equal(byLabel["fresh"]?.ok, true);
+  assert.equal(byLabel["stale"]?.ok, false);
+  assert.equal(byLabel["stale"]?.code, "SIGNATURE_TOO_OLD");
 });

@@ -191,7 +191,7 @@ test("the generated nonce is covered by the signature: tampering the wire nonce 
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         nonce,
         "00000000-0000-4000-8000-000000000000",
       ),
@@ -255,13 +255,13 @@ test("addSignature inherits autoNonce: the appended label gets its own fresh non
     ["merchant", "gateway"],
   );
   const [merchantRes, gatewayRes] = results;
-  assert.equal(merchantRes.ok, true);
-  assert.equal(merchantRes.nonce, "merchant-nonce-1");
-  assert.equal(gatewayRes.ok, true);
+  assert.equal(merchantRes?.ok, true);
+  assert.equal(merchantRes?.nonce, "merchant-nonce-1");
+  assert.equal(gatewayRes?.ok, true);
   assert.ok(
-    gatewayRes.nonce !== undefined && UUID_V4_RE.test(gatewayRes.nonce),
+    gatewayRes?.nonce !== undefined && UUID_V4_RE.test(gatewayRes?.nonce),
   );
-  assert.notEqual(gatewayRes.nonce, "merchant-nonce-1");
+  assert.notEqual(gatewayRes?.nonce, "merchant-nonce-1");
 });
 
 // ---------- the input request is not mutated ----------

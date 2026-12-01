@@ -46,8 +46,8 @@ test("golden: ;tr line resolves from trailers, not headers", () => {
 
 test("sign→verify round-trip: trailer field verifies under ;tr", () => {
   const { publicKey, signed } = signTr();
-  assert.match(signed.headers["signature-input"], /"x-checksum";tr/);
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  assert.match(signed.headers["signature-input"]!, /"x-checksum";tr/);
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, ["@method", "x-checksum;tr"]);
   assert.deepEqual(signed.trailers, { "x-checksum": "trailer-value" });
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
@@ -129,7 +129,7 @@ test('";tr" on a derived component is rejected on both sides', () => {
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace('"@method"', '"@method";tr'),
+      "signature-input": signed.headers["signature-input"]!.replace('"@method"', '"@method";tr'),
     },
   };
   const res = verifyRequest(forged, { key: publicKey, now: CREATED + 60 });
@@ -155,7 +155,7 @@ test("rejected combinations and malformed ;tr forms fail closed on both sides", 
       ...signed,
       headers: {
         ...signed.headers,
-        "signature-input": signed.headers["signature-input"].replace('"x-checksum";tr', badWire),
+        "signature-input": signed.headers["signature-input"]!.replace('"x-checksum";tr', badWire),
       },
     };
     let res;
@@ -180,7 +180,7 @@ test(";tr combines with ;req (either order): the associated request's trailer is
       coveredComponents: ["@status", "x-checksum;tr;req"],
     },
   );
-  assert.match(signed.headers["signature-input"], /"x-checksum";req;tr/);
+  assert.match(signed.headers["signature-input"]!, /"x-checksum";req;tr/);
   assert.equal(verifyResponse(signed, { key: keys.publicKey, now: CREATED + 60, request: associated }).ok, true);
   const tamperedReq = { ...associated, trailers: { "x-checksum": "forged" } };
   const res = verifyResponse(signed, { key: keys.publicKey, now: CREATED + 60, request: tamperedReq });
@@ -191,7 +191,7 @@ test(";tr combines with ;req (either order): the associated request's trailer is
 test(";tr combines with ;bs: raw trailer bytes are bound", () => {
   const req = makeReq({ trailers: { "x-checksum": "abc " } });
   const { publicKey, signed } = signTr(["@method", "x-checksum;tr;bs"], req);
-  assert.match(signed.headers["signature-input"], /"x-checksum";tr;bs/);
+  assert.match(signed.headers["signature-input"]!, /"x-checksum";tr;bs/);
   assert.equal(verifyRequest(signed, { key: publicKey, now: CREATED + 60 }).ok, true);
   const stripped = { ...signed, trailers: { "x-checksum": "abc" } };
   assert.equal(verifyRequest(stripped, { key: publicKey, now: CREATED + 60 }).code, "SIGNATURE_MISMATCH");
@@ -204,7 +204,7 @@ test(";tr combines with ;sf and ;key on trailer values", () => {
 
   const keyReq = makeReq({ trailers: { "x-dict": "a=1, b=2" } });
   const k = signTr(["@method", 'x-dict;tr;key="b"'], keyReq);
-  assert.match(k.signed.headers["signature-input"], /"x-dict";tr;key="b"/);
+  assert.match(k.signed.headers["signature-input"]!, /"x-dict";tr;key="b"/);
   assert.equal(verifyRequest(k.signed, { key: k.publicKey, now: CREATED + 60 }).ok, true);
   const unselectedChanged = { ...k.signed, trailers: { "x-dict": "a=99, b=2" } };
   assert.equal(verifyRequest(unselectedChanged, { key: k.publicKey, now: CREATED + 60 }).ok, true);

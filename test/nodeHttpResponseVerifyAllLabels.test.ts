@@ -121,8 +121,8 @@ test("verifyAllLabels x fromNodeResponse: a dual-signed response verifies both l
       `${r.label} must cover @status`,
     );
   }
-  assert.equal(results[0].keyId, "merchant-key");
-  assert.equal(results[1].keyId, "gateway-key");
+  assert.equal(results[0]?.keyId, "merchant-key");
+  assert.equal(results[1]?.keyId, "gateway-key");
 });
 
 test("verifyAllLabels x fromNodeResponse: a real loopback server dual-signs a response; http.get client verifies both labels", async () => {
@@ -226,11 +226,11 @@ test("verifyAllLabels x fromNodeResponse: a label signed over a different status
     requiredComponents: ["@status"],
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeResponse: each label is checked against its own key through the adapter", () => {
@@ -240,11 +240,11 @@ test("verifyAllLabels x fromNodeResponse: each label is checked against its own 
     keys: { merchant: merchant.publicKey, gateway: stranger.publicKey },
     requiredComponents: ["@status"],
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeResponse: a bound request is attached and a ;req component binds for both labels", () => {

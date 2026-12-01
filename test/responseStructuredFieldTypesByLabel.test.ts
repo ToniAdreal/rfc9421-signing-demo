@@ -171,11 +171,11 @@ test("response structuredFieldTypesByLabel: a registry that disagrees with the w
   const results = verify(dualSignedResponse(DICT_SCOPES), {
     structuredFieldTypesByLabel: { merchant: { "x-scopes": "list" } },
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_BASE_BUILD_FAILED");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("response structuredFieldTypesByLabel: unmapped label falls back to the global registry", () => {
@@ -188,9 +188,9 @@ test("response structuredFieldTypesByLabel: unmapped label falls back to the glo
   // The merchant's own registry replaces the global List pin, so it
   // passes; the gateway is not in the map, so the global List pin
   // applies to it and its base cannot be rebuilt.
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_BASE_BUILD_FAILED");
 });
 
 test("response structuredFieldTypesByLabel: mapping a label to an empty registry clears the global pins for it", () => {
@@ -201,9 +201,9 @@ test("response structuredFieldTypesByLabel: mapping a label to an empty registry
   // Merchant: an empty registry means the trial order, which parses
   // the Dictionary-shaped value as a Dictionary — the same base the
   // signer produced. Gateway: the global List pin still applies.
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_BASE_BUILD_FAILED");
 });
 
 test("response structuredFieldTypesByLabel: a malformed map throws a configuration error", () => {

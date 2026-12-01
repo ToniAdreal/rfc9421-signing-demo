@@ -9385,10 +9385,10 @@ async function fetchDualSignedResponse(): Promise<DualSignedResponseFixture> {
       !verification.every(
         (r, i) =>
           r.ok &&
-          r.label === expected[i].label &&
-          r.keyId === expected[i].keyId &&
+          r.label === expected[i]?.label &&
+          r.keyId === expected[i]?.keyId &&
           r.alg === "ed25519" &&
-          r.nonce === expected[i].nonce,
+          r.nonce === expected[i]?.nonce,
       )
     ) {
       throw new Error(
@@ -9399,9 +9399,9 @@ async function fetchDualSignedResponse(): Promise<DualSignedResponseFixture> {
     }
     if (
       tamperedVerification.length !== 2 ||
-      tamperedVerification[0].ok !== true ||
-      tamperedVerification[1].ok !== false ||
-      tamperedVerification[1].code !== DEMO_DUAL_RESPONSE_TAMPER_CODE
+      tamperedVerification[0]?.ok !== true ||
+      tamperedVerification[1]?.ok !== false ||
+      tamperedVerification[1]?.code !== DEMO_DUAL_RESPONSE_TAMPER_CODE
     ) {
       throw new Error(
         `demo fixture broken: dual-signed response segment gateway-signature ` +
@@ -9605,10 +9605,10 @@ async function fetchAddResponseSignatureResponse(): Promise<AddResponseSignature
       !verification.every(
         (r, i) =>
           r.ok &&
-          r.label === expected[i].label &&
-          r.keyId === expected[i].keyId &&
-          r.alg === expected[i].alg &&
-          r.nonce === expected[i].nonce,
+          r.label === expected[i]?.label &&
+          r.keyId === expected[i]?.keyId &&
+          r.alg === expected[i]?.alg &&
+          r.nonce === expected[i]?.nonce,
       )
     ) {
       throw new Error(
@@ -9619,9 +9619,9 @@ async function fetchAddResponseSignatureResponse(): Promise<AddResponseSignature
     }
     if (
       tamperedVerification.length !== 2 ||
-      tamperedVerification[0].ok !== true ||
-      tamperedVerification[1].ok !== false ||
-      tamperedVerification[1].code !== DEMO_ADD_RESPONSE_SIG_TAMPER_CODE
+      tamperedVerification[0]?.ok !== true ||
+      tamperedVerification[1]?.ok !== false ||
+      tamperedVerification[1]?.code !== DEMO_ADD_RESPONSE_SIG_TAMPER_CODE
     ) {
       throw new Error(
         `demo fixture broken: addResponseSignature segment gateway-signature ` +
@@ -11930,7 +11930,7 @@ export async function runDemo(): Promise<DemoResult> {
   // the hand-pinned DEMO_SIGNATURE_LABELS in set and wire order —
   // a mismatch throws instead of printing a misleading segment.
   const signatureLabels = listSignatureLabels(
-    dualSigned.headers["signature-input"],
+    dualSigned.headers["signature-input"]!,
   );
   if (
     signatureLabels.length !== DEMO_SIGNATURE_LABELS.length ||
@@ -11999,12 +11999,12 @@ export async function runDemo(): Promise<DemoResult> {
   if (
     requiredLabelsStrippedVerification.length !==
       DEMO_SIGNATURE_LABELS.length ||
-    requiredLabelsStrippedVerification[0].label !==
+    requiredLabelsStrippedVerification[0]?.label !==
       DEMO_SIGNATURE_LABELS[0] ||
-    !requiredLabelsStrippedVerification[0].ok ||
-    requiredLabelsStrippedVerification[1].label !== DEMO_GATEWAY_LABEL ||
-    requiredLabelsStrippedVerification[1].ok ||
-    requiredLabelsStrippedVerification[1].code !==
+    !requiredLabelsStrippedVerification[0]?.ok ||
+    requiredLabelsStrippedVerification[1]?.label !== DEMO_GATEWAY_LABEL ||
+    requiredLabelsStrippedVerification[1]?.ok ||
+    requiredLabelsStrippedVerification[1]?.code !==
       "MISSING_REQUIRED_LABEL"
   ) {
     throw new Error(
@@ -12041,15 +12041,15 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     throwAllVerification.length !== DEMO_SIGNATURE_LABELS.length ||
-    throwAllVerification[0].label !== DEMO_SIGNATURE_LABELS[0] ||
-    !throwAllVerification[0].ok ||
-    throwAllVerification[0].keyId !== DEMO_KEY_ID ||
-    throwAllVerification[0].alg !== "ed25519" ||
-    throwAllVerification[0].nonce !== DEMO_NONCE ||
-    throwAllVerification[1].label !== DEMO_GATEWAY_LABEL ||
-    !throwAllVerification[1].ok ||
-    throwAllVerification[1].keyId !== DEMO_GATEWAY_KEY_ID ||
-    throwAllVerification[1].alg !== "hmac-sha256"
+    throwAllVerification[0]?.label !== DEMO_SIGNATURE_LABELS[0] ||
+    !throwAllVerification[0]?.ok ||
+    throwAllVerification[0]?.keyId !== DEMO_KEY_ID ||
+    throwAllVerification[0]?.alg !== "ed25519" ||
+    throwAllVerification[0]?.nonce !== DEMO_NONCE ||
+    throwAllVerification[1]?.label !== DEMO_GATEWAY_LABEL ||
+    !throwAllVerification[1]?.ok ||
+    throwAllVerification[1]?.keyId !== DEMO_GATEWAY_KEY_ID ||
+    throwAllVerification[1]?.alg !== "hmac-sha256"
   ) {
     throw new Error(
       `demo fixture broken: verifyAllLabelsOrThrow on the dual-signed request ` +
@@ -12092,13 +12092,13 @@ export async function runDemo(): Promise<DemoResult> {
   if (
     throwAllTamperedVerification.length !==
       DEMO_SIGNATURE_LABELS.length ||
-    throwAllTamperedVerification[0].label !== DEMO_SIGNATURE_LABELS[0] ||
-    throwAllTamperedVerification[0].ok ||
-    throwAllTamperedVerification[0].code !==
+    throwAllTamperedVerification[0]?.label !== DEMO_SIGNATURE_LABELS[0] ||
+    throwAllTamperedVerification[0]?.ok ||
+    throwAllTamperedVerification[0]?.code !==
       DEMO_THROW_ALL_TAMPERED_CODE ||
-    throwAllTamperedVerification[1].label !== DEMO_GATEWAY_LABEL ||
-    throwAllTamperedVerification[1].ok ||
-    throwAllTamperedVerification[1].code !==
+    throwAllTamperedVerification[1]?.label !== DEMO_GATEWAY_LABEL ||
+    throwAllTamperedVerification[1]?.ok ||
+    throwAllTamperedVerification[1]?.code !==
       DEMO_THROW_ALL_TAMPERED_CODE
   ) {
     throw new Error(
@@ -12131,11 +12131,11 @@ export async function runDemo(): Promise<DemoResult> {
   // hand-pinned expectations — a mismatch throws instead of
   // printing a misleading segment.
   const dualSignatureInputLength = Buffer.byteLength(
-    dualSigned.headers["signature-input"],
+    dualSigned.headers["signature-input"]!,
     "utf8",
   );
   const dualSignatureLength = Buffer.byteLength(
-    dualSigned.headers["signature"],
+    dualSigned.headers["signature"]!,
     "utf8",
   );
   if (
@@ -12158,13 +12158,13 @@ export async function runDemo(): Promise<DemoResult> {
   if (
     perLabelInputLimitVerification.length !==
       DEMO_SIGNATURE_LABELS.length ||
-    perLabelInputLimitVerification[0].label !==
+    perLabelInputLimitVerification[0]?.label !==
       DEMO_SIGNATURE_LABELS[0] ||
-    perLabelInputLimitVerification[0].ok ||
-    perLabelInputLimitVerification[0].code !==
+    perLabelInputLimitVerification[0]?.ok ||
+    perLabelInputLimitVerification[0]?.code !==
       "SIGNATURE_INPUT_TOO_LARGE" ||
-    perLabelInputLimitVerification[1].label !== DEMO_GATEWAY_LABEL ||
-    !perLabelInputLimitVerification[1].ok
+    perLabelInputLimitVerification[1]?.label !== DEMO_GATEWAY_LABEL ||
+    !perLabelInputLimitVerification[1]?.ok
   ) {
     throw new Error(
       `demo fixture broken: per-label Signature-Input limit verification ` +
@@ -12181,13 +12181,13 @@ export async function runDemo(): Promise<DemoResult> {
   if (
     perLabelSignatureLimitVerification.length !==
       DEMO_SIGNATURE_LABELS.length ||
-    perLabelSignatureLimitVerification[0].label !==
+    perLabelSignatureLimitVerification[0]?.label !==
       DEMO_SIGNATURE_LABELS[0] ||
-    !perLabelSignatureLimitVerification[0].ok ||
-    perLabelSignatureLimitVerification[1].label !==
+    !perLabelSignatureLimitVerification[0]?.ok ||
+    perLabelSignatureLimitVerification[1]?.label !==
       DEMO_GATEWAY_LABEL ||
-    perLabelSignatureLimitVerification[1].ok ||
-    perLabelSignatureLimitVerification[1].code !==
+    perLabelSignatureLimitVerification[1]?.ok ||
+    perLabelSignatureLimitVerification[1]?.code !==
       "SIGNATURE_TOO_LARGE"
   ) {
     throw new Error(
@@ -12312,10 +12312,10 @@ export async function runDemo(): Promise<DemoResult> {
   // for the sha-1-shaped value) — a mismatch throws instead of
   // printing a misleading segment.
   const contentDigestAlg = contentDigestAlgOf(
-    signed.headers["content-digest"],
+    signed.headers["content-digest"]!,
   );
   const sha256ContentDigestAlg = contentDigestAlgOf(
-    sha256Signed.headers["content-digest"],
+    sha256Signed.headers["content-digest"]!,
   );
   const unrecognizedContentDigestAlg = contentDigestAlgOf(
     DEMO_UNRECOGNIZED_DIGEST_VALUE,
@@ -13405,9 +13405,9 @@ export async function runDemo(): Promise<DemoResult> {
     entries.length === DEMO_REPLAY_SNAPSHOT_ENTRIES.length &&
     entries.every(
       (entry, i) =>
-        entry[0] === DEMO_REPLAY_SNAPSHOT_ENTRIES[i][0] &&
-        entry[1] === DEMO_REPLAY_SNAPSHOT_ENTRIES[i][1] &&
-        entry[2] === DEMO_REPLAY_SNAPSHOT_ENTRIES[i][2],
+        entry[0] === DEMO_REPLAY_SNAPSHOT_ENTRIES[i]?.[0] &&
+        entry[1] === DEMO_REPLAY_SNAPSHOT_ENTRIES[i]?.[1] &&
+        entry[2] === DEMO_REPLAY_SNAPSHOT_ENTRIES[i]?.[2],
     );
   if (
     !replaySnapshotFirstVerification.ok ||
@@ -13673,7 +13673,7 @@ export async function runDemo(): Promise<DemoResult> {
   }
   if (
     resolvedComponents.some(
-      (r, i) => r.value !== DEMO_RESOLVE_COMPONENTS[i].expected,
+      (r, i) => r.value !== DEMO_RESOLVE_COMPONENTS[i]?.expected,
     ) ||
     resolveIllegalComponentError !== DEMO_RESOLVE_ILLEGAL_ERROR
   ) {
@@ -13790,6 +13790,10 @@ export async function runDemo(): Promise<DemoResult> {
   // the prefix differs between runs while its shape and
   // the rejection are stable.
   const signatureFieldValue = signed.headers["signature"];
+  if (signatureFieldValue === undefined)
+    throw new Error(
+      "demo fixture broken: signed request has no signature header",
+    );
   const signatureFieldBytes = parseSignatureField(
     signatureFieldValue,
     DEMO_SIGFIELD_LABEL,
@@ -17086,24 +17090,24 @@ export async function runDemo(): Promise<DemoResult> {
         ],
       ]) ||
     expectedKeyIdsMismatchVerification.length !== 2 ||
-    expectedKeyIdsMismatchVerification[0].ok !== true ||
-    expectedKeyIdsMismatchVerification[1].ok !== false ||
-    expectedKeyIdsMismatchVerification[1].code !==
+    expectedKeyIdsMismatchVerification[0]?.ok !== true ||
+    expectedKeyIdsMismatchVerification[1]?.ok !== false ||
+    expectedKeyIdsMismatchVerification[1]?.code !==
       DEMO_EXPECTED_KEY_IDS_MISMATCH_CODE ||
-    expectedKeyIdsMismatchVerification[1].reason !==
+    expectedKeyIdsMismatchVerification[1]?.reason !==
       DEMO_EXPECTED_KEY_IDS_MISMATCH_REASON ||
-    expectedKeyIdsMismatchVerification[1].keyId !==
+    expectedKeyIdsMismatchVerification[1]?.keyId !==
       DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID ||
     expectedKeyIdsFallbackVerification.length !== 2 ||
     expectedKeyIdsFallbackVerification.some((r) => !r.ok) ||
     expectedKeyIdsFallbackMismatchVerification.length !== 2 ||
-    expectedKeyIdsFallbackMismatchVerification[0].ok !== true ||
-    expectedKeyIdsFallbackMismatchVerification[1].ok !== false ||
-    expectedKeyIdsFallbackMismatchVerification[1].code !==
+    expectedKeyIdsFallbackMismatchVerification[0]?.ok !== true ||
+    expectedKeyIdsFallbackMismatchVerification[1]?.ok !== false ||
+    expectedKeyIdsFallbackMismatchVerification[1]?.code !==
       DEMO_EXPECTED_KEY_IDS_MISMATCH_CODE ||
-    expectedKeyIdsFallbackMismatchVerification[1].reason !==
+    expectedKeyIdsFallbackMismatchVerification[1]?.reason !==
       DEMO_EXPECTED_KEY_IDS_FALLBACK_MISMATCH_REASON ||
-    expectedKeyIdsFallbackMismatchVerification[1].keyId !==
+    expectedKeyIdsFallbackMismatchVerification[1]?.keyId !==
       DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID ||
     expectedKeyIdsEmptyError !== DEMO_EXPECTED_KEY_IDS_EMPTY_ERROR
   ) {
@@ -17210,26 +17214,26 @@ export async function runDemo(): Promise<DemoResult> {
   if (
     expectedTagsMatchVerification.length !== 2 ||
     expectedTagsMatchVerification.some((r) => !r.ok) ||
-    expectedTagsMatchVerification[0].tag !==
+    expectedTagsMatchVerification[0]?.tag !==
       DEMO_EXPECTED_TAGS_MERCHANT_TAG ||
-    expectedTagsMatchVerification[1].tag !==
+    expectedTagsMatchVerification[1]?.tag !==
       DEMO_EXPECTED_TAGS_GATEWAY_TAG ||
     expectedTagsMismatchVerification.length !== 2 ||
-    expectedTagsMismatchVerification[0].ok !== true ||
-    expectedTagsMismatchVerification[0].tag !==
+    expectedTagsMismatchVerification[0]?.ok !== true ||
+    expectedTagsMismatchVerification[0]?.tag !==
       DEMO_EXPECTED_TAGS_MERCHANT_TAG ||
-    expectedTagsMismatchVerification[1].ok !== false ||
-    expectedTagsMismatchVerification[1].code !==
+    expectedTagsMismatchVerification[1]?.ok !== false ||
+    expectedTagsMismatchVerification[1]?.code !==
       DEMO_EXPECTED_TAGS_MISMATCH_CODE ||
-    expectedTagsMismatchVerification[1].reason !==
+    expectedTagsMismatchVerification[1]?.reason !==
       DEMO_EXPECTED_TAGS_MISMATCH_REASON ||
-    expectedTagsMismatchVerification[1].tag !==
+    expectedTagsMismatchVerification[1]?.tag !==
       DEMO_EXPECTED_TAGS_GATEWAY_TAG ||
     expectedTagsFallbackVerification.length !== 2 ||
     expectedTagsFallbackVerification.some((r) => !r.ok) ||
-    expectedTagsFallbackVerification[0].tag !==
+    expectedTagsFallbackVerification[0]?.tag !==
       DEMO_EXPECTED_TAGS_MERCHANT_TAG ||
-    expectedTagsFallbackVerification[1].tag !==
+    expectedTagsFallbackVerification[1]?.tag !==
       DEMO_EXPECTED_TAGS_GATEWAY_TAG
   ) {
     throw new Error(
@@ -17359,13 +17363,13 @@ export async function runDemo(): Promise<DemoResult> {
         ],
       ]) ||
     keyResolversUnresolvedVerification.length !== 2 ||
-    keyResolversUnresolvedVerification[0].ok !== true ||
-    keyResolversUnresolvedVerification[1].ok !== false ||
-    keyResolversUnresolvedVerification[1].code !==
+    keyResolversUnresolvedVerification[0]?.ok !== true ||
+    keyResolversUnresolvedVerification[1]?.ok !== false ||
+    keyResolversUnresolvedVerification[1]?.code !==
       DEMO_KEY_RESOLVERS_UNRESOLVED_CODE ||
-    keyResolversUnresolvedVerification[1].reason !==
+    keyResolversUnresolvedVerification[1]?.reason !==
       DEMO_KEY_RESOLVERS_UNRESOLVED_REASON ||
-    keyResolversUnresolvedVerification[1].keyId !==
+    keyResolversUnresolvedVerification[1]?.keyId !==
       DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID ||
     keyResolversFallbackVerification.length !== 2 ||
     keyResolversFallbackVerification.some((r) => !r.ok) ||
@@ -17472,21 +17476,21 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     verifyAllResponseLabelsVerification.length !== 2 ||
-    verifyAllResponseLabelsVerification[0].label !==
+    verifyAllResponseLabelsVerification[0]?.label !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
-    !verifyAllResponseLabelsVerification[0].ok ||
-    verifyAllResponseLabelsVerification[0].keyId !==
+    !verifyAllResponseLabelsVerification[0]?.ok ||
+    verifyAllResponseLabelsVerification[0]?.keyId !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID ||
-    verifyAllResponseLabelsVerification[0].alg !== "ed25519" ||
-    verifyAllResponseLabelsVerification[0].nonce !==
+    verifyAllResponseLabelsVerification[0]?.alg !== "ed25519" ||
+    verifyAllResponseLabelsVerification[0]?.nonce !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_NONCE ||
-    verifyAllResponseLabelsVerification[1].label !==
+    verifyAllResponseLabelsVerification[1]?.label !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL ||
-    !verifyAllResponseLabelsVerification[1].ok ||
-    verifyAllResponseLabelsVerification[1].keyId !==
+    !verifyAllResponseLabelsVerification[1]?.ok ||
+    verifyAllResponseLabelsVerification[1]?.keyId !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_KEY_ID ||
-    verifyAllResponseLabelsVerification[1].alg !== "hmac-sha256" ||
-    verifyAllResponseLabelsVerification[1].nonce !==
+    verifyAllResponseLabelsVerification[1]?.alg !== "hmac-sha256" ||
+    verifyAllResponseLabelsVerification[1]?.nonce !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_NONCE
   ) {
     throw new Error(
@@ -17505,11 +17509,11 @@ export async function runDemo(): Promise<DemoResult> {
     );
   if (
     verifyAllResponseLabelsTamperedVerification.length !== 2 ||
-    verifyAllResponseLabelsTamperedVerification[0].ok ||
-    verifyAllResponseLabelsTamperedVerification[0].code !==
+    verifyAllResponseLabelsTamperedVerification[0]?.ok ||
+    verifyAllResponseLabelsTamperedVerification[0]?.code !==
       DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE ||
-    verifyAllResponseLabelsTamperedVerification[1].ok ||
-    verifyAllResponseLabelsTamperedVerification[1].code !==
+    verifyAllResponseLabelsTamperedVerification[1]?.ok ||
+    verifyAllResponseLabelsTamperedVerification[1]?.code !==
       DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE
   ) {
     throw new Error(
@@ -17549,21 +17553,21 @@ export async function runDemo(): Promise<DemoResult> {
     });
   if (
     verifyAllResponseLabelsRequiredVerification.length !== 2 ||
-    verifyAllResponseLabelsRequiredVerification[0].label !==
+    verifyAllResponseLabelsRequiredVerification[0]?.label !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
-    !verifyAllResponseLabelsRequiredVerification[0].ok ||
-    verifyAllResponseLabelsRequiredVerification[0].keyId !==
+    !verifyAllResponseLabelsRequiredVerification[0]?.ok ||
+    verifyAllResponseLabelsRequiredVerification[0]?.keyId !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID ||
-    verifyAllResponseLabelsRequiredVerification[0].alg !== "ed25519" ||
-    verifyAllResponseLabelsRequiredVerification[0].nonce !==
+    verifyAllResponseLabelsRequiredVerification[0]?.alg !== "ed25519" ||
+    verifyAllResponseLabelsRequiredVerification[0]?.nonce !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_NONCE ||
-    verifyAllResponseLabelsRequiredVerification[1].label !==
+    verifyAllResponseLabelsRequiredVerification[1]?.label !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL ||
-    !verifyAllResponseLabelsRequiredVerification[1].ok ||
-    verifyAllResponseLabelsRequiredVerification[1].keyId !==
+    !verifyAllResponseLabelsRequiredVerification[1]?.ok ||
+    verifyAllResponseLabelsRequiredVerification[1]?.keyId !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_KEY_ID ||
-    verifyAllResponseLabelsRequiredVerification[1].alg !== "hmac-sha256" ||
-    verifyAllResponseLabelsRequiredVerification[1].nonce !==
+    verifyAllResponseLabelsRequiredVerification[1]?.alg !== "hmac-sha256" ||
+    verifyAllResponseLabelsRequiredVerification[1]?.nonce !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_NONCE
   ) {
     throw new Error(
@@ -17590,13 +17594,13 @@ export async function runDemo(): Promise<DemoResult> {
     );
   if (
     verifyAllResponseLabelsRequiredStrippedVerification.length !== 2 ||
-    verifyAllResponseLabelsRequiredStrippedVerification[0].label !==
+    verifyAllResponseLabelsRequiredStrippedVerification[0]?.label !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
-    !verifyAllResponseLabelsRequiredStrippedVerification[0].ok ||
-    verifyAllResponseLabelsRequiredStrippedVerification[1].label !==
+    !verifyAllResponseLabelsRequiredStrippedVerification[0]?.ok ||
+    verifyAllResponseLabelsRequiredStrippedVerification[1]?.label !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL ||
-    verifyAllResponseLabelsRequiredStrippedVerification[1].ok ||
-    verifyAllResponseLabelsRequiredStrippedVerification[1].code !==
+    verifyAllResponseLabelsRequiredStrippedVerification[1]?.ok ||
+    verifyAllResponseLabelsRequiredStrippedVerification[1]?.code !==
       DEMO_VERIFY_ALL_RESPONSE_LABELS_REQUIRED_CODE
   ) {
     throw new Error(
@@ -17702,15 +17706,15 @@ export async function runDemo(): Promise<DemoResult> {
       DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
     verifyAllResponseLabelsOrThrowTamperedError.verifyResults === undefined ||
     verifyAllResponseLabelsOrThrowTamperedError.verifyResults.length !== 2 ||
-    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[0].label !==
+    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[0]?.label !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
-    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[0].ok ||
-    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[0].code !==
+    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[0]?.ok ||
+    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[0]?.code !==
       DEMO_GATEWAY_RESPONSE_TAMPER_CODE ||
-    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[1].label !==
+    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[1]?.label !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL ||
-    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[1].ok ||
-    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[1].code !==
+    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[1]?.ok ||
+    verifyAllResponseLabelsOrThrowTamperedError.verifyResults[1]?.code !==
       DEMO_GATEWAY_RESPONSE_TAMPER_CODE
   ) {
     throw new Error(
@@ -17736,15 +17740,15 @@ export async function runDemo(): Promise<DemoResult> {
     );
   if (
     verifyAllResponseLabelsOrThrowTamperedVerification.length !== 2 ||
-    verifyAllResponseLabelsOrThrowTamperedVerification[0].label !==
+    verifyAllResponseLabelsOrThrowTamperedVerification[0]?.label !==
       DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
-    verifyAllResponseLabelsOrThrowTamperedVerification[0].ok ||
-    verifyAllResponseLabelsOrThrowTamperedVerification[0].code !==
+    verifyAllResponseLabelsOrThrowTamperedVerification[0]?.ok ||
+    verifyAllResponseLabelsOrThrowTamperedVerification[0]?.code !==
       DEMO_GATEWAY_RESPONSE_TAMPER_CODE ||
-    verifyAllResponseLabelsOrThrowTamperedVerification[1].label !==
+    verifyAllResponseLabelsOrThrowTamperedVerification[1]?.label !==
       DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL ||
-    verifyAllResponseLabelsOrThrowTamperedVerification[1].ok ||
-    verifyAllResponseLabelsOrThrowTamperedVerification[1].code !==
+    verifyAllResponseLabelsOrThrowTamperedVerification[1]?.ok ||
+    verifyAllResponseLabelsOrThrowTamperedVerification[1]?.code !==
       DEMO_GATEWAY_RESPONSE_TAMPER_CODE
   ) {
     throw new Error(
@@ -19059,19 +19063,19 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     clockSkewByLabelVerification.length !== 2 ||
-    clockSkewByLabelVerification[0].label !==
+    clockSkewByLabelVerification[0]?.label !==
       DEMO_CLOCK_SKEW_BY_LABEL_MERCHANT_LABEL ||
-    clockSkewByLabelVerification[0].ok !== false ||
-    clockSkewByLabelVerification[0].code !==
+    clockSkewByLabelVerification[0]?.ok !== false ||
+    clockSkewByLabelVerification[0]?.code !==
       DEMO_CLOCK_SKEW_BY_LABEL_REJECT_CODE ||
-    clockSkewByLabelVerification[0].reason !==
+    clockSkewByLabelVerification[0]?.reason !==
       DEMO_CLOCK_SKEW_BY_LABEL_REJECT_REASON ||
-    clockSkewByLabelVerification[0].keyId !==
+    clockSkewByLabelVerification[0]?.keyId !==
       DEMO_CLOCK_SKEW_BY_LABEL_MERCHANT_KEY_ID ||
-    clockSkewByLabelVerification[1].label !==
+    clockSkewByLabelVerification[1]?.label !==
       DEMO_CLOCK_SKEW_BY_LABEL_GATEWAY_LABEL ||
-    clockSkewByLabelVerification[1].ok !== true ||
-    clockSkewByLabelVerification[1].keyId !==
+    clockSkewByLabelVerification[1]?.ok !== true ||
+    clockSkewByLabelVerification[1]?.keyId !==
       DEMO_CLOCK_SKEW_BY_LABEL_GATEWAY_KEY_ID
   ) {
     throw new Error(
@@ -19166,19 +19170,19 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     expiredToleranceByLabelVerification.length !== 2 ||
-    expiredToleranceByLabelVerification[0].label !==
+    expiredToleranceByLabelVerification[0]?.label !==
       DEMO_EXPIRED_TOLERANCE_BY_LABEL_MERCHANT_LABEL ||
-    expiredToleranceByLabelVerification[0].ok !== false ||
-    expiredToleranceByLabelVerification[0].code !==
+    expiredToleranceByLabelVerification[0]?.ok !== false ||
+    expiredToleranceByLabelVerification[0]?.code !==
       DEMO_EXPIRED_TOLERANCE_BY_LABEL_REJECT_CODE ||
-    expiredToleranceByLabelVerification[0].reason !==
+    expiredToleranceByLabelVerification[0]?.reason !==
       DEMO_EXPIRED_TOLERANCE_BY_LABEL_REJECT_REASON ||
-    expiredToleranceByLabelVerification[0].keyId !==
+    expiredToleranceByLabelVerification[0]?.keyId !==
       DEMO_EXPIRED_TOLERANCE_BY_LABEL_MERCHANT_KEY_ID ||
-    expiredToleranceByLabelVerification[1].label !==
+    expiredToleranceByLabelVerification[1]?.label !==
       DEMO_EXPIRED_TOLERANCE_BY_LABEL_GATEWAY_LABEL ||
-    expiredToleranceByLabelVerification[1].ok !== true ||
-    expiredToleranceByLabelVerification[1].keyId !==
+    expiredToleranceByLabelVerification[1]?.ok !== true ||
+    expiredToleranceByLabelVerification[1]?.keyId !==
       DEMO_EXPIRED_TOLERANCE_BY_LABEL_GATEWAY_KEY_ID
   ) {
     throw new Error(
@@ -19290,30 +19294,30 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     requiredComponentsByLabelVerification.length !== 2 ||
-    requiredComponentsByLabelVerification[0].label !==
+    requiredComponentsByLabelVerification[0]?.label !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_LABEL ||
-    requiredComponentsByLabelVerification[0].ok !== true ||
-    requiredComponentsByLabelVerification[0].keyId !==
+    requiredComponentsByLabelVerification[0]?.ok !== true ||
+    requiredComponentsByLabelVerification[0]?.keyId !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_KEY_ID ||
-    requiredComponentsByLabelVerification[1].label !==
+    requiredComponentsByLabelVerification[1]?.label !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_GATEWAY_LABEL ||
-    requiredComponentsByLabelVerification[1].ok !== false ||
-    requiredComponentsByLabelVerification[1].code !==
+    requiredComponentsByLabelVerification[1]?.ok !== false ||
+    requiredComponentsByLabelVerification[1]?.code !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_REJECT_CODE ||
-    requiredComponentsByLabelVerification[1].reason !==
+    requiredComponentsByLabelVerification[1]?.reason !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_REJECT_REASON ||
-    requiredComponentsByLabelVerification[1].keyId !==
+    requiredComponentsByLabelVerification[1]?.keyId !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_GATEWAY_KEY_ID ||
     requiredComponentsByLabelOverrideVerification.length !== 2 ||
-    requiredComponentsByLabelOverrideVerification[0].label !==
+    requiredComponentsByLabelOverrideVerification[0]?.label !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_LABEL ||
-    requiredComponentsByLabelOverrideVerification[0].ok !== true ||
-    requiredComponentsByLabelOverrideVerification[0].keyId !==
+    requiredComponentsByLabelOverrideVerification[0]?.ok !== true ||
+    requiredComponentsByLabelOverrideVerification[0]?.keyId !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_KEY_ID ||
-    requiredComponentsByLabelOverrideVerification[1].label !==
+    requiredComponentsByLabelOverrideVerification[1]?.label !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_GATEWAY_LABEL ||
-    requiredComponentsByLabelOverrideVerification[1].ok !== true ||
-    requiredComponentsByLabelOverrideVerification[1].keyId !==
+    requiredComponentsByLabelOverrideVerification[1]?.ok !== true ||
+    requiredComponentsByLabelOverrideVerification[1]?.keyId !==
       DEMO_REQUIRED_COMPONENTS_BY_LABEL_GATEWAY_KEY_ID
   ) {
     throw new Error(
@@ -19458,34 +19462,34 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     algFallbackByLabelVerification.length !== 2 ||
-    algFallbackByLabelVerification[0].label !==
+    algFallbackByLabelVerification[0]?.label !==
       DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_LABEL ||
-    algFallbackByLabelVerification[0].ok !== true ||
-    algFallbackByLabelVerification[0].alg !==
+    algFallbackByLabelVerification[0]?.ok !== true ||
+    algFallbackByLabelVerification[0]?.alg !==
       DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_ALG ||
-    algFallbackByLabelVerification[0].keyId !==
+    algFallbackByLabelVerification[0]?.keyId !==
       DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_KEY_ID ||
-    algFallbackByLabelVerification[1].label !==
+    algFallbackByLabelVerification[1]?.label !==
       DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_LABEL ||
-    algFallbackByLabelVerification[1].ok !== false ||
-    algFallbackByLabelVerification[1].code !==
+    algFallbackByLabelVerification[1]?.ok !== false ||
+    algFallbackByLabelVerification[1]?.code !==
       DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_REJECT_CODE ||
-    algFallbackByLabelVerification[1].reason !==
+    algFallbackByLabelVerification[1]?.reason !==
       DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_REJECT_REASON ||
     algFallbackByLabelGlobalVerification.length !== 2 ||
-    algFallbackByLabelGlobalVerification[0].label !==
+    algFallbackByLabelGlobalVerification[0]?.label !==
       DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_LABEL ||
-    algFallbackByLabelGlobalVerification[0].ok !== true ||
-    algFallbackByLabelGlobalVerification[0].alg !==
+    algFallbackByLabelGlobalVerification[0]?.ok !== true ||
+    algFallbackByLabelGlobalVerification[0]?.alg !==
       DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_ALG ||
-    algFallbackByLabelGlobalVerification[0].keyId !==
+    algFallbackByLabelGlobalVerification[0]?.keyId !==
       DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_KEY_ID ||
-    algFallbackByLabelGlobalVerification[1].label !==
+    algFallbackByLabelGlobalVerification[1]?.label !==
       DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_LABEL ||
-    algFallbackByLabelGlobalVerification[1].ok !== true ||
-    algFallbackByLabelGlobalVerification[1].alg !==
+    algFallbackByLabelGlobalVerification[1]?.ok !== true ||
+    algFallbackByLabelGlobalVerification[1]?.alg !==
       DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_ALG ||
-    algFallbackByLabelGlobalVerification[1].keyId !==
+    algFallbackByLabelGlobalVerification[1]?.keyId !==
       DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_KEY_ID
   ) {
     throw new Error(
@@ -19626,53 +19630,53 @@ export async function runDemo(): Promise<DemoResult> {
     replayCacheByLabelPreseed.ok !== true ||
     replayCacheByLabelPreseed.nonce !== DEMO_REPLAY_CACHE_BY_LABEL_NONCE ||
     replayCacheByLabelVerification.length !== 2 ||
-    replayCacheByLabelVerification[0].label !==
+    replayCacheByLabelVerification[0]?.label !==
       DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_LABEL ||
-    replayCacheByLabelVerification[0].ok !== false ||
-    replayCacheByLabelVerification[0].code !==
+    replayCacheByLabelVerification[0]?.ok !== false ||
+    replayCacheByLabelVerification[0]?.code !==
       DEMO_REPLAY_CACHE_BY_LABEL_REJECT_CODE ||
-    replayCacheByLabelVerification[0].reason !==
+    replayCacheByLabelVerification[0]?.reason !==
       DEMO_REPLAY_CACHE_BY_LABEL_REJECT_REASON ||
-    replayCacheByLabelVerification[0].keyId !==
+    replayCacheByLabelVerification[0]?.keyId !==
       DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_KEY_ID ||
-    replayCacheByLabelVerification[0].nonce !==
+    replayCacheByLabelVerification[0]?.nonce !==
       DEMO_REPLAY_CACHE_BY_LABEL_NONCE ||
-    replayCacheByLabelVerification[1].label !==
+    replayCacheByLabelVerification[1]?.label !==
       DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_LABEL ||
-    replayCacheByLabelVerification[1].ok !== true ||
-    replayCacheByLabelVerification[1].keyId !==
+    replayCacheByLabelVerification[1]?.ok !== true ||
+    replayCacheByLabelVerification[1]?.keyId !==
       DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_KEY_ID ||
-    replayCacheByLabelVerification[1].nonce !==
+    replayCacheByLabelVerification[1]?.nonce !==
       DEMO_REPLAY_CACHE_BY_LABEL_NONCE ||
     replayCacheByLabelGlobalVerification.length !== 2 ||
-    replayCacheByLabelGlobalVerification[0].label !==
+    replayCacheByLabelGlobalVerification[0]?.label !==
       DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_LABEL ||
-    replayCacheByLabelGlobalVerification[0].ok !== true ||
-    replayCacheByLabelGlobalVerification[0].keyId !==
+    replayCacheByLabelGlobalVerification[0]?.ok !== true ||
+    replayCacheByLabelGlobalVerification[0]?.keyId !==
       DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_KEY_ID ||
-    replayCacheByLabelGlobalVerification[1].label !==
+    replayCacheByLabelGlobalVerification[1]?.label !==
       DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_LABEL ||
-    replayCacheByLabelGlobalVerification[1].ok !== true ||
-    replayCacheByLabelGlobalVerification[1].keyId !==
+    replayCacheByLabelGlobalVerification[1]?.ok !== true ||
+    replayCacheByLabelGlobalVerification[1]?.keyId !==
       DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_KEY_ID ||
     replayCacheByLabelGlobalSecondVerification.length !== 2 ||
-    replayCacheByLabelGlobalSecondVerification[0].label !==
+    replayCacheByLabelGlobalSecondVerification[0]?.label !==
       DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_LABEL ||
-    replayCacheByLabelGlobalSecondVerification[0].ok !== false ||
-    replayCacheByLabelGlobalSecondVerification[0].code !==
+    replayCacheByLabelGlobalSecondVerification[0]?.ok !== false ||
+    replayCacheByLabelGlobalSecondVerification[0]?.code !==
       DEMO_REPLAY_CACHE_BY_LABEL_REJECT_CODE ||
-    replayCacheByLabelGlobalSecondVerification[0].reason !==
+    replayCacheByLabelGlobalSecondVerification[0]?.reason !==
       DEMO_REPLAY_CACHE_BY_LABEL_REJECT_REASON ||
-    replayCacheByLabelGlobalSecondVerification[0].keyId !==
+    replayCacheByLabelGlobalSecondVerification[0]?.keyId !==
       DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_KEY_ID ||
-    replayCacheByLabelGlobalSecondVerification[1].label !==
+    replayCacheByLabelGlobalSecondVerification[1]?.label !==
       DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_LABEL ||
-    replayCacheByLabelGlobalSecondVerification[1].ok !== false ||
-    replayCacheByLabelGlobalSecondVerification[1].code !==
+    replayCacheByLabelGlobalSecondVerification[1]?.ok !== false ||
+    replayCacheByLabelGlobalSecondVerification[1]?.code !==
       DEMO_REPLAY_CACHE_BY_LABEL_REJECT_CODE ||
-    replayCacheByLabelGlobalSecondVerification[1].reason !==
+    replayCacheByLabelGlobalSecondVerification[1]?.reason !==
       DEMO_REPLAY_CACHE_BY_LABEL_REJECT_REASON ||
-    replayCacheByLabelGlobalSecondVerification[1].keyId !==
+    replayCacheByLabelGlobalSecondVerification[1]?.keyId !==
       DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_KEY_ID
   ) {
     throw new Error(
@@ -19787,16 +19791,16 @@ export async function runDemo(): Promise<DemoResult> {
   const customNonceStoreSignatureField =
     customNonceStoreSignedC.headers["signature"];
   const customNonceStoreSignatureMatch =
-    /^sig1=:(.+):$/.exec(customNonceStoreSignatureField);
+    /^sig1=:(.+):$/.exec(customNonceStoreSignatureField!);
   if (!customNonceStoreSignatureMatch)
     throw new Error(
       `demo fixture broken: custom NonceStore segment's C signature has unexpected shape ${JSON.stringify(customNonceStoreSignatureField)}`,
     );
   const customNonceStoreForgedBytes = Buffer.from(
-    customNonceStoreSignatureMatch[1],
+    customNonceStoreSignatureMatch[1]!,
     "base64",
   );
-  customNonceStoreForgedBytes[customNonceStoreForgedBytes.length - 1] ^= 0xff;
+  customNonceStoreForgedBytes[customNonceStoreForgedBytes.length - 1]! ^= 0xff;
   const customNonceStoreForgedC: SignedHttpRequest = {
     ...customNonceStoreSignedC,
     headers: {
@@ -19961,34 +19965,34 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     maxSignatureAgeByLabelVerification.length !== 2 ||
-    maxSignatureAgeByLabelVerification[0].label !==
+    maxSignatureAgeByLabelVerification[0]?.label !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_MERCHANT_LABEL ||
-    maxSignatureAgeByLabelVerification[0].ok !== false ||
-    maxSignatureAgeByLabelVerification[0].code !==
+    maxSignatureAgeByLabelVerification[0]?.ok !== false ||
+    maxSignatureAgeByLabelVerification[0]?.code !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_CODE ||
-    maxSignatureAgeByLabelVerification[0].reason !==
+    maxSignatureAgeByLabelVerification[0]?.reason !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_REASON ||
-    maxSignatureAgeByLabelVerification[0].keyId !==
+    maxSignatureAgeByLabelVerification[0]?.keyId !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_MERCHANT_KEY_ID ||
-    maxSignatureAgeByLabelVerification[1].label !==
+    maxSignatureAgeByLabelVerification[1]?.label !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_GATEWAY_LABEL ||
-    maxSignatureAgeByLabelVerification[1].ok !== true ||
-    maxSignatureAgeByLabelVerification[1].keyId !==
+    maxSignatureAgeByLabelVerification[1]?.ok !== true ||
+    maxSignatureAgeByLabelVerification[1]?.keyId !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_GATEWAY_KEY_ID ||
     maxSignatureAgeByLabelFallbackVerification.length !== 2 ||
-    maxSignatureAgeByLabelFallbackVerification[0].label !==
+    maxSignatureAgeByLabelFallbackVerification[0]?.label !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_MERCHANT_LABEL ||
-    maxSignatureAgeByLabelFallbackVerification[0].ok !== false ||
-    maxSignatureAgeByLabelFallbackVerification[0].code !==
+    maxSignatureAgeByLabelFallbackVerification[0]?.ok !== false ||
+    maxSignatureAgeByLabelFallbackVerification[0]?.code !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_CODE ||
-    maxSignatureAgeByLabelFallbackVerification[0].reason !==
+    maxSignatureAgeByLabelFallbackVerification[0]?.reason !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_REASON ||
-    maxSignatureAgeByLabelFallbackVerification[0].keyId !==
+    maxSignatureAgeByLabelFallbackVerification[0]?.keyId !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_MERCHANT_KEY_ID ||
-    maxSignatureAgeByLabelFallbackVerification[1].label !==
+    maxSignatureAgeByLabelFallbackVerification[1]?.label !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_GATEWAY_LABEL ||
-    maxSignatureAgeByLabelFallbackVerification[1].ok !== true ||
-    maxSignatureAgeByLabelFallbackVerification[1].keyId !==
+    maxSignatureAgeByLabelFallbackVerification[1]?.ok !== true ||
+    maxSignatureAgeByLabelFallbackVerification[1]?.keyId !==
       DEMO_MAX_SIGNATURE_AGE_BY_LABEL_GATEWAY_KEY_ID
   ) {
     throw new Error(
@@ -21070,28 +21074,28 @@ export async function runDemo(): Promise<DemoResult> {
   );
   if (
     sfTypesByLabelTokenVerification.length !== 2 ||
-    sfTypesByLabelTokenVerification[0].label !==
+    sfTypesByLabelTokenVerification[0]?.label !==
       DEMO_SF_TYPES_BY_LABEL_MERCHANT_LABEL ||
-    sfTypesByLabelTokenVerification[0].ok !== true ||
-    sfTypesByLabelTokenVerification[0].keyId !==
+    sfTypesByLabelTokenVerification[0]?.ok !== true ||
+    sfTypesByLabelTokenVerification[0]?.keyId !==
       DEMO_SF_TYPES_BY_LABEL_MERCHANT_KEY_ID ||
-    sfTypesByLabelTokenVerification[1].label !==
+    sfTypesByLabelTokenVerification[1]?.label !==
       DEMO_SF_TYPES_BY_LABEL_GATEWAY_LABEL ||
-    sfTypesByLabelTokenVerification[1].ok !== true ||
-    sfTypesByLabelTokenVerification[1].keyId !==
+    sfTypesByLabelTokenVerification[1]?.ok !== true ||
+    sfTypesByLabelTokenVerification[1]?.keyId !==
       DEMO_SF_TYPES_BY_LABEL_GATEWAY_KEY_ID ||
     sfTypesByLabelMismatchVerification.length !== 2 ||
-    sfTypesByLabelMismatchVerification[0].label !==
+    sfTypesByLabelMismatchVerification[0]?.label !==
       DEMO_SF_TYPES_BY_LABEL_MERCHANT_LABEL ||
-    sfTypesByLabelMismatchVerification[0].ok !== true ||
-    sfTypesByLabelMismatchVerification[0].keyId !==
+    sfTypesByLabelMismatchVerification[0]?.ok !== true ||
+    sfTypesByLabelMismatchVerification[0]?.keyId !==
       DEMO_SF_TYPES_BY_LABEL_MERCHANT_KEY_ID ||
-    sfTypesByLabelMismatchVerification[1].label !==
+    sfTypesByLabelMismatchVerification[1]?.label !==
       DEMO_SF_TYPES_BY_LABEL_GATEWAY_LABEL ||
-    sfTypesByLabelMismatchVerification[1].ok !== false ||
-    sfTypesByLabelMismatchVerification[1].code !==
+    sfTypesByLabelMismatchVerification[1]?.ok !== false ||
+    sfTypesByLabelMismatchVerification[1]?.code !==
       DEMO_SF_TYPES_BY_LABEL_REJECT_CODE ||
-    sfTypesByLabelMismatchVerification[1].reason !==
+    sfTypesByLabelMismatchVerification[1]?.reason !==
       DEMO_SF_TYPES_BY_LABEL_REJECT_REASON
   ) {
     throw new Error(
@@ -22537,40 +22541,40 @@ export async function runDemo(): Promise<DemoResult> {
     "",
     "Per-label keyid pinning: verifyAllLabels' expectedKeyIds option pins each label's keyid independently (key-confusion defense when the merchant and the gateway use different key ids) — a label missing from the map falls back to the global expectedKeyId, and a malformed map value is a caller configuration error thrown before any verification runs",
     expectedKeyIdsMatchVerification.every((r) => r.ok)
-      ? `All pins match: dual-signed request verified with expectedKeyIds merchant="${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}", gateway="${DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID}": merchant OK (label ${expectedKeyIdsMatchVerification[0].label}, keyid="${expectedKeyIdsMatchVerification[0].keyId}", alg="${expectedKeyIdsMatchVerification[0].alg}"), gateway OK (label ${expectedKeyIdsMatchVerification[1].label}, keyid="${expectedKeyIdsMatchVerification[1].keyId}", alg="${expectedKeyIdsMatchVerification[1].alg}")`
-      : `All pins match: dual-signed request verified with expectedKeyIds merchant="${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}", gateway="${DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID}": FAILED (merchant ${expectedKeyIdsMatchVerification[0].ok ? "OK" : `code ${expectedKeyIdsMatchVerification[0].code}: ${expectedKeyIdsMatchVerification[0].reason}`}, gateway ${expectedKeyIdsMatchVerification[1].ok ? "OK" : `code ${expectedKeyIdsMatchVerification[1].code}: ${expectedKeyIdsMatchVerification[1].reason}`})`,
-    expectedKeyIdsMismatchVerification[1].ok
+      ? `All pins match: dual-signed request verified with expectedKeyIds merchant="${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}", gateway="${DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID}": merchant OK (label ${expectedKeyIdsMatchVerification[0]?.label}, keyid="${expectedKeyIdsMatchVerification[0]?.keyId}", alg="${expectedKeyIdsMatchVerification[0]?.alg}"), gateway OK (label ${expectedKeyIdsMatchVerification[1]?.label}, keyid="${expectedKeyIdsMatchVerification[1]?.keyId}", alg="${expectedKeyIdsMatchVerification[1]?.alg}")`
+      : `All pins match: dual-signed request verified with expectedKeyIds merchant="${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}", gateway="${DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID}": FAILED (merchant ${expectedKeyIdsMatchVerification[0]?.ok ? "OK" : `code ${expectedKeyIdsMatchVerification[0]?.code}: ${expectedKeyIdsMatchVerification[0]?.reason}`}, gateway ${expectedKeyIdsMatchVerification[1]?.ok ? "OK" : `code ${expectedKeyIdsMatchVerification[1]?.code}: ${expectedKeyIdsMatchVerification[1]?.reason}`})`,
+    expectedKeyIdsMismatchVerification[1]?.ok
       ? `Gateway pin wrong: the same request verified with the gateway label pinned to "${DEMO_EXPECTED_KEY_IDS_GATEWAY_WRONG_KEY_ID}": gateway OK (unexpected — the wrong pin was not rejected), merchant OK`
-      : `Gateway pin wrong: the same request verified with the gateway label pinned to "${DEMO_EXPECTED_KEY_IDS_GATEWAY_WRONG_KEY_ID}": gateway FAILED (code ${expectedKeyIdsMismatchVerification[1].code}: ${expectedKeyIdsMismatchVerification[1].reason}), merchant still OK (label ${expectedKeyIdsMismatchVerification[0].label}, keyid="${expectedKeyIdsMismatchVerification[0].keyId}", alg="${expectedKeyIdsMismatchVerification[0].alg}")`,
+      : `Gateway pin wrong: the same request verified with the gateway label pinned to "${DEMO_EXPECTED_KEY_IDS_GATEWAY_WRONG_KEY_ID}": gateway FAILED (code ${expectedKeyIdsMismatchVerification[1]?.code}: ${expectedKeyIdsMismatchVerification[1]?.reason}), merchant still OK (label ${expectedKeyIdsMismatchVerification[0]?.label}, keyid="${expectedKeyIdsMismatchVerification[0]?.keyId}", alg="${expectedKeyIdsMismatchVerification[0]?.alg}")`,
     expectedKeyIdsFallbackVerification.every((r) => r.ok)
-      ? `Missing label falls back: the same request verified with expectedKeyIds naming only gateway and the global expectedKeyId "${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}": merchant OK (label ${expectedKeyIdsFallbackVerification[0].label}, keyid="${expectedKeyIdsFallbackVerification[0].keyId}", alg="${expectedKeyIdsFallbackVerification[0].alg}") via the global fallback, gateway OK (label ${expectedKeyIdsFallbackVerification[1].label}, keyid="${expectedKeyIdsFallbackVerification[1].keyId}", alg="${expectedKeyIdsFallbackVerification[1].alg}")`
-      : `Missing label falls back: the same request verified with expectedKeyIds naming only gateway and the global expectedKeyId "${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}": FAILED (merchant ${expectedKeyIdsFallbackVerification[0].ok ? "OK" : `code ${expectedKeyIdsFallbackVerification[0].code}: ${expectedKeyIdsFallbackVerification[0].reason}`}, gateway ${expectedKeyIdsFallbackVerification[1].ok ? "OK" : `code ${expectedKeyIdsFallbackVerification[1].code}: ${expectedKeyIdsFallbackVerification[1].reason}`})`,
-    expectedKeyIdsFallbackMismatchVerification[1].ok
+      ? `Missing label falls back: the same request verified with expectedKeyIds naming only gateway and the global expectedKeyId "${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}": merchant OK (label ${expectedKeyIdsFallbackVerification[0]?.label}, keyid="${expectedKeyIdsFallbackVerification[0]?.keyId}", alg="${expectedKeyIdsFallbackVerification[0]?.alg}") via the global fallback, gateway OK (label ${expectedKeyIdsFallbackVerification[1]?.label}, keyid="${expectedKeyIdsFallbackVerification[1]?.keyId}", alg="${expectedKeyIdsFallbackVerification[1]?.alg}")`
+      : `Missing label falls back: the same request verified with expectedKeyIds naming only gateway and the global expectedKeyId "${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}": FAILED (merchant ${expectedKeyIdsFallbackVerification[0]?.ok ? "OK" : `code ${expectedKeyIdsFallbackVerification[0]?.code}: ${expectedKeyIdsFallbackVerification[0]?.reason}`}, gateway ${expectedKeyIdsFallbackVerification[1]?.ok ? "OK" : `code ${expectedKeyIdsFallbackVerification[1]?.code}: ${expectedKeyIdsFallbackVerification[1]?.reason}`})`,
+    expectedKeyIdsFallbackMismatchVerification[1]?.ok
       ? `Empty map falls back for every label: the same request verified with an empty expectedKeyIds map and the global expectedKeyId "${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}": gateway OK (unexpected — the global pin was not applied to it), merchant OK`
-      : `Empty map falls back for every label: the same request verified with an empty expectedKeyIds map and the global expectedKeyId "${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}": gateway FAILED (code ${expectedKeyIdsFallbackMismatchVerification[1].code}: ${expectedKeyIdsFallbackMismatchVerification[1].reason}), merchant still OK (label ${expectedKeyIdsFallbackMismatchVerification[0].label}, keyid="${expectedKeyIdsFallbackMismatchVerification[0].keyId}", alg="${expectedKeyIdsFallbackMismatchVerification[0].alg}")`,
+      : `Empty map falls back for every label: the same request verified with an empty expectedKeyIds map and the global expectedKeyId "${DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID}": gateway FAILED (code ${expectedKeyIdsFallbackMismatchVerification[1]?.code}: ${expectedKeyIdsFallbackMismatchVerification[1]?.reason}), merchant still OK (label ${expectedKeyIdsFallbackMismatchVerification[0]?.label}, keyid="${expectedKeyIdsFallbackMismatchVerification[0]?.keyId}", alg="${expectedKeyIdsFallbackMismatchVerification[0]?.alg}")`,
     `Empty pin value: the same request verified with expectedKeyIds merchant set to an empty string: rejected with configuration error "${expectedKeyIdsEmptyError}"`,
     "",
     "Per-label application tags: verifyAllLabels' expectedTags option pins each label's tag independently (cross-protocol replay defense when the merchant signs for payment initiation and the gateway for the settlement webhook) — a label missing from the map falls back to the global expectedTag",
     expectedTagsMatchVerification.every((r) => r.ok)
-      ? `All pins match: dual-signed request verified with expectedTags merchant="${DEMO_EXPECTED_TAGS_MERCHANT_TAG}", gateway="${DEMO_EXPECTED_TAGS_GATEWAY_TAG}": merchant OK (label ${expectedTagsMatchVerification[0].label}, tag="${expectedTagsMatchVerification[0].tag}", alg="ed25519"), gateway OK (label ${expectedTagsMatchVerification[1].label}, tag="${expectedTagsMatchVerification[1].tag}", alg="ed25519")`
-      : `All pins match: dual-signed request verified with expectedTags merchant="${DEMO_EXPECTED_TAGS_MERCHANT_TAG}", gateway="${DEMO_EXPECTED_TAGS_GATEWAY_TAG}": FAILED (merchant ${expectedTagsMatchVerification[0].ok ? "OK" : `code ${expectedTagsMatchVerification[0].code}: ${expectedTagsMatchVerification[0].reason}`}, gateway ${expectedTagsMatchVerification[1].ok ? "OK" : `code ${expectedTagsMatchVerification[1].code}: ${expectedTagsMatchVerification[1].reason}`})`,
-    expectedTagsMismatchVerification[1].ok
+      ? `All pins match: dual-signed request verified with expectedTags merchant="${DEMO_EXPECTED_TAGS_MERCHANT_TAG}", gateway="${DEMO_EXPECTED_TAGS_GATEWAY_TAG}": merchant OK (label ${expectedTagsMatchVerification[0]?.label}, tag="${expectedTagsMatchVerification[0]?.tag}", alg="ed25519"), gateway OK (label ${expectedTagsMatchVerification[1]?.label}, tag="${expectedTagsMatchVerification[1]?.tag}", alg="ed25519")`
+      : `All pins match: dual-signed request verified with expectedTags merchant="${DEMO_EXPECTED_TAGS_MERCHANT_TAG}", gateway="${DEMO_EXPECTED_TAGS_GATEWAY_TAG}": FAILED (merchant ${expectedTagsMatchVerification[0]?.ok ? "OK" : `code ${expectedTagsMatchVerification[0]?.code}: ${expectedTagsMatchVerification[0]?.reason}`}, gateway ${expectedTagsMatchVerification[1]?.ok ? "OK" : `code ${expectedTagsMatchVerification[1]?.code}: ${expectedTagsMatchVerification[1]?.reason}`})`,
+    expectedTagsMismatchVerification[1]?.ok
       ? `Gateway pin wrong: the same request verified with the gateway label pinned to "${DEMO_EXPECTED_TAGS_GATEWAY_WRONG_TAG}": gateway OK (unexpected — the wrong pin was not rejected), merchant OK`
-      : `Gateway pin wrong: the same request verified with the gateway label pinned to "${DEMO_EXPECTED_TAGS_GATEWAY_WRONG_TAG}": gateway FAILED (code ${expectedTagsMismatchVerification[1].code}: ${expectedTagsMismatchVerification[1].reason}), merchant still OK (label ${expectedTagsMismatchVerification[0].label}, tag="${expectedTagsMismatchVerification[0].tag}", alg="ed25519")`,
+      : `Gateway pin wrong: the same request verified with the gateway label pinned to "${DEMO_EXPECTED_TAGS_GATEWAY_WRONG_TAG}": gateway FAILED (code ${expectedTagsMismatchVerification[1]?.code}: ${expectedTagsMismatchVerification[1]?.reason}), merchant still OK (label ${expectedTagsMismatchVerification[0]?.label}, tag="${expectedTagsMismatchVerification[0]?.tag}", alg="ed25519")`,
     expectedTagsFallbackVerification.every((r) => r.ok)
-      ? `Missing label falls back: the same request verified with expectedTags naming only gateway and the global expectedTag "${DEMO_EXPECTED_TAGS_MERCHANT_TAG}": merchant OK (label ${expectedTagsFallbackVerification[0].label}, tag="${expectedTagsFallbackVerification[0].tag}", alg="ed25519") via the global fallback, gateway OK (label ${expectedTagsFallbackVerification[1].label}, tag="${expectedTagsFallbackVerification[1].tag}", alg="ed25519")`
-      : `Missing label falls back: the same request verified with expectedTags naming only gateway and the global expectedTag "${DEMO_EXPECTED_TAGS_MERCHANT_TAG}": FAILED (merchant ${expectedTagsFallbackVerification[0].ok ? "OK" : `code ${expectedTagsFallbackVerification[0].code}: ${expectedTagsFallbackVerification[0].reason}`}, gateway ${expectedTagsFallbackVerification[1].ok ? "OK" : `code ${expectedTagsFallbackVerification[1].code}: ${expectedTagsFallbackVerification[1].reason}`})`,
+      ? `Missing label falls back: the same request verified with expectedTags naming only gateway and the global expectedTag "${DEMO_EXPECTED_TAGS_MERCHANT_TAG}": merchant OK (label ${expectedTagsFallbackVerification[0]?.label}, tag="${expectedTagsFallbackVerification[0]?.tag}", alg="ed25519") via the global fallback, gateway OK (label ${expectedTagsFallbackVerification[1]?.label}, tag="${expectedTagsFallbackVerification[1]?.tag}", alg="ed25519")`
+      : `Missing label falls back: the same request verified with expectedTags naming only gateway and the global expectedTag "${DEMO_EXPECTED_TAGS_MERCHANT_TAG}": FAILED (merchant ${expectedTagsFallbackVerification[0]?.ok ? "OK" : `code ${expectedTagsFallbackVerification[0]?.code}: ${expectedTagsFallbackVerification[0]?.reason}`}, gateway ${expectedTagsFallbackVerification[1]?.ok ? "OK" : `code ${expectedTagsFallbackVerification[1]?.code}: ${expectedTagsFallbackVerification[1]?.reason}`})`,
     "",
     "Per-label key resolvers: verifyAllLabels' keyResolvers option maps each label to its own keyid→key resolver (separate keystores when the merchant and the gateway keep their keys apart) — a label missing from the map falls back to the global keyResolver, and a malformed map value is a caller configuration error thrown before any verification runs",
     keyResolversMatchVerification.every((r) => r.ok)
-      ? `Each label through its own keystore: dual-signed request verified with keyResolvers merchant and gateway backed by separate keystores: merchant OK (label ${keyResolversMatchVerification[0].label}, keyid="${keyResolversMatchVerification[0].keyId}", alg="${keyResolversMatchVerification[0].alg}"), gateway OK (label ${keyResolversMatchVerification[1].label}, keyid="${keyResolversMatchVerification[1].keyId}", alg="${keyResolversMatchVerification[1].alg}")`
-      : `Each label through its own keystore: dual-signed request verified with keyResolvers merchant and gateway backed by separate keystores: FAILED (merchant ${keyResolversMatchVerification[0].ok ? "OK" : `code ${keyResolversMatchVerification[0].code}: ${keyResolversMatchVerification[0].reason}`}, gateway ${keyResolversMatchVerification[1].ok ? "OK" : `code ${keyResolversMatchVerification[1].code}: ${keyResolversMatchVerification[1].reason}`})`,
-    keyResolversUnresolvedVerification[1].ok
+      ? `Each label through its own keystore: dual-signed request verified with keyResolvers merchant and gateway backed by separate keystores: merchant OK (label ${keyResolversMatchVerification[0]?.label}, keyid="${keyResolversMatchVerification[0]?.keyId}", alg="${keyResolversMatchVerification[0]?.alg}"), gateway OK (label ${keyResolversMatchVerification[1]?.label}, keyid="${keyResolversMatchVerification[1]?.keyId}", alg="${keyResolversMatchVerification[1]?.alg}")`
+      : `Each label through its own keystore: dual-signed request verified with keyResolvers merchant and gateway backed by separate keystores: FAILED (merchant ${keyResolversMatchVerification[0]?.ok ? "OK" : `code ${keyResolversMatchVerification[0]?.code}: ${keyResolversMatchVerification[0]?.reason}`}, gateway ${keyResolversMatchVerification[1]?.ok ? "OK" : `code ${keyResolversMatchVerification[1]?.code}: ${keyResolversMatchVerification[1]?.reason}`})`,
+    keyResolversUnresolvedVerification[1]?.ok
       ? `Gateway key rotated out: the same request verified with the gateway resolver's keystore no longer holding "${DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID}": gateway OK (unexpected — the unresolvable keyid was not rejected), merchant OK`
-      : `Gateway key rotated out: the same request verified with the gateway resolver's keystore no longer holding "${DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID}": gateway FAILED (code ${keyResolversUnresolvedVerification[1].code}: ${keyResolversUnresolvedVerification[1].reason}), merchant still OK (label ${keyResolversUnresolvedVerification[0].label}, keyid="${keyResolversUnresolvedVerification[0].keyId}", alg="${keyResolversUnresolvedVerification[0].alg}")`,
+      : `Gateway key rotated out: the same request verified with the gateway resolver's keystore no longer holding "${DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID}": gateway FAILED (code ${keyResolversUnresolvedVerification[1]?.code}: ${keyResolversUnresolvedVerification[1]?.reason}), merchant still OK (label ${keyResolversUnresolvedVerification[0]?.label}, keyid="${keyResolversUnresolvedVerification[0]?.keyId}", alg="${keyResolversUnresolvedVerification[0]?.alg}")`,
     keyResolversFallbackVerification.every((r) => r.ok)
-      ? `Missing label falls back: the same request verified with keyResolvers naming only merchant and a global keyResolver holding the gateway key: merchant OK (label ${keyResolversFallbackVerification[0].label}, keyid="${keyResolversFallbackVerification[0].keyId}", alg="${keyResolversFallbackVerification[0].alg}") via its own resolver, gateway OK (label ${keyResolversFallbackVerification[1].label}, keyid="${keyResolversFallbackVerification[1].keyId}", alg="${keyResolversFallbackVerification[1].alg}") via the global fallback`
-      : `Missing label falls back: the same request verified with keyResolvers naming only merchant and a global keyResolver holding the gateway key: FAILED (merchant ${keyResolversFallbackVerification[0].ok ? "OK" : `code ${keyResolversFallbackVerification[0].code}: ${keyResolversFallbackVerification[0].reason}`}, gateway ${keyResolversFallbackVerification[1].ok ? "OK" : `code ${keyResolversFallbackVerification[1].code}: ${keyResolversFallbackVerification[1].reason}`})`,
+      ? `Missing label falls back: the same request verified with keyResolvers naming only merchant and a global keyResolver holding the gateway key: merchant OK (label ${keyResolversFallbackVerification[0]?.label}, keyid="${keyResolversFallbackVerification[0]?.keyId}", alg="${keyResolversFallbackVerification[0]?.alg}") via its own resolver, gateway OK (label ${keyResolversFallbackVerification[1]?.label}, keyid="${keyResolversFallbackVerification[1]?.keyId}", alg="${keyResolversFallbackVerification[1]?.alg}") via the global fallback`
+      : `Missing label falls back: the same request verified with keyResolvers naming only merchant and a global keyResolver holding the gateway key: FAILED (merchant ${keyResolversFallbackVerification[0]?.ok ? "OK" : `code ${keyResolversFallbackVerification[0]?.code}: ${keyResolversFallbackVerification[0]?.reason}`}, gateway ${keyResolversFallbackVerification[1]?.ok ? "OK" : `code ${keyResolversFallbackVerification[1]?.code}: ${keyResolversFallbackVerification[1]?.reason}`})`,
     `Non-function resolver value: the same request verified with keyResolvers merchant set to a string: rejected with configuration error "${keyResolversNonFunctionError}"`,
     "",
     "Signed response verification: the demo closes as a gateway client — a real loopback http server signs its settlement response's @status with a gateway ed25519 key, the http.get callback normalizes the response with fromNodeResponse and verifies with requiredComponents [\"@status\"] — the client-side mirror of the inbound fromNodeRequest segment",
@@ -22586,41 +22590,41 @@ export async function runDemo(): Promise<DemoResult> {
     "Dual-signed response verification: the same loopback settlement response signed by both the merchant and the gateway labels — fromNodeResponse adapts it and verifyAllLabels verifies each label against its own key, so tampering one label's signature fails only that label",
     `Dual-signed response status: ${dualSignedResponse.requestLike.status}`,
     dualSignedResponse.verification.every((r) => r.ok)
-      ? `Dual-signed response verification: merchant OK (label ${dualSignedResponse.verification[0].label}, keyid="${dualSignedResponse.verification[0].keyId}", alg="${dualSignedResponse.verification[0].alg}"), gateway OK (label ${dualSignedResponse.verification[1].label}, keyid="${dualSignedResponse.verification[1].keyId}", alg="${dualSignedResponse.verification[1].alg}")`
-      : `Dual-signed response verification: FAILED (merchant ${dualSignedResponse.verification[0].ok ? "OK" : `code ${dualSignedResponse.verification[0].code}: ${dualSignedResponse.verification[0].reason}`}, gateway ${dualSignedResponse.verification[1].ok ? "OK" : `code ${dualSignedResponse.verification[1].code}: ${dualSignedResponse.verification[1].reason}`})`,
-    dualSignedResponse.tamperedVerification[1].ok
+      ? `Dual-signed response verification: merchant OK (label ${dualSignedResponse.verification[0]?.label}, keyid="${dualSignedResponse.verification[0]?.keyId}", alg="${dualSignedResponse.verification[0]?.alg}"), gateway OK (label ${dualSignedResponse.verification[1]?.label}, keyid="${dualSignedResponse.verification[1]?.keyId}", alg="${dualSignedResponse.verification[1]?.alg}")`
+      : `Dual-signed response verification: FAILED (merchant ${dualSignedResponse.verification[0]?.ok ? "OK" : `code ${dualSignedResponse.verification[0]?.code}: ${dualSignedResponse.verification[0]?.reason}`}, gateway ${dualSignedResponse.verification[1]?.ok ? "OK" : `code ${dualSignedResponse.verification[1]?.code}: ${dualSignedResponse.verification[1]?.reason}`})`,
+    dualSignedResponse.tamperedVerification[1]?.ok
       ? "Dual-signed response after gateway signature tampering: gateway OK (unexpected — the tampered gateway signature was not rejected), merchant OK"
-      : `Dual-signed response after gateway signature tampering: gateway FAILED (code ${dualSignedResponse.tamperedVerification[1].code}: ${dualSignedResponse.tamperedVerification[1].reason}), merchant still OK (label ${dualSignedResponse.tamperedVerification[0].label}, keyid="${dualSignedResponse.tamperedVerification[0].keyId}", alg="${dualSignedResponse.tamperedVerification[0].alg}")`,
+      : `Dual-signed response after gateway signature tampering: gateway FAILED (code ${dualSignedResponse.tamperedVerification[1]?.code}: ${dualSignedResponse.tamperedVerification[1]?.reason}), merchant still OK (label ${dualSignedResponse.tamperedVerification[0]?.label}, keyid="${dualSignedResponse.tamperedVerification[0]?.keyId}", alg="${dualSignedResponse.tamperedVerification[0]?.alg}")`,
     "",
     "addResponseSignature multi-party response: the same loopback settlement response signed with the response entry points — the merchant signs with signResponse and the gateway appends its hmac-sha256 label with addResponseSignature — fromNodeResponse adapts it and verifyAllLabels verifies each label against its own key, so tampering one label's signature fails only that label",
     `addResponseSignature response status: ${addResponseSignatureResponse.requestLike.status}`,
     addResponseSignatureResponse.verification.every((r) => r.ok)
-      ? `addResponseSignature verification: merchant OK (label ${addResponseSignatureResponse.verification[0].label}, keyid="${addResponseSignatureResponse.verification[0].keyId}", alg="${addResponseSignatureResponse.verification[0].alg}"), gateway OK (label ${addResponseSignatureResponse.verification[1].label}, keyid="${addResponseSignatureResponse.verification[1].keyId}", alg="${addResponseSignatureResponse.verification[1].alg}")`
-      : `addResponseSignature verification: FAILED (merchant ${addResponseSignatureResponse.verification[0].ok ? "OK" : `code ${addResponseSignatureResponse.verification[0].code}: ${addResponseSignatureResponse.verification[0].reason}`}, gateway ${addResponseSignatureResponse.verification[1].ok ? "OK" : `code ${addResponseSignatureResponse.verification[1].code}: ${addResponseSignatureResponse.verification[1].reason}`})`,
-    addResponseSignatureResponse.tamperedVerification[1].ok
+      ? `addResponseSignature verification: merchant OK (label ${addResponseSignatureResponse.verification[0]?.label}, keyid="${addResponseSignatureResponse.verification[0]?.keyId}", alg="${addResponseSignatureResponse.verification[0]?.alg}"), gateway OK (label ${addResponseSignatureResponse.verification[1]?.label}, keyid="${addResponseSignatureResponse.verification[1]?.keyId}", alg="${addResponseSignatureResponse.verification[1]?.alg}")`
+      : `addResponseSignature verification: FAILED (merchant ${addResponseSignatureResponse.verification[0]?.ok ? "OK" : `code ${addResponseSignatureResponse.verification[0]?.code}: ${addResponseSignatureResponse.verification[0]?.reason}`}, gateway ${addResponseSignatureResponse.verification[1]?.ok ? "OK" : `code ${addResponseSignatureResponse.verification[1]?.code}: ${addResponseSignatureResponse.verification[1]?.reason}`})`,
+    addResponseSignatureResponse.tamperedVerification[1]?.ok
       ? "addResponseSignature after gateway signature tampering: gateway OK (unexpected — the tampered gateway signature was not rejected), merchant OK"
-      : `addResponseSignature after gateway signature tampering: gateway FAILED (code ${addResponseSignatureResponse.tamperedVerification[1].code}: ${addResponseSignatureResponse.tamperedVerification[1].reason}), merchant still OK (label ${addResponseSignatureResponse.tamperedVerification[0].label}, keyid="${addResponseSignatureResponse.tamperedVerification[0].keyId}", alg="${addResponseSignatureResponse.tamperedVerification[0].alg}")`,
+      : `addResponseSignature after gateway signature tampering: gateway FAILED (code ${addResponseSignatureResponse.tamperedVerification[1]?.code}: ${addResponseSignatureResponse.tamperedVerification[1]?.reason}), merchant still OK (label ${addResponseSignatureResponse.tamperedVerification[0]?.label}, keyid="${addResponseSignatureResponse.tamperedVerification[0]?.keyId}", alg="${addResponseSignatureResponse.tamperedVerification[0]?.alg}")`,
     "",
     "verifyAllResponseLabels multi-label response verification: the same dual-signed loopback settlement response, now verified in one call with the response entry point verifyAllResponseLabels — no request-shape adaptation first — and a one-byte body tamper fails both labels because the content-digest check runs for every label",
     `verifyAllResponseLabels response status: ${verifyAllResponseLabelsStatus}`,
     verifyAllResponseLabelsVerification.every((r) => r.ok)
-      ? `verifyAllResponseLabels verification: merchant OK (label ${verifyAllResponseLabelsVerification[0].label}, keyid="${verifyAllResponseLabelsVerification[0].keyId}", alg="${verifyAllResponseLabelsVerification[0].alg}"), gateway OK (label ${verifyAllResponseLabelsVerification[1].label}, keyid="${verifyAllResponseLabelsVerification[1].keyId}", alg="${verifyAllResponseLabelsVerification[1].alg}")`
-      : `verifyAllResponseLabels verification: FAILED (merchant ${verifyAllResponseLabelsVerification[0].ok ? "OK" : `code ${verifyAllResponseLabelsVerification[0].code}: ${verifyAllResponseLabelsVerification[0].reason}`}, gateway ${verifyAllResponseLabelsVerification[1].ok ? "OK" : `code ${verifyAllResponseLabelsVerification[1].code}: ${verifyAllResponseLabelsVerification[1].reason}`})`,
-    verifyAllResponseLabelsTamperedVerification[0].ok ||
-    verifyAllResponseLabelsTamperedVerification[1].ok
+      ? `verifyAllResponseLabels verification: merchant OK (label ${verifyAllResponseLabelsVerification[0]?.label}, keyid="${verifyAllResponseLabelsVerification[0]?.keyId}", alg="${verifyAllResponseLabelsVerification[0]?.alg}"), gateway OK (label ${verifyAllResponseLabelsVerification[1]?.label}, keyid="${verifyAllResponseLabelsVerification[1]?.keyId}", alg="${verifyAllResponseLabelsVerification[1]?.alg}")`
+      : `verifyAllResponseLabels verification: FAILED (merchant ${verifyAllResponseLabelsVerification[0]?.ok ? "OK" : `code ${verifyAllResponseLabelsVerification[0]?.code}: ${verifyAllResponseLabelsVerification[0]?.reason}`}, gateway ${verifyAllResponseLabelsVerification[1]?.ok ? "OK" : `code ${verifyAllResponseLabelsVerification[1]?.code}: ${verifyAllResponseLabelsVerification[1]?.reason}`})`,
+    verifyAllResponseLabelsTamperedVerification[0]?.ok ||
+    verifyAllResponseLabelsTamperedVerification[1]?.ok
       ? "verifyAllResponseLabels after body tampering (amount 10000 -> 10001): OK (unexpected — the tampered body was not detected)"
-      : `verifyAllResponseLabels after body tampering (amount 10000 -> 10001): merchant FAILED (code ${verifyAllResponseLabelsTamperedVerification[0].code}: ${verifyAllResponseLabelsTamperedVerification[0].reason}), gateway FAILED (code ${verifyAllResponseLabelsTamperedVerification[1].code}: ${verifyAllResponseLabelsTamperedVerification[1].reason})`,
+      : `verifyAllResponseLabels after body tampering (amount 10000 -> 10001): merchant FAILED (code ${verifyAllResponseLabelsTamperedVerification[0]?.code}: ${verifyAllResponseLabelsTamperedVerification[0]?.reason}), gateway FAILED (code ${verifyAllResponseLabelsTamperedVerification[1]?.code}: ${verifyAllResponseLabelsTamperedVerification[1]?.reason})`,
     `Required co-signatures (response): verifyAllResponseLabels with requiredLabels ["${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}", "${DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL}"] demands both labels be on the wire — a response whose present labels merely all pass is not enough`,
     verifyAllResponseLabelsRequiredVerification.every((r) => r.ok)
-      ? `verifyAllResponseLabels required-label verification: merchant OK (label ${verifyAllResponseLabelsRequiredVerification[0].label}, keyid="${verifyAllResponseLabelsRequiredVerification[0].keyId}", alg="${verifyAllResponseLabelsRequiredVerification[0].alg}"), gateway OK (label ${verifyAllResponseLabelsRequiredVerification[1].label}, keyid="${verifyAllResponseLabelsRequiredVerification[1].keyId}", alg="${verifyAllResponseLabelsRequiredVerification[1].alg}")`
-      : `verifyAllResponseLabels required-label verification: FAILED (merchant ${verifyAllResponseLabelsRequiredVerification[0].ok ? "OK" : `code ${verifyAllResponseLabelsRequiredVerification[0].code}: ${verifyAllResponseLabelsRequiredVerification[0].reason}`}, gateway ${verifyAllResponseLabelsRequiredVerification[1].ok ? "OK" : `code ${verifyAllResponseLabelsRequiredVerification[1].code}: ${verifyAllResponseLabelsRequiredVerification[1].reason}`})`,
-    verifyAllResponseLabelsRequiredStrippedVerification[1].ok
+      ? `verifyAllResponseLabels required-label verification: merchant OK (label ${verifyAllResponseLabelsRequiredVerification[0]?.label}, keyid="${verifyAllResponseLabelsRequiredVerification[0]?.keyId}", alg="${verifyAllResponseLabelsRequiredVerification[0]?.alg}"), gateway OK (label ${verifyAllResponseLabelsRequiredVerification[1]?.label}, keyid="${verifyAllResponseLabelsRequiredVerification[1]?.keyId}", alg="${verifyAllResponseLabelsRequiredVerification[1]?.alg}")`
+      : `verifyAllResponseLabels required-label verification: FAILED (merchant ${verifyAllResponseLabelsRequiredVerification[0]?.ok ? "OK" : `code ${verifyAllResponseLabelsRequiredVerification[0]?.code}: ${verifyAllResponseLabelsRequiredVerification[0]?.reason}`}, gateway ${verifyAllResponseLabelsRequiredVerification[1]?.ok ? "OK" : `code ${verifyAllResponseLabelsRequiredVerification[1]?.code}: ${verifyAllResponseLabelsRequiredVerification[1]?.reason}`})`,
+    verifyAllResponseLabelsRequiredStrippedVerification[1]?.ok
       ? "verifyAllResponseLabels after gateway label stripped: gateway OK (unexpected — the stripped co-signature was not reported missing), merchant OK"
-      : `verifyAllResponseLabels after gateway label stripped: gateway FAILED (code ${verifyAllResponseLabelsRequiredStrippedVerification[1].code}: ${verifyAllResponseLabelsRequiredStrippedVerification[1].reason}), merchant still OK (label ${verifyAllResponseLabelsRequiredStrippedVerification[0].label}, keyid="${verifyAllResponseLabelsRequiredStrippedVerification[0].keyId}", alg="${verifyAllResponseLabelsRequiredStrippedVerification[0].alg}")`,
+      : `verifyAllResponseLabels after gateway label stripped: gateway FAILED (code ${verifyAllResponseLabelsRequiredStrippedVerification[1]?.code}: ${verifyAllResponseLabelsRequiredStrippedVerification[1]?.reason}), merchant still OK (label ${verifyAllResponseLabelsRequiredStrippedVerification[0]?.label}, keyid="${verifyAllResponseLabelsRequiredStrippedVerification[0]?.keyId}", alg="${verifyAllResponseLabelsRequiredStrippedVerification[0]?.alg}")`,
     "",
     "Response throwing verification: the same dual-signed loopback settlement response, now verified with the throwing response entry points — verifyResponseOrThrow returns the verified identity instead of a result object, and verifyAllResponseLabelsOrThrow throws the first failing label's VerifyError with the full per-label array attached as verifyResults — the exception-flow shape a settlement-webhook receiver uses to reject a bad gateway signature in one call",
     `verifyResponseOrThrow on the dual-signed response: OK (label ${verifyResponseOrThrowVerification.label}, keyid="${verifyResponseOrThrowVerification.keyId}", alg="${verifyResponseOrThrowVerification.alg}", nonce="${verifyResponseOrThrowVerification.nonce}")`,
-    `verifyAllResponseLabelsOrThrow after status tampering (200 -> 500): FAILED (threw VerifyError for label "${verifyAllResponseLabelsOrThrowTamperedError.label}", code ${verifyAllResponseLabelsOrThrowTamperedError.code}: ${verifyAllResponseLabelsOrThrowTamperedError.message}; verifyResults: merchant ok=${verifyAllResponseLabelsOrThrowTamperedVerifyResults[0].ok}, gateway ok=${verifyAllResponseLabelsOrThrowTamperedVerifyResults[1].ok})`,
+    `verifyAllResponseLabelsOrThrow after status tampering (200 -> 500): FAILED (threw VerifyError for label "${verifyAllResponseLabelsOrThrowTamperedError.label}", code ${verifyAllResponseLabelsOrThrowTamperedError.code}: ${verifyAllResponseLabelsOrThrowTamperedError.message}; verifyResults: merchant ok=${verifyAllResponseLabelsOrThrowTamperedVerifyResults[0]?.ok}, gateway ok=${verifyAllResponseLabelsOrThrowTamperedVerifyResults[1]?.ok})`,
     "",
     "Fetch-adapter response verification: the fetch-API twin of the gateway segment — the same loopback settlement response, now fetched with the global fetch(), read with arrayBuffer(), adapted with fromFetchResponse and verified with verifyResponse — the shape a webhook receiver sees when the callback arrives as a fetch Response",
     `Fetch response status: ${fetchResponse.requestLike.status}`,
@@ -22662,7 +22666,7 @@ export async function runDemo(): Promise<DemoResult> {
     "Verified fetch multi-label client: the same loopback settlement response, now dual-signed — merchant ed25519 signs, gateway hmac appends — and verified in one verifiedFetch call with verify.verifyAllLabels, so both co-signatures are checked in the call that signs the request and fetches the response, and a stripped gateway label fails requiredLabels instead of passing silently",
     `Verified fetch multi-label status: ${verifiedFetchMultiLabelRoundTrip.status}`,
     verifiedFetchMultiLabelRoundTrip.verification.ok
-      ? `Verified fetch multi-label verification: OK (aggregate label "", merchant OK (label ${verifiedFetchMultiLabelRoundTrip.verifications[0].label}, keyid="${verifiedFetchMultiLabelRoundTrip.verifications[0].keyId}", alg="${verifiedFetchMultiLabelRoundTrip.verifications[0].alg}", nonce="${verifiedFetchMultiLabelRoundTrip.verifications[0].nonce}"), gateway OK (label ${verifiedFetchMultiLabelRoundTrip.verifications[1].label}, keyid="${verifiedFetchMultiLabelRoundTrip.verifications[1].keyId}", alg="${verifiedFetchMultiLabelRoundTrip.verifications[1].alg}", nonce="${verifiedFetchMultiLabelRoundTrip.verifications[1].nonce}"))`
+      ? `Verified fetch multi-label verification: OK (aggregate label "", merchant OK (label ${verifiedFetchMultiLabelRoundTrip.verifications[0]?.label}, keyid="${verifiedFetchMultiLabelRoundTrip.verifications[0]?.keyId}", alg="${verifiedFetchMultiLabelRoundTrip.verifications[0]?.alg}", nonce="${verifiedFetchMultiLabelRoundTrip.verifications[0]?.nonce}"), gateway OK (label ${verifiedFetchMultiLabelRoundTrip.verifications[1]?.label}, keyid="${verifiedFetchMultiLabelRoundTrip.verifications[1]?.keyId}", alg="${verifiedFetchMultiLabelRoundTrip.verifications[1]?.alg}", nonce="${verifiedFetchMultiLabelRoundTrip.verifications[1]?.nonce}"))`
       : `Verified fetch multi-label verification: FAILED (code ${verifiedFetchMultiLabelRoundTrip.verification.code}: ${verifiedFetchMultiLabelRoundTrip.verification.reason})`,
     `Verified fetch multi-label body: ${verifiedFetchMultiLabelRoundTrip.body}`,
     "",

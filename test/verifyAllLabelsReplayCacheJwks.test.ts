@@ -52,7 +52,7 @@ function baseRequest() {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -198,10 +198,10 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: dual labels resolve t
     merchantCache,
     gatewayCache,
   );
-  assert.equal(results["merchant"].ok, true);
-  assert.equal(results["merchant"].keyId, "merchant-key-1");
-  assert.equal(results["gateway"].ok, true);
-  assert.equal(results["gateway"].keyId, "gateway-key-1");
+  assert.equal(results["merchant"]?.ok, true);
+  assert.equal(results["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(results["gateway"]?.ok, true);
+  assert.equal(results["gateway"]?.keyId, "gateway-key-1");
   // The same bare nonce string was recorded once per label, not
   // once globally. (Since backlog #1412 a shared store would also
   // record it twice here — the labels carry different keyids — but
@@ -221,8 +221,8 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: re-verifying the same
     merchantCache,
     gatewayCache,
   );
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   const second = verifyDual(
     merged,
     merchantStore,
@@ -230,10 +230,10 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: re-verifying the same
     merchantCache,
     gatewayCache,
   );
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
 });
 
 test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: a nonce already seen by the merchant store is still fresh in the gateway store", () => {
@@ -272,9 +272,9 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: a nonce already seen 
   );
   // One label's replay does not drag the other label: the merchant
   // label replays, the gateway label passes and records its nonce.
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "NONCE_REPLAY");
-  assert.equal(results["gateway"].ok, true);
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(results["gateway"]?.ok, true);
   assert.equal(gatewayCache.size, 1);
 });
 
@@ -321,10 +321,10 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: a rotated-out kid fai
   );
   // Fail-closed with KEY_RESOLUTION_FAILED, never a silent fallback
   // to the new key, while the gateway label still verifies.
-  assert.equal(first["merchant"].ok, false);
-  assert.equal(first["merchant"].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(first["merchant"].keyId, "merchant-key-1");
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, false);
+  assert.equal(first["merchant"]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(first["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(first["gateway"]?.ok, true);
   // The failed label recorded nothing; the passing label recorded.
   assert.equal(merchantCache.size, 0);
   assert.equal(gatewayCache.size, 1);
@@ -338,9 +338,9 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: a rotated-out kid fai
     merchantCache,
     gatewayCache,
   );
-  assert.equal(second["merchant"].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
 });
 
 test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: a stale gateway snapshot still resolves and still records its nonce", () => {
@@ -362,9 +362,9 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: a stale gateway snaps
     merchantCache,
     gatewayCache,
   );
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
-  assert.equal(first["gateway"].keyId, "gateway-key-1");
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
+  assert.equal(first["gateway"]?.keyId, "gateway-key-1");
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 1);
   const second = verifyDual(
@@ -374,8 +374,8 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: a stale gateway snaps
     merchantCache,
     gatewayCache,
   );
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
 });
 
 test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: per-label replay TTLs stay independent under per-label resolvers", () => {
@@ -404,15 +404,15 @@ test("verifyAllLabels x replayCacheByLabel x JwksKeyStore: per-label replay TTLs
     maxSignatureAgeSecByLabel: { merchant: 60, gateway: 3600 },
   };
   const first = byLabel(verifyAllLabels(merged, { ...opts, now: t }));
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
 
   t = NOW + 120; // past the merchant TTL, inside the gateway TTL
   const second = byLabel(verifyAllLabels(merged, { ...opts, now: t }));
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
   // The merchant store itself still forgot the nonce after its TTL
   // (the TTL behaviour is unchanged at the store layer): a direct
   // check at the same instant treats it as unseen again.

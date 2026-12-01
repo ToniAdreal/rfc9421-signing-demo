@@ -63,8 +63,8 @@ function assertTimingGuard(
 ): { median: number; worst: number } {
   assert.ok(dts.length > 0, `${label}: no timing samples collected`);
   const sorted = [...dts].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  const worst = sorted[sorted.length - 1];
+  const median = sorted[Math.floor(sorted.length / 2)]!;
+  const worst = sorted[sorted.length - 1]!;
   assert.ok(
     median < MAX_MS,
     `${label} median took ${median.toFixed(1)}ms (budget ${MAX_MS}ms)`,
@@ -78,7 +78,7 @@ function assertTimingGuard(
 
 const rand = mulberry32(SEED);
 const int = (n: number): number => Math.floor(rand() * n);
-const pick = <T>(arr: readonly T[]): T => arr[int(arr.length)];
+const pick = <T>(arr: readonly T[]): T => arr[int(arr.length)]!;
 
 const { publicKey, privateKey } = generateEd25519KeyPair();
 const BASE: SignedHttpRequest = signRequest(
@@ -89,8 +89,8 @@ const BASE: SignedHttpRequest = signRequest(
   },
   { keyId: "k", alg: "ed25519", key: privateKey, created: CREATED },
 );
-const VALID_INPUT = BASE.headers["signature-input"];
-const VALID_SIG = BASE.headers["signature"];
+const VALID_INPUT = BASE.headers["signature-input"]!;
+const VALID_SIG = BASE.headers["signature"]!;
 
 interface FuzzCase {
   kind: string;
@@ -395,8 +395,8 @@ test("verifyAllLabels on an unparseable header returns MALFORMED_SIGNATURE_INPUT
   });
   const results = verifyAllLabels(req, { key: publicKey });
   assert.equal(results.length, 1);
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "MALFORMED_SIGNATURE_INPUT");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "MALFORMED_SIGNATURE_INPUT");
 });
 
 test("parsers terminate quickly on malformed input (may throw, never hang)", () => {

@@ -133,6 +133,6 @@ test("restoreSignedSnapshotsByLabel: valid opts still restore the map", () => {
     SECRET,
     { ttlSec: 3600, now: () => 1000 },
   );
-  assert.equal(restored.a.size, 1);
-  assert.equal(restored.a.check("nonce-a", 1000), true); // replay
+  assert.equal(restored.a?.size, 1);
+  assert.equal(restored.a!.check("nonce-a", 1000), true); // replay
 });

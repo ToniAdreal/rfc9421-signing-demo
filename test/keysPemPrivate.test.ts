@@ -137,7 +137,7 @@ test("importPrivateKey: malformed PEM shapes all throw (never a silent key)", ()
       "corrupted base64 body",
       pem.replace(/[A-Za-z0-9+/]{24}/, "!!!!!@@@@@#####$$$$$%%%%"),
     ],
-    ["missing END line", pem.split("-----END")[0]],
+    ["missing END line", pem.split("-----END")[0]!],
   ];
   for (const [shape, input] of malformed) {
     assert.throws(

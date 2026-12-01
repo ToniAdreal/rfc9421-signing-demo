@@ -210,9 +210,9 @@ test("export and restore are detached copies", () => {
   const cache = new ReplayCache({ ttlSec: 3600, now: () => t });
   cache.check("keep");
   const snap = cache.exportSnapshot();
-  snap.entries[0][0] = "forged-key";
-  snap.entries[0][1] = "forged";
-  snap.entries[0][2] = 0;
+  snap.entries[0]![0] = "forged-key";
+  snap.entries[0]![1] = "forged";
+  snap.entries[0]![2] = 0;
   snap.entries.push(["", "injected", 1000]);
   (snap as { v: number }).v = 99;
 

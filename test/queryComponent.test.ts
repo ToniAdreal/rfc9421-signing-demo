@@ -25,7 +25,7 @@ test("sign→verify round-trip with @query covered", () => {
     created: CREATED,
     coveredComponents: COVERED,
   });
-  assert.match(signed.headers["signature-input"], /"@query"/);
+  assert.match(signed.headers["signature-input"]!, /"@query"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });
@@ -218,7 +218,7 @@ test("@query component id is matched case-insensitively on the wire", () => {
     created: CREATED,
     coveredComponents: ["@method", "@QUERY"],
   });
-  assert.match(signed.headers["signature-input"], /"@query"/);
+  assert.match(signed.headers["signature-input"]!, /"@query"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });

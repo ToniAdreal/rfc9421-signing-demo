@@ -81,7 +81,7 @@ test("case variants are deduplicated after normalization (Created vs created)", 
   const { signed, publicKey } = signedGet();
   const tampered = withSignatureInput(
     signed,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       ";created=",
       `;Created=${CREATED};created=`,
     ),
@@ -154,8 +154,8 @@ test("verifyAllLabels: duplicate param in one label fails that label only, never
     keys: { gateway: gatewaySecret },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true, "merchant label unaffected");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MALFORMED_SIGNATURE_INPUT");
-  assert.equal(results[1].label, "gateway");
+  assert.equal(results[0]?.ok, true, "merchant label unaffected");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MALFORMED_SIGNATURE_INPUT");
+  assert.equal(results[1]?.label, "gateway");
 });

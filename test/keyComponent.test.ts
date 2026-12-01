@@ -71,8 +71,8 @@ test("serializeDictionaryMemberValue: direct member extraction", () => {
 
 test("sign→verify round-trip: dictionary member verifies under ;key", () => {
   const { publicKey, signed } = signKey();
-  assert.match(signed.headers["signature-input"], /"x-dict";key="b"/);
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  assert.match(signed.headers["signature-input"]!, /"x-dict";key="b"/);
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, ["@method", 'x-dict;key="b"']);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -162,7 +162,7 @@ test("malformed ;key forms never throw out of verifyRequest (fuzz-style)", () =>
       ...signed,
       headers: {
         ...signed.headers,
-        "signature-input": signed.headers["signature-input"].replace('"x-dict";key="b"', bad),
+        "signature-input": signed.headers["signature-input"]!.replace('"x-dict";key="b"', bad),
       },
     };
     let res;
@@ -214,7 +214,7 @@ test('";key" combines with ";req": response signature binds a request dictionary
     },
   );
   // Canonical wire order is ;req before ;key, regardless of input order.
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, ["@status", 'x-dict;req;key="b"']);
   assert.equal(verifyResponse(signed, { key: keys.publicKey, now: CREATED + 60, request: associated }).ok, true);
   const tamperedReq = { ...associated, headers: { "x-dict": "a=1, b=7;x=1;y=2, c=(a b c), d" } };

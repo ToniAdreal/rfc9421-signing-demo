@@ -141,7 +141,7 @@ test("boundary 100 and 599 sign and verify end-to-end", () => {
       now: NOW,
     });
     assert.equal(results.length, 1);
-    assert.equal(results[0].ok, true);
+    assert.equal(results[0]?.ok, true);
   }
 });
 

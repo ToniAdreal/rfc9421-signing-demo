@@ -46,14 +46,14 @@ test("two-label signed round-trip: per-label replay correct after restore", () =
     assert.equal(envelope.v, 1);
     assert.match(envelope.mac, /^[0-9a-f]{64}$/);
   }
-  assert.deepEqual(envelopes.merchant.snapshot, {
+  assert.deepEqual(envelopes.merchant?.snapshot, {
     v: 2,
     entries: [
       ["", "m-nonce-1", 1000],
       ["", "m-nonce-2", 1000],
     ],
   });
-  assert.deepEqual(envelopes.gateway.snapshot, {
+  assert.deepEqual(envelopes.gateway?.snapshot, {
     v: 2,
     entries: [["", "g-nonce-1", 1000]],
   });
@@ -65,14 +65,14 @@ test("two-label signed round-trip: per-label replay correct after restore", () =
     now: () => 1000,
   });
   assert.deepEqual(Object.keys(restored).sort(), ["gateway", "merchant"]);
-  assert.equal(restored.merchant.check("m-nonce-1"), true); // replay
-  assert.equal(restored.merchant.check("m-nonce-2"), true); // replay
-  assert.equal(restored.gateway.check("g-nonce-1"), true); // replay
+  assert.equal(restored.merchant!.check("m-nonce-1"), true); // replay
+  assert.equal(restored.merchant!.check("m-nonce-2"), true); // replay
+  assert.equal(restored.gateway!.check("g-nonce-1"), true); // replay
   // Namespaces stay partitioned: a nonce seen under one label is
   // fresh under the other.
-  assert.equal(restored.merchant.check("g-nonce-1"), false);
-  assert.equal(restored.gateway.check("m-nonce-1"), false);
-  assert.equal(restored.gateway.check("g-nonce-2"), false);
+  assert.equal(restored.merchant!.check("g-nonce-1"), false);
+  assert.equal(restored.gateway!.check("m-nonce-1"), false);
+  assert.equal(restored.gateway!.check("g-nonce-2"), false);
 });
 
 // Rewriting one label's entry is caught, and the whole batch is
@@ -81,7 +81,7 @@ test("tampered entry in one label rejects the whole batch", () => {
   const envelopes = exportSeeded();
   const before = JSON.stringify(envelopes);
   const tampered = JSON.parse(JSON.stringify(envelopes)) as EnvelopesByLabel;
-  tampered.gateway.snapshot.entries[0][1] = "g-nonce-evil";
+  tampered.gateway!.snapshot.entries[0]![1] = "g-nonce-evil";
   assert.throws(
     () => ReplayCache.restoreSignedSnapshotsByLabel(tampered, SECRET),
     /MAC mismatch/,
@@ -95,7 +95,7 @@ test("tampered entry in one label rejects the whole batch", () => {
 test("tampered seenAt in one label rejects the whole batch", () => {
   const envelopes = exportSeeded();
   const tampered = JSON.parse(JSON.stringify(envelopes)) as EnvelopesByLabel;
-  tampered.merchant.snapshot.entries[0][2] = 1;
+  tampered.merchant!.snapshot.entries[0]![2] = 1;
   assert.throws(
     () => ReplayCache.restoreSignedSnapshotsByLabel(tampered, SECRET),
     /MAC mismatch/,
@@ -207,12 +207,12 @@ test("expectedLabels: extra or missing label fails the whole restore", () => {
     now: () => 1000,
     expectedLabels: ["merchant", "gateway"],
   });
-  assert.equal(exact.merchant.check("m-nonce-1"), true);
+  assert.equal(exact.merchant!.check("m-nonce-1"), true);
   // An extra label fails — including a copied envelope under a new
   // name, whose MAC still verifies (the MAC covers the snapshot,
   // not the label name).
   const extra = JSON.parse(JSON.stringify(envelopes)) as EnvelopesByLabel;
-  extra.stolen = extra.merchant;
+  extra.stolen = extra.merchant!;
   assert.throws(
     () =>
       ReplayCache.restoreSignedSnapshotsByLabel(extra, SECRET, {
@@ -235,7 +235,7 @@ test("expectedLabels: extra or missing label fails the whole restore", () => {
     ttlSec: 3600,
     now: () => 1000,
   });
-  assert.equal(unpinned.stolen.check("m-nonce-1"), true);
+  assert.equal(unpinned.stolen!.check("m-nonce-1"), true);
   // Malformed expectedLabels is a caller-configuration error.
   for (const bad of [null, "merchant", ["merchant", ""], ["merchant", "merchant"]]) {
     assert.throws(
@@ -275,7 +275,7 @@ test("envelope shape defect in one label rejects the whole batch", () => {
     /unsupported envelope version/,
   );
   const badMac = JSON.parse(JSON.stringify(envelopes)) as EnvelopesByLabel;
-  badMac.gateway.mac = "a".repeat(63);
+  badMac.gateway!.mac = "a".repeat(63);
   assert.throws(
     () => ReplayCache.restoreSignedSnapshotsByLabel(badMac, SECRET),
     /mac must be a 64-character lowercase hex/,
@@ -291,7 +291,7 @@ test("envelope shape defect in one label rejects the whole batch", () => {
 
 // An empty label is not a label: rejected on both sides.
 test("empty label is rejected on export and on restore", () => {
-  const cache = seededCaches().merchant;
+  const cache = seededCaches().merchant!;
   assert.throws(
     () => exportSignedSnapshotsByLabel({ "": cache }, SECRET),
     /label must be a non-empty string/,
@@ -313,21 +313,21 @@ test("Buffer secret works and matches the same string secret", () => {
     caches,
     Buffer.from(SECRET, "utf8"),
   );
-  assert.equal(fromBuffer.merchant.mac, fromString.merchant.mac);
-  assert.equal(fromBuffer.gateway.mac, fromString.gateway.mac);
+  assert.equal(fromBuffer.merchant?.mac, fromString.merchant?.mac);
+  assert.equal(fromBuffer.gateway?.mac, fromString.gateway?.mac);
   const restored = ReplayCache.restoreSignedSnapshotsByLabel(
     fromBuffer,
     Buffer.from(SECRET, "utf8"),
     { ttlSec: 3600, now: () => 1000 },
   );
-  assert.equal(restored.merchant.check("m-nonce-2"), true);
+  assert.equal(restored.merchant!.check("m-nonce-2"), true);
   // Cross-form restore: string-signed envelopes, Buffer secret.
   const cross = ReplayCache.restoreSignedSnapshotsByLabel(
     fromString,
     Buffer.from(SECRET, "utf8"),
     { ttlSec: 3600, now: () => 1000 },
   );
-  assert.equal(cross.gateway.check("g-nonce-1"), true);
+  assert.equal(cross.gateway!.check("g-nonce-1"), true);
 });
 
 // The MAC covers the canonical JSON, not the wire key order: a JSON
@@ -336,28 +336,28 @@ test("key-reordered JSON round-trip still verifies (canonical MAC)", () => {
   const envelopes = exportSeeded();
   const reordered = {
     gateway: {
-      mac: envelopes.gateway.mac,
+      mac: envelopes.gateway?.mac,
       snapshot: {
-        entries: envelopes.gateway.snapshot.entries,
-        v: envelopes.gateway.snapshot.v,
+        entries: envelopes.gateway?.snapshot.entries,
+        v: envelopes.gateway?.snapshot.v,
       },
-      v: envelopes.gateway.v,
+      v: envelopes.gateway?.v,
     },
     merchant: {
-      mac: envelopes.merchant.mac,
+      mac: envelopes.merchant?.mac,
       snapshot: {
-        entries: envelopes.merchant.snapshot.entries,
-        v: envelopes.merchant.snapshot.v,
+        entries: envelopes.merchant?.snapshot.entries,
+        v: envelopes.merchant?.snapshot.v,
       },
-      v: envelopes.merchant.v,
+      v: envelopes.merchant?.v,
     },
   } as unknown as EnvelopesByLabel;
   const restored = ReplayCache.restoreSignedSnapshotsByLabel(reordered, SECRET, {
     ttlSec: 3600,
     now: () => 1000,
   });
-  assert.equal(restored.merchant.check("m-nonce-1"), true);
-  assert.equal(restored.gateway.check("g-nonce-1"), true);
+  assert.equal(restored.merchant!.check("m-nonce-1"), true);
+  assert.equal(restored.gateway!.check("g-nonce-1"), true);
 });
 
 // `fromSignedSnapshotsByLabel` is the same restore under the
@@ -369,8 +369,8 @@ test("fromSignedSnapshotsByLabel alias restores identically", () => {
     SECRET,
     { ttlSec: 3600, now: () => 1000 },
   );
-  assert.equal(restored.merchant.size, 2);
-  assert.equal(restored.gateway.check("g-nonce-1"), true);
+  assert.equal(restored.merchant?.size, 2);
+  assert.equal(restored.gateway!.check("g-nonce-1"), true);
 });
 
 // The signed envelopes inherit the unsigned snapshot's expiry rule
@@ -391,15 +391,15 @@ test("expired entries are excluded per label", () => {
     { merchant, gateway },
     SECRET,
   );
-  assert.deepEqual(envelopes.merchant.snapshot.entries, []);
-  assert.deepEqual(envelopes.gateway.snapshot.entries, [["", "g-fresh", 1050]]);
+  assert.deepEqual(envelopes.merchant?.snapshot.entries, []);
+  assert.deepEqual(envelopes.gateway?.snapshot.entries, [["", "g-fresh", 1050]]);
   const restored = ReplayCache.restoreSignedSnapshotsByLabel(envelopes, SECRET, {
     ttlSec: 100,
     now: () => 1100,
   });
-  assert.equal(restored.merchant.size, 0);
-  assert.equal(restored.merchant.check("m-fresh"), false);
-  assert.equal(restored.gateway.check("g-fresh"), true);
+  assert.equal(restored.merchant?.size, 0);
+  assert.equal(restored.merchant!.check("m-fresh"), false);
+  assert.equal(restored.gateway!.check("g-fresh"), true);
 });
 
 // End-to-end: restored per-label caches plug back into
@@ -450,8 +450,8 @@ test("restored per-label caches plug into verifyAllLabels", () => {
       maxSignatureAgeSec: 3600,
     }).map((r: VerifyResult) => [r.label, r]),
   );
-  assert.equal(first.merchant.ok, true);
-  assert.equal(first.gateway.ok, true);
+  assert.equal(first.merchant?.ok, true);
+  assert.equal(first.gateway?.ok, true);
 
   // Persist across a "restart" through the signed envelopes, then
   // re-verify the same request against the restored caches.
@@ -470,8 +470,8 @@ test("restored per-label caches plug into verifyAllLabels", () => {
       maxSignatureAgeSec: 3600,
     }).map((r: VerifyResult) => [r.label, r]),
   );
-  assert.equal(second.merchant.ok, false);
-  assert.equal(second.merchant.code, "NONCE_REPLAY");
-  assert.equal(second.gateway.ok, false);
-  assert.equal(second.gateway.code, "NONCE_REPLAY");
+  assert.equal(second.merchant?.ok, false);
+  assert.equal(second.merchant?.code, "NONCE_REPLAY");
+  assert.equal(second.gateway?.ok, false);
+  assert.equal(second.gateway?.code, "NONCE_REPLAY");
 });

@@ -114,8 +114,8 @@ test("replayCacheByLabel: same nonce in both labels passes in one call, and re-v
   // also pass both here — the labels carry different keyids, so their
   // scoped entries do not collide — but per-label stores still
   // partition by label on top of that.)
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 1);
 
@@ -129,10 +129,10 @@ test("replayCacheByLabel: same nonce in both labels passes in one call, and re-v
   );
   // Recording really happened in both stores (nothing was bypassed):
   // each label now replays against its own store.
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
 });
 
 test("replayCacheByLabel: a nonce already seen by the merchant store is still fresh in the gateway store", () => {
@@ -159,9 +159,9 @@ test("replayCacheByLabel: a nonce already seen by the merchant store is still fr
       replayCacheByLabel: { merchant: merchantCache, gateway: gatewayCache },
     }),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "NONCE_REPLAY");
-  assert.equal(results["gateway"].ok, true);
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(results["gateway"]?.ok, true);
 });
 
 test("replayCacheByLabel: an unmapped label falls back to the global replayCache", () => {
@@ -177,8 +177,8 @@ test("replayCacheByLabel: an unmapped label falls back to the global replayCache
       replayCacheByLabel: { merchant: merchantCache },
     }),
   );
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
   assert.equal(globalCache.size, 1);
 
@@ -191,8 +191,8 @@ test("replayCacheByLabel: an unmapped label falls back to the global replayCache
       replayCacheByLabel: { merchant: merchantCache },
     }),
   );
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
 });
 
 test("replayCacheByLabel: with no global cache, an unmapped label is never replay-checked", () => {
@@ -210,9 +210,9 @@ test("replayCacheByLabel: with no global cache, an unmapped label is never repla
     // The gateway label has no store at all (no global, no map
     // entry), so it passes on every verification; the merchant
     // label replays on the second pass.
-    assert.equal(results["gateway"].ok, true);
-    if (i === 0) assert.equal(results["merchant"].ok, true);
-    else assert.equal(results["merchant"].code, "NONCE_REPLAY");
+    assert.equal(results["gateway"]?.ok, true);
+    if (i === 0) assert.equal(results["merchant"]?.ok, true);
+    else assert.equal(results["merchant"]?.code, "NONCE_REPLAY");
   }
   assert.equal(merchantCache.size, 1);
 });
@@ -285,9 +285,9 @@ test("replayCacheByLabel: a failed verification pollutes neither label's store",
       replayCacheByLabel: { merchant: merchantCache, gateway: gatewayCache },
     }),
   );
-  assert.equal(forged["merchant"].ok, true);
-  assert.equal(forged["gateway"].ok, false);
-  assert.equal(forged["gateway"].code, "SIGNATURE_MISMATCH");
+  assert.equal(forged["merchant"]?.ok, true);
+  assert.equal(forged["gateway"]?.ok, false);
+  assert.equal(forged["gateway"]?.code, "SIGNATURE_MISMATCH");
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 0);
 
@@ -301,8 +301,8 @@ test("replayCacheByLabel: a failed verification pollutes neither label's store",
       replayCacheByLabel: { merchant: merchantCache, gateway: gatewayCache },
     }),
   );
-  assert.equal(retried["merchant"].code, "NONCE_REPLAY");
-  assert.equal(retried["gateway"].ok, true);
+  assert.equal(retried["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(retried["gateway"]?.ok, true);
   assert.equal(gatewayCache.size, 1);
 });
 
@@ -322,8 +322,8 @@ test("replayCacheByLabel: without the map, a shared store scopes by keyid (backl
   // still opt-in — it partitions by label on top of the keyid
   // scoping — but the shared store no longer rejects a second
   // signer for reusing a nonce string.
-  assert.equal(results["merchant"].ok, true);
-  assert.equal(results["gateway"].ok, true);
+  assert.equal(results["merchant"]?.ok, true);
+  assert.equal(results["gateway"]?.ok, true);
   assert.equal(globalCache.size, 2);
   // Presenting the same dual-signed request again replays both
   // labels: each scoped entry is remembered.
@@ -335,10 +335,10 @@ test("replayCacheByLabel: without the map, a shared store scopes by keyid (backl
       replayCache: globalCache,
     }),
   );
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
 });
 
 test("replayCacheByLabel: per-label stores can carry different TTLs", () => {
@@ -359,15 +359,15 @@ test("replayCacheByLabel: per-label stores can carry different TTLs", () => {
     maxSignatureAgeSecByLabel: { merchant: 60, gateway: 3600 },
   };
   const first = byLabel(verifyAllLabels(dual("shared-nonce-9"), { ...opts, now: t }));
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
 
   t = NOW + 120; // past the merchant TTL, inside the gateway TTL
   const second = byLabel(verifyAllLabels(dual("shared-nonce-9"), { ...opts, now: t }));
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
   // The merchant store itself still forgot the nonce after its TTL
   // (the TTL behaviour is unchanged at the store layer): a direct
   // check at the same instant treats it as unseen again.
@@ -385,7 +385,7 @@ test("replayCacheByLabel: a nonce recorded through the per-label map still throw
         keys: keys(),
         replayCacheByLabel: { merchant: merchantCache, gateway: gatewayCache },
       }),
-    )["merchant"].ok,
+    )["merchant"]?.ok,
     true,
   );
   // The throwing single-label path reports the same stable code for
@@ -414,7 +414,7 @@ test("replayCacheByLabel: a map entry for a label absent from the request is ign
       replayCacheByLabel: { merchant: merchantCache, absent: absentCache },
     }),
   );
-  assert.equal(results["merchant"].ok, true);
-  assert.equal(results["gateway"].ok, true);
+  assert.equal(results["merchant"]?.ok, true);
+  assert.equal(results["gateway"]?.ok, true);
   assert.equal(absentCache.size, 0);
 });

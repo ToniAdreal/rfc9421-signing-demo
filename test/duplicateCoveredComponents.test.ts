@@ -75,7 +75,7 @@ test("duplicate @method is rejected with MALFORMED_SIGNATURE_INPUT, before crypt
   const { signed, publicKey } = signedGet();
   const tampered = withSignatureInput(
     signed,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `"@method"`,
       `"@method" "@method"`,
     ),
@@ -91,7 +91,7 @@ test("case variants of the same component are the same duplicate (@Method vs @me
   const { signed, publicKey } = signedGet();
   const tampered = withSignatureInput(
     signed,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `"@method"`,
       `"@method" "@METHOD"`,
     ),
@@ -106,7 +106,7 @@ test("duplicate parameterized component is rejected (content-digest;key twice)",
   const { signed, publicKey } = signedPost();
   const tampered = withSignatureInput(
     signed,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `"content-digest"`,
       `"content-digest";key="sha-256" "content-digest";key="sha-256"`,
     ),
@@ -243,7 +243,7 @@ test("verifyRequestOrThrow throws VerifyError(MALFORMED_SIGNATURE_INPUT) on dupl
   const { signed, publicKey } = signedGet();
   const tampered = withSignatureInput(
     signed,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `"@method"`,
       `"@method" "@method"`,
     ),
@@ -287,7 +287,7 @@ test("verifyAllLabels: duplicate in one label fails that label only, never throw
   // Duplicate @method inside the gateway label's component list only.
   const tampered = withSignatureInput(
     dual,
-    dual.headers["signature-input"].replace(
+    dual.headers["signature-input"]!.replace(
       `gateway=("@method"`,
       `gateway=("@method" "@method"`,
     ),
@@ -298,11 +298,11 @@ test("verifyAllLabels: duplicate in one label fails that label only, never throw
     keys: { gateway: gatewaySecret },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true, "merchant label unaffected");
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MALFORMED_SIGNATURE_INPUT");
-  assert.equal(results[1].label, "gateway");
+  assert.equal(results[0]?.ok, true, "merchant label unaffected");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MALFORMED_SIGNATURE_INPUT");
+  assert.equal(results[1]?.label, "gateway");
 });
 
 test("sign and verify agree: the sign side refuses the same duplicate, valid signatures still verify", () => {

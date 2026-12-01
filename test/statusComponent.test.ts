@@ -46,7 +46,7 @@ test("sign→verify round-trip with @status covered (response verification)", ()
       coveredComponents: COVERED,
     },
   );
-  assert.match(signed.headers["signature-input"], /"@status"/);
+  assert.match(signed.headers["signature-input"]!, /"@status"/);
   const res = verifyResponse(signed, {
     key: publicKey,
     now: CREATED + 60,
@@ -146,7 +146,7 @@ test("component id is case-insensitive: '@STATUS' covered works", () => {
       coveredComponents: ["@STATUS"],
     },
   );
-  assert.match(signed.headers["signature-input"], /"@status"/);
+  assert.match(signed.headers["signature-input"]!, /"@status"/);
   const res = verifyResponse(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });

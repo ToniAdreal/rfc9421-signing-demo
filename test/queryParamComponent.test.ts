@@ -65,8 +65,8 @@ test("sign→verify round-trip with a single bound parameter", () => {
     "https://api.example.com/pay?order=42&amount=100&currency=USD",
     ["@method", '@query-param;name="amount"'],
   );
-  assert.match(signed.headers["signature-input"], /"@query-param";name="amount"/);
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  assert.match(signed.headers["signature-input"]!, /"@query-param";name="amount"/);
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, ["@method", '@query-param;name="amount"']);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -233,7 +233,7 @@ test(";req combination: a response signature can bind one parameter of its reque
     },
   );
   // Canonical wire form puts ;req before ;name regardless of input order.
-  assert.match(signed.headers["signature-input"], /"@query-param";req;name="order"/);
+  assert.match(signed.headers["signature-input"]!, /"@query-param";req;name="order"/);
   assert.equal(verifyResponse(signed, { key: publicKey, now: CREATED + 60, request }).ok, true);
   const transplantedReq = { ...request, url: "https://api.example.com/pay?order=99&amount=100" };
   const res = verifyResponse(signed, { key: publicKey, now: CREATED + 60, request: transplantedReq });
@@ -277,7 +277,7 @@ test("malformed ;name usage fails closed on both sides", () => {
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         '"@query-param";name="amount"',
         '"@query-param"',
       ),

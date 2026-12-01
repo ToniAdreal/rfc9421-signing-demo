@@ -1,1 +1,21 @@
-{"compilerOptions":{"declaration":true,"module":"NodeNext","moduleResolution":"NodeNext","outDir":"dist","skipLibCheck":true,"strict":true,"exactOptionalPropertyTypes":true,"target":"ES2022","types":["node"]},"include":["src/**/*","test/**/*","bench/**/*"]}
+{
+  "compilerOptions": {
+    "declaration": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist",
+    "skipLibCheck": true,
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "target": "ES2022",
+    "types": [
+      "node"
+    ],
+    "noUncheckedIndexedAccess": true
+  },
+  "include": [
+    "src/**/*",
+    "test/**/*",
+    "bench/**/*"
+  ]
+}

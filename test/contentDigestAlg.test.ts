@@ -50,7 +50,7 @@ test("default still emits sha-512", () => {
 
 test("explicit sha-256 emits the sha-256 wire shape", () => {
   const signed = signRequest(req(), signOpts({ contentDigestAlg: "sha-256" }));
-  const header = signed.headers["content-digest"];
+  const header = signed.headers["content-digest"]!;
   assert.match(header, /^sha-256=:[A-Za-z0-9+/]{43}=:$/);
   assert.equal(header, expectedDigest(BODY, "sha-256"));
   assert.notEqual(header, expectedDigest(BODY, "sha-512"));
@@ -112,7 +112,7 @@ test("addSignature pins the digest alg of the existing header (sha-256)", () => 
     both.headers["content-digest"],
     merchant.headers["content-digest"],
   );
-  assert.ok(both.headers["content-digest"].startsWith("sha-256=:"));
+  assert.ok(both.headers["content-digest"]!.startsWith("sha-256=:"));
 });
 
 test("addSignature: explicit contradictory contentDigestAlg is rejected", () => {

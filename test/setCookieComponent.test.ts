@@ -73,7 +73,7 @@ test("double-value set-cookie round-trips via the ', ' join (current behavior, p
 
 test("set-cookie;bs wraps double values and round-trips", () => {
   const { publicKey, signed } = sign([COOKIE_1, COOKIE_2], ["@status", "set-cookie;bs"]);
-  assert.match(signed.headers["signature-input"], /"set-cookie";bs/);
+  assert.match(signed.headers["signature-input"]!, /"set-cookie";bs/);
   assert.equal(verify(signed, publicKey).ok, true);
   // ;bs binds the exact joined bytes as one base64 byte sequence.
   const base = buildSignatureBase(["set-cookie;bs"], makeResponse([COOKIE_1, COOKIE_2]), {});

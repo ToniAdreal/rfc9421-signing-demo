@@ -1003,7 +1003,7 @@ export class ReplayCache implements NonceStore {
       const drop = new Set(
         kept
           .map((_, i) => i)
-          .sort((a, b) => kept[a][1] - kept[b][1] || a - b)
+          .sort((a, b) => kept[a]![1] - kept[b]![1] || a - b)
           .slice(0, excess),
       );
       kept = kept.filter((_, i) => !drop.has(i));

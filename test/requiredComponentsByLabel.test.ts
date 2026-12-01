@@ -87,12 +87,12 @@ test("requiredComponentsByLabel: merchant missing content-digest fails, gateway 
     { keys: keys(), requiredComponentsByLabel: MAP },
   );
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "MISSING_REQUIRED_COMPONENT");
-  assert.match(results[0].reason ?? "", /content-digest/);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "MISSING_REQUIRED_COMPONENT");
+  assert.match(results[0]?.reason ?? "", /content-digest/);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("requiredComponentsByLabel: gateway missing @query fails, merchant covering content-digest passes", () => {
@@ -103,12 +103,12 @@ test("requiredComponentsByLabel: gateway missing @query fails, merchant covering
     ),
     { keys: keys(), requiredComponentsByLabel: MAP },
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MISSING_REQUIRED_COMPONENT");
-  assert.match(results[1].reason ?? "", /@query/);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MISSING_REQUIRED_COMPONENT");
+  assert.match(results[1]?.reason ?? "", /@query/);
 });
 
 test("requiredComponentsByLabel: comparison is case-insensitive, like the global check", () => {
@@ -140,12 +140,12 @@ test("requiredComponentsByLabel: unmapped label falls back to the global list", 
     requiredComponents: ["content-digest"],
     requiredComponentsByLabel: { merchant: ["@method"] },
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MISSING_REQUIRED_COMPONENT");
-  assert.match(results[1].reason ?? "", /content-digest/);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MISSING_REQUIRED_COMPONENT");
+  assert.match(results[1]?.reason ?? "", /content-digest/);
 });
 
 test("requiredComponentsByLabel: a mapped list replaces the global list, it is not unioned with it", () => {
@@ -157,17 +157,17 @@ test("requiredComponentsByLabel: a mapped list replaces the global list, it is n
     requiredComponents: ["content-digest"],
     requiredComponentsByLabel: { merchant: ["@method"] },
   });
-  assert.equal(mapped[0].ok, true);
+  assert.equal(mapped[0]?.ok, true);
 
   const emptied = verifyAllLabels(dual(["@method", "@path"], ["@method", "@path"]), {
     keys: keys(),
     requiredComponents: ["content-digest"],
     requiredComponentsByLabel: { merchant: [] },
   });
-  assert.equal(emptied[0].ok, true);
+  assert.equal(emptied[0]?.ok, true);
   // The unmapped gateway still falls back to the global list.
-  assert.equal(emptied[1].ok, false);
-  assert.equal(emptied[1].code, "MISSING_REQUIRED_COMPONENT");
+  assert.equal(emptied[1]?.ok, false);
+  assert.equal(emptied[1]?.code, "MISSING_REQUIRED_COMPONENT");
 });
 
 test("requiredComponentsByLabel: without the map the global list applies to both labels", () => {

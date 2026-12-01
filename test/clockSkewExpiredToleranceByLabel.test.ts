@@ -109,15 +109,15 @@ test("clockSkew x expired by label: future-created dual splits on the clock dime
     ...STRICT_MERCHANT,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "CREATED_IN_FUTURE");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "CREATED_IN_FUTURE");
   assert.equal(
-    results[0].reason,
+    results[0]?.reason,
     "signature created in the future (clock skew)",
   );
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("clockSkew x expired by label: expired dual splits on the expiry dimension only, clock map does not mask it", () => {
@@ -134,12 +134,12 @@ test("clockSkew x expired by label: expired dual splits on the expiry dimension 
     ...STRICT_MERCHANT,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "EXPIRED");
-  assert.equal(results[0].reason, "signature expired");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "EXPIRED");
+  assert.equal(results[0]?.reason, "signature expired");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("clockSkew x expired by label: both dimensions violated in one call, each label keeps its own code", () => {
@@ -156,12 +156,12 @@ test("clockSkew x expired by label: both dimensions violated in one call, each l
     ...STRICT_MERCHANT,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "CREATED_IN_FUTURE");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "EXPIRED");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "CREATED_IN_FUTURE");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "EXPIRED");
 });
 
 test("clockSkew x expired by label: swapped strictness flips both splits, maps follow the label", () => {

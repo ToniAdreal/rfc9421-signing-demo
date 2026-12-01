@@ -39,7 +39,7 @@ test("tampered signature-input fails verification", () => {
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         "created=1700000000",
         "created=1700000099",
       ),

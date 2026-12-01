@@ -32,7 +32,7 @@ function sign(url: string, coveredComponents: string[] = COVERED) {
 
 test("sign→verify round-trip with @target-uri covered (with query)", () => {
   const { signed, publicKey } = sign(URL);
-  assert.match(signed.headers["signature-input"], /"@target-uri"/);
+  assert.match(signed.headers["signature-input"]!, /"@target-uri"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });
@@ -172,7 +172,7 @@ test("\"@target-uri\";req resolves against the associated request", () => {
 
 test("component id is case-insensitive: '@TARGET-URI' works", () => {
   const { signed, publicKey } = sign(URL, ["@TARGET-URI"]);
-  assert.match(signed.headers["signature-input"], /"@target-uri"/);
+  assert.match(signed.headers["signature-input"]!, /"@target-uri"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });

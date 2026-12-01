@@ -86,7 +86,7 @@ test("tampered entry is rejected", () => {
   const { cache } = seededCache();
   const envelope = cache.exportSignedSnapshot(SECRET);
   const tampered = JSON.parse(JSON.stringify(envelope)) as ReplayCacheSignedSnapshotEnvelope;
-  tampered.snapshot.entries[0][1] = "nonce-evil";
+  tampered.snapshot.entries[0]![1] = "nonce-evil";
   assert.throws(
     () => ReplayCache.restoreSignedSnapshot(tampered, SECRET),
     /MAC mismatch/,
@@ -99,7 +99,7 @@ test("tampered seenAt is rejected", () => {
   const { cache } = seededCache();
   const envelope = cache.exportSignedSnapshot(SECRET);
   const tampered = JSON.parse(JSON.stringify(envelope)) as ReplayCacheSignedSnapshotEnvelope;
-  tampered.snapshot.entries[0][2] = 1; // pretend the nonce was seen at t=1
+  tampered.snapshot.entries[0]![2] = 1; // pretend the nonce was seen at t=1
   assert.throws(
     () => ReplayCache.restoreSignedSnapshot(tampered, SECRET),
     /MAC mismatch/,

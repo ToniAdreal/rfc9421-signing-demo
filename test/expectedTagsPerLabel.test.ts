@@ -74,12 +74,12 @@ test("per-label tags: each label pinned to its own protocol passes", () => {
     expectedTags: { merchant: MERCHANT_TAG, gateway: GATEWAY_TAG },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].tag, MERCHANT_TAG);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].tag, GATEWAY_TAG);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.tag, MERCHANT_TAG);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.tag, GATEWAY_TAG);
 });
 
 test("one label tag mismatch fails with TAG_MISMATCH while the other passes", () => {
@@ -90,12 +90,12 @@ test("one label tag mismatch fails with TAG_MISMATCH while the other passes", ()
     expectedTags: { merchant: MERCHANT_TAG, gateway: GATEWAY_TAG },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "TAG_MISMATCH");
-  assert.equal(results[1].tag, "other-protocol");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "TAG_MISMATCH");
+  assert.equal(results[1]?.tag, "other-protocol");
 });
 
 test("label absent from the map falls back to the global expectedTag — match passes", () => {
@@ -104,8 +104,8 @@ test("label absent from the map falls back to the global expectedTag — match p
     expectedTags: { gateway: GATEWAY_TAG },
     expectedTag: MERCHANT_TAG,
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("label absent from the map falls back to the global — global mismatch fails", () => {
@@ -116,11 +116,11 @@ test("label absent from the map falls back to the global — global mismatch fai
     expectedTags: { gateway: GATEWAY_TAG },
     expectedTag: MERCHANT_TAG,
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "TAG_MISMATCH");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "TAG_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("with no global expectedTag, an unlisted label is unchecked", () => {
@@ -132,11 +132,11 @@ test("with no global expectedTag, an unlisted label is unchecked", () => {
   const results = verifyDual(dual, merchantPublic, gatewaySecret, {
     expectedTags: { gateway: GATEWAY_TAG },
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].tag, undefined);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.tag, undefined);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("expectedTags as an array throws a configuration error", () => {
@@ -192,10 +192,10 @@ test("forgery reports SIGNATURE_MISMATCH, not TAG_MISMATCH (crypto checked first
     keys: { gateway: wrongSecret },
     expectedTags: { merchant: MERCHANT_TAG, gateway: GATEWAY_TAG },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyRequest single-label path behavior is unchanged", () => {
@@ -236,6 +236,6 @@ test("map entries for labels not on the wire are ignored", () => {
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });

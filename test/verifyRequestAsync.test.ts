@@ -55,8 +55,8 @@ function tamperSignature(signed: SignedHttpRequest): SignedHttpRequest {
   const field = signed.headers["signature"] as string;
   const match = /^sig1=:([A-Za-z0-9+/=]+):$/.exec(field);
   assert.ok(match, "signature header shape");
-  const bytes = Buffer.from(match[1], "base64");
-  bytes[bytes.length - 1] ^= 0xff;
+  const bytes = Buffer.from(match[1]!, "base64");
+  bytes[bytes.length - 1]! ^= 0xff;
   return {
     ...signed,
     headers: {

@@ -69,7 +69,7 @@ function baseRequest(dictValue: string = DICT) {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -182,12 +182,12 @@ test("verifyAllLabels x ;key x JwksKeyStore: dual labels each resolve via their 
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].keyId, "gateway-key-1");
-  assert.ok(results[0].coveredComponents?.includes('x-dict;key="b"'));
-  assert.ok(results[1].coveredComponents?.includes('x-dict;key="c"'));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
+  assert.ok(results[0]?.coveredComponents?.includes('x-dict;key="b"'));
+  assert.ok(results[1]?.coveredComponents?.includes('x-dict;key="c"'));
 });
 
 test("verifyAllLabels x ;key x JwksKeyStore: tampering the merchant's selected member fails only the merchant label", () => {
@@ -201,13 +201,13 @@ test("verifyAllLabels x ;key x JwksKeyStore: tampering the merchant's selected m
   };
   const results = verifyWithStores(tampered, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
   // The gateway label binds member c, which is untouched: its JWKS
   // resolution and its member check must both still succeed.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x ;key x JwksKeyStore: tampering a parameter of the merchant's selected member fails only the merchant label", () => {
@@ -221,11 +221,11 @@ test("verifyAllLabels x ;key x JwksKeyStore: tampering a parameter of the mercha
   };
   const results = verifyWithStores(tampered, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x ;key x JwksKeyStore: editing only unselected members still verifies both labels", () => {
@@ -252,12 +252,12 @@ test("verifyAllLabels x ;key x JwksKeyStore: deleting the merchant's selected me
   };
   const results = verifyWithStores(deleted, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_BASE_BUILD_FAILED");
-  assert.match(results[0].reason ?? "", /dictionary member "b" is not present/);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.match(results[0]?.reason ?? "", /dictionary member "b" is not present/);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x ;key x JwksKeyStore: rotated-out merchant key fails KEY_RESOLUTION_FAILED while the gateway member label still verifies", async () => {
@@ -283,16 +283,16 @@ test("verifyAllLabels x ;key x JwksKeyStore: rotated-out merchant key fails KEY_
   assert.notEqual(merchantStore.resolve("merchant-key-2"), undefined);
   const results = verifyWithStores(merged, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
   // The gateway label's key still resolves and its member c is
   // untouched: a neighbour's rotation must not turn into a member
   // or signature failure on this label.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.ok(results[1].coveredComponents?.includes('x-dict;key="c"'));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.ok(results[1]?.coveredComponents?.includes('x-dict;key="c"'));
 });
 
 test("verifyAllLabels x ;key x JwksKeyStore: a stale gateway snapshot still resolves and both member labels still verify, with no fetch attempted", () => {
@@ -304,5 +304,5 @@ test("verifyAllLabels x ;key x JwksKeyStore: a stale gateway snapshot still reso
   const results = verifyWithStores(merged, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
   for (const r of results) assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });

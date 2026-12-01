@@ -231,7 +231,7 @@ test("jwks refreshIfStale({ signal }): aborting mid-fetch rejects with the abort
       );
       // The default fetch really was invoked with an AbortSignal.
       assert.equal(hang.seen.length, 1);
-      assert.ok(hang.seen[0].init?.signal instanceof AbortSignal);
+      assert.ok(hang.seen[0]?.init?.signal instanceof AbortSignal);
       // Fail-closed: keys and the freshness timestamp are exactly as before.
       assert.equal(store.size, 1);
       assert.equal(store.lastRefreshedAt, refreshedAt);

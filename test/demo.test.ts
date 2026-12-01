@@ -836,21 +836,21 @@ const repoRoot = path.dirname(
 test("demo signs a fixed request with content-digest and nonce, and it verifies", async () => {
   const { signed, verification } = await runDemo();
 
-  assert.ok(signed.headers["content-digest"].startsWith("sha-512=:"));
+  assert.ok(signed.headers["content-digest"]!.startsWith("sha-512=:"));
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /\("@method" "@authority" "@path" "content-digest"\)/,
   );
   assert.ok(
-    signed.headers["signature-input"].includes(`created=${DEMO_CREATED}`),
+    signed.headers["signature-input"]!.includes(`created=${DEMO_CREATED}`),
   );
   assert.ok(
-    signed.headers["signature-input"].includes(`keyid="${DEMO_KEY_ID}"`),
+    signed.headers["signature-input"]!.includes(`keyid="${DEMO_KEY_ID}"`),
   );
   assert.ok(
-    signed.headers["signature-input"].includes(`nonce="${DEMO_NONCE}"`),
+    signed.headers["signature-input"]!.includes(`nonce="${DEMO_NONCE}"`),
   );
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 
   assert.equal(verification.ok, true);
   assert.equal(verification.keyId, DEMO_KEY_ID);
@@ -927,7 +927,7 @@ test("demo signature base segment rebuilds the main line's base byte-for-byte", 
   const paramsLine = signatureBase.split("\n").at(-1);
   assert.equal(
     paramsLine,
-    `"@signature-params": ${signed.headers["signature-input"].slice("sig1=".length)}`,
+    `"@signature-params": ${signed.headers["signature-input"]!.slice("sig1=".length)}`,
   );
 
   // The base carries no key or signature bytes and every input is a
@@ -974,27 +974,27 @@ test("demo gateway addSignature second label verifies alongside sig1", async () 
   // Merged wire headers carry both labels, in order, and the gateway
   // entry covers content-type with its own keyid/alg.
   assert.match(
-    dualSigned.headers["signature-input"],
+    dualSigned.headers["signature-input"]!,
     /sig1=\("@method" "@authority" "@path" "content-digest"\)/,
   );
   assert.match(
-    dualSigned.headers["signature-input"],
+    dualSigned.headers["signature-input"]!,
     new RegExp(
       `${DEMO_GATEWAY_LABEL}=\\("@method" "@authority" "@path" "content-type"\\);created=${DEMO_CREATED};keyid="${DEMO_GATEWAY_KEY_ID}";alg="hmac-sha256"`,
     ),
   );
-  assert.match(dualSigned.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:, gateway=:[A-Za-z0-9+/=]+:$/);
+  assert.match(dualSigned.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:, gateway=:[A-Za-z0-9+/=]+:$/);
 
   assert.deepEqual(
     dualVerification.map((r) => r.label),
     ["sig1", DEMO_GATEWAY_LABEL],
   );
-  assert.equal(dualVerification[0].ok, true);
-  assert.equal(dualVerification[0].alg, "ed25519");
-  assert.equal(dualVerification[0].keyId, DEMO_KEY_ID);
-  assert.equal(dualVerification[1].ok, true);
-  assert.equal(dualVerification[1].alg, "hmac-sha256");
-  assert.equal(dualVerification[1].keyId, DEMO_GATEWAY_KEY_ID);
+  assert.equal(dualVerification[0]?.ok, true);
+  assert.equal(dualVerification[0]?.alg, "ed25519");
+  assert.equal(dualVerification[0]?.keyId, DEMO_KEY_ID);
+  assert.equal(dualVerification[1]?.ok, true);
+  assert.equal(dualVerification[1]?.alg, "hmac-sha256");
+  assert.equal(dualVerification[1]?.keyId, DEMO_GATEWAY_KEY_ID);
 });
 
 test("demo content-type tamper fails only the gateway label", async () => {
@@ -1007,10 +1007,10 @@ test("demo content-type tamper fails only the gateway label", async () => {
   );
   // sig1 does not cover content-type and its content-digest still
   // matches the untouched body, so it still verifies.
-  assert.equal(contentTypeTamperedVerification[0].ok, true);
+  assert.equal(contentTypeTamperedVerification[0]?.ok, true);
   // The gateway signature covers content-type, so it alone fails.
-  assert.equal(contentTypeTamperedVerification[1].ok, false);
-  assert.equal(contentTypeTamperedVerification[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(contentTypeTamperedVerification[1]?.ok, false);
+  assert.equal(contentTypeTamperedVerification[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("demo lines contain the dual headers, dual verification, and tamper isolation", async () => {
@@ -1043,28 +1043,28 @@ test("demo required-labels segment verifies both labels, then reports the stripp
   // Both labels are on the wire, so the required-labels check
   // passes label by label in wire order.
   assert.equal(requiredLabelsVerification.length, 2);
-  assert.equal(requiredLabelsVerification[0].label, "sig1");
-  assert.equal(requiredLabelsVerification[0].ok, true);
-  assert.equal(requiredLabelsVerification[1].label, DEMO_GATEWAY_LABEL);
-  assert.equal(requiredLabelsVerification[1].ok, true);
+  assert.equal(requiredLabelsVerification[0]?.label, "sig1");
+  assert.equal(requiredLabelsVerification[0]?.ok, true);
+  assert.equal(requiredLabelsVerification[1]?.label, DEMO_GATEWAY_LABEL);
+  assert.equal(requiredLabelsVerification[1]?.ok, true);
 
   // Stripping the gateway label leaves the merchant label ok and
   // appends a synthetic failure for the missing required label —
   // the downgrade is fail-closed, not a silent absence.
   assert.equal(requiredLabelsStrippedVerification.length, 2);
-  assert.equal(requiredLabelsStrippedVerification[0].label, "sig1");
-  assert.equal(requiredLabelsStrippedVerification[0].ok, true);
+  assert.equal(requiredLabelsStrippedVerification[0]?.label, "sig1");
+  assert.equal(requiredLabelsStrippedVerification[0]?.ok, true);
   assert.equal(
-    requiredLabelsStrippedVerification[1].label,
+    requiredLabelsStrippedVerification[1]?.label,
     DEMO_GATEWAY_LABEL,
   );
-  assert.equal(requiredLabelsStrippedVerification[1].ok, false);
+  assert.equal(requiredLabelsStrippedVerification[1]?.ok, false);
   assert.equal(
-    requiredLabelsStrippedVerification[1].code,
+    requiredLabelsStrippedVerification[1]?.code,
     "MISSING_REQUIRED_LABEL",
   );
   assert.match(
-    requiredLabelsStrippedVerification[1].reason ?? "",
+    requiredLabelsStrippedVerification[1]?.reason ?? "",
     /gateway/,
   );
 
@@ -1144,13 +1144,13 @@ test("demo throwing multi-label segment returns both results on success and thro
     throwAllVerification.map((r) => r.label),
     ["sig1", DEMO_GATEWAY_LABEL],
   );
-  assert.equal(throwAllVerification[0].ok, true);
-  assert.equal(throwAllVerification[0].keyId, DEMO_KEY_ID);
-  assert.equal(throwAllVerification[0].alg, "ed25519");
-  assert.equal(throwAllVerification[0].nonce, DEMO_NONCE);
-  assert.equal(throwAllVerification[1].ok, true);
-  assert.equal(throwAllVerification[1].keyId, DEMO_GATEWAY_KEY_ID);
-  assert.equal(throwAllVerification[1].alg, "hmac-sha256");
+  assert.equal(throwAllVerification[0]?.ok, true);
+  assert.equal(throwAllVerification[0]?.keyId, DEMO_KEY_ID);
+  assert.equal(throwAllVerification[0]?.alg, "ed25519");
+  assert.equal(throwAllVerification[0]?.nonce, DEMO_NONCE);
+  assert.equal(throwAllVerification[1]?.ok, true);
+  assert.equal(throwAllVerification[1]?.keyId, DEMO_GATEWAY_KEY_ID);
+  assert.equal(throwAllVerification[1]?.alg, "hmac-sha256");
 
   // The tampered-body call threw, the caught error passes the
   // isVerifyError guard, and it carries the pinned code plus the
@@ -1179,14 +1179,14 @@ test("demo throwing multi-label segment returns both results on success and thro
     throwAllTamperedVerification.map((r) => r.label),
     ["sig1", DEMO_GATEWAY_LABEL],
   );
-  assert.equal(throwAllTamperedVerification[0].ok, false);
+  assert.equal(throwAllTamperedVerification[0]?.ok, false);
   assert.equal(
-    throwAllTamperedVerification[0].code,
+    throwAllTamperedVerification[0]?.code,
     DEMO_THROW_ALL_TAMPERED_CODE,
   );
-  assert.equal(throwAllTamperedVerification[1].ok, false);
+  assert.equal(throwAllTamperedVerification[1]?.ok, false);
   assert.equal(
-    throwAllTamperedVerification[1].code,
+    throwAllTamperedVerification[1]?.code,
     DEMO_THROW_ALL_TAMPERED_CODE,
   );
 
@@ -1269,11 +1269,11 @@ test("demo per-label header length limits segment rejects only the limited label
   assert.equal(DEMO_DUAL_SIGNATURE_INPUT_LENGTH, 245);
   assert.equal(DEMO_DUAL_SIGNATURE_LENGTH, 151);
   assert.equal(
-    Buffer.byteLength(dualSigned.headers["signature-input"], "utf8"),
+    Buffer.byteLength(dualSigned.headers["signature-input"]!, "utf8"),
     DEMO_DUAL_SIGNATURE_INPUT_LENGTH,
   );
   assert.equal(
-    Buffer.byteLength(dualSigned.headers["signature"], "utf8"),
+    Buffer.byteLength(dualSigned.headers["signature"]!, "utf8"),
     DEMO_DUAL_SIGNATURE_LENGTH,
   );
 
@@ -1284,16 +1284,16 @@ test("demo per-label header length limits segment rejects only the limited label
     perLabelInputLimitVerification.map((r) => r.label),
     ["sig1", DEMO_GATEWAY_LABEL],
   );
-  assert.equal(perLabelInputLimitVerification[0].ok, false);
+  assert.equal(perLabelInputLimitVerification[0]?.ok, false);
   assert.equal(
-    perLabelInputLimitVerification[0].code,
+    perLabelInputLimitVerification[0]?.code,
     "SIGNATURE_INPUT_TOO_LARGE",
   );
   assert.equal(
-    perLabelInputLimitVerification[0].reason,
+    perLabelInputLimitVerification[0]?.reason,
     "signature-input header is 245 bytes, over the maxSignatureInputLength=50 byte limit",
   );
-  assert.equal(perLabelInputLimitVerification[1].ok, true);
+  assert.equal(perLabelInputLimitVerification[1]?.ok, true);
 
   // A 100-byte Signature limit for the gateway rejects only the
   // gateway label: the shared 151-byte header is over it, while
@@ -1303,14 +1303,14 @@ test("demo per-label header length limits segment rejects only the limited label
     perLabelSignatureLimitVerification.map((r) => r.label),
     ["sig1", DEMO_GATEWAY_LABEL],
   );
-  assert.equal(perLabelSignatureLimitVerification[0].ok, true);
-  assert.equal(perLabelSignatureLimitVerification[1].ok, false);
+  assert.equal(perLabelSignatureLimitVerification[0]?.ok, true);
+  assert.equal(perLabelSignatureLimitVerification[1]?.ok, false);
   assert.equal(
-    perLabelSignatureLimitVerification[1].code,
+    perLabelSignatureLimitVerification[1]?.code,
     "SIGNATURE_TOO_LARGE",
   );
   assert.equal(
-    perLabelSignatureLimitVerification[1].reason,
+    perLabelSignatureLimitVerification[1]?.reason,
     "signature header is 151 bytes, over the maxSignatureLength=100 byte limit",
   );
 
@@ -1320,8 +1320,8 @@ test("demo per-label header length limits segment rejects only the limited label
     perLabelHeaderLimitBoundaryVerification.map((r) => r.label),
     ["sig1", DEMO_GATEWAY_LABEL],
   );
-  assert.equal(perLabelHeaderLimitBoundaryVerification[0].ok, true);
-  assert.equal(perLabelHeaderLimitBoundaryVerification[1].ok, true);
+  assert.equal(perLabelHeaderLimitBoundaryVerification[0]?.ok, true);
+  assert.equal(perLabelHeaderLimitBoundaryVerification[1]?.ok, true);
 
   // Re-derive every outcome independently, outside the demo: a
   // fresh dual-signed fixture (fresh ed25519 key, same fixed
@@ -1609,10 +1609,10 @@ test("demo sha-256 segment re-signs the same request for a sha-256-only peer", a
   // Same body, different digest algorithm: the sha-256 header has the
   // 44-char base64 wire shape and differs from the main line's sha-512.
   assert.match(
-    sha256Signed.headers["content-digest"],
+    sha256Signed.headers["content-digest"]!,
     /^sha-256=:[A-Za-z0-9+/]{43}=:$/,
   );
-  assert.ok(signed.headers["content-digest"].startsWith("sha-512=:"));
+  assert.ok(signed.headers["content-digest"]!.startsWith("sha-512=:"));
   assert.notEqual(
     sha256Signed.headers["content-digest"],
     signed.headers["content-digest"],
@@ -1753,22 +1753,22 @@ test("demo required-content-digest segment rejects a digest-less body only under
     undefined,
   );
   assert.ok(
-    requireContentDigestSigned.headers["signature-input"].includes(
+    requireContentDigestSigned.headers["signature-input"]!.includes(
       '("@method" "@authority" "@path")',
     ),
   );
   assert.ok(
-    !requireContentDigestSigned.headers["signature-input"].includes(
+    !requireContentDigestSigned.headers["signature-input"]!.includes(
       "content-digest",
     ),
   );
   assert.ok(
-    requireContentDigestSigned.headers["signature-input"].includes(
+    requireContentDigestSigned.headers["signature-input"]!.includes(
       `keyid="${DEMO_KEY_ID}"`,
     ),
   );
   assert.ok(
-    requireContentDigestSigned.headers["signature-input"].includes(
+    requireContentDigestSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_NONCE}"`,
     ),
   );
@@ -1858,11 +1858,11 @@ test("demo inbound segment normalizes a mock IncomingMessage and verifies it", a
   assert.ok(DEMO_INBOUND_COVERED_COMPONENTS.includes("@scheme"));
   assert.ok(DEMO_INBOUND_COVERED_COMPONENTS.includes("x-trace-hops"));
   assert.match(
-    inboundSigned.headers["signature-input"],
+    inboundSigned.headers["signature-input"]!,
     /\("@method" "@scheme" "@authority" "@path" "content-digest" "x-trace-hops"\)/,
   );
   assert.ok(
-    inboundSigned.headers["signature-input"].includes(
+    inboundSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_INBOUND_NONCE}"`,
     ),
   );
@@ -2018,9 +2018,9 @@ test("demo JWKS segment verifies via a restored store and rejects an unknown key
   assert.equal(jwksSnapshot.v, 1);
   assert.equal(jwksSnapshot.fetchedAtSec, DEMO_JWKS_FETCHED_AT_SEC);
   assert.equal(jwksSnapshot.keys.length, 1);
-  assert.equal(jwksSnapshot.keys[0].kid, DEMO_KEY_ID);
-  assert.equal(jwksSnapshot.keys[0].kty, "OKP");
-  assert.ok(!("d" in jwksSnapshot.keys[0]));
+  assert.equal(jwksSnapshot.keys[0]?.kid, DEMO_KEY_ID);
+  assert.equal(jwksSnapshot.keys[0]?.kty, "OKP");
+  assert.ok(!("d" in jwksSnapshot.keys[0]!));
   assert.equal(jwksStoreSize, 1);
   assert.notEqual(DEMO_UNKNOWN_KEY_ID, DEMO_KEY_ID);
 
@@ -2065,12 +2065,12 @@ test("demo thumbprint segment derives the RFC 7638 thumbprint and binds it as ke
 
   // The segment's request is signed under the thumbprint itself.
   assert.ok(
-    thumbprintSigned.headers["signature-input"].includes(
+    thumbprintSigned.headers["signature-input"]!.includes(
       `keyid="${thumbprint}"`,
     ),
   );
   assert.ok(
-    thumbprintSigned.headers["signature-input"].includes(
+    thumbprintSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_THUMBPRINT_NONCE}"`,
     ),
   );
@@ -2593,10 +2593,10 @@ test("demo PEM segment exports the main key pair as PEM, imports it back, and th
   // the imported private key with the PEM segment's own nonce.
   assert.equal(pemSigned.body, DEMO_BODY);
   assert.ok(
-    pemSigned.headers["signature-input"].includes(`keyid="${DEMO_KEY_ID}"`),
+    pemSigned.headers["signature-input"]!.includes(`keyid="${DEMO_KEY_ID}"`),
   );
   assert.ok(
-    pemSigned.headers["signature-input"].includes(
+    pemSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_PEM_NONCE}"`,
     ),
   );
@@ -2765,7 +2765,7 @@ test("demo nonce-generation segment draws pinned-shape base64url nonces and the 
   // The short nonce is the one signed into the segment's request,
   // and the verifier parses exactly that nonce back out.
   assert.ok(
-    generatedNonceSigned.headers["signature-input"].includes(
+    generatedNonceSigned.headers["signature-input"]!.includes(
       `nonce="${generatedNonce}"`,
     ),
   );
@@ -2889,8 +2889,8 @@ test("demo signature-labels segment enumerates the dual-signed request's labels 
   assert.deepEqual(DEMO_SIGNATURE_LABELS, ["sig1", "gateway"]);
   assert.equal(DEMO_SIGNATURE_LABELS[1], DEMO_GATEWAY_LABEL);
   assert.deepEqual(signatureLabels, [...DEMO_SIGNATURE_LABELS]);
-  assert.ok(dualSigned.headers["signature-input"].startsWith("sig1="));
-  assert.ok(dualSigned.headers["signature-input"].includes(", gateway="));
+  assert.ok(dualSigned.headers["signature-input"]!.startsWith("sig1="));
+  assert.ok(dualSigned.headers["signature-input"]!.includes(", gateway="));
 });
 
 test("demo lines contain the signature-labels segment (right after dual verification, before content-type tampering)", async () => {
@@ -3328,11 +3328,11 @@ test("demo ECDSA P-256 segment signs the fixed request, verifies, and rejects th
     p256Signed.headers["signature-input"],
     `sig1=("@method" "@authority" "@path" "content-digest");created=${DEMO_CREATED};keyid="${DEMO_P256_KEY_ID}";alg="${DEMO_P256_ALG}";nonce="${DEMO_P256_NONCE}"`,
   );
-  assert.ok(p256Signed.headers["content-digest"].startsWith("sha-512=:"));
+  assert.ok(p256Signed.headers["content-digest"]!.startsWith("sha-512=:"));
   // RFC 9421 §3.3.4 wire form: the signature is the raw
   // 64-octet r||s concatenation, never a DER value.
   const raw = Buffer.from(
-    p256Signed.headers["signature"].slice("sig1=:".length, -1),
+    p256Signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   assert.equal(raw.length, 64);
@@ -3553,7 +3553,7 @@ test("demo ReplayCache snapshot segment exports the seen nonce and the restored 
   assert.equal(DEMO_REPLAY_SNAPSHOT_ORIGINAL_SIZE, 1);
 
   assert.ok(
-    replaySnapshotSigned.headers["signature-input"].includes(
+    replaySnapshotSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_REPLAY_SNAPSHOT_NONCE}"`,
     ),
   );
@@ -3672,12 +3672,12 @@ test("demo ECDSA P-384 segment signs the fixed request, verifies, and rejects th
     p384Signed.headers["signature-input"],
     `sig1=("@method" "@authority" "@path" "content-digest");created=${DEMO_CREATED};keyid="${DEMO_P384_KEY_ID}";alg="${DEMO_P384_ALG}";nonce="${DEMO_P384_NONCE}"`,
   );
-  assert.ok(p384Signed.headers["content-digest"].startsWith("sha-512=:"));
+  assert.ok(p384Signed.headers["content-digest"]!.startsWith("sha-512=:"));
   // RFC 9421 §3.3.5 wire form: the signature is the raw
   // 96-octet r||s concatenation (48 octets per limb), never
   // a DER value and never the 64-octet P-256 width.
   const raw = Buffer.from(
-    p384Signed.headers["signature"].slice("sig1=:".length, -1),
+    p384Signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   assert.equal(raw.length, 96);
@@ -3894,12 +3894,12 @@ test("demo ECDSA P-521 segment signs the fixed request, verifies, and rejects th
     p521Signed.headers["signature-input"],
     `sig1=("@method" "@authority" "@path" "content-digest");created=${DEMO_CREATED};keyid="${DEMO_P521_KEY_ID}";alg="${DEMO_P521_ALG}";nonce="${DEMO_P521_NONCE}"`,
   );
-  assert.ok(p521Signed.headers["content-digest"].startsWith("sha-512=:"));
+  assert.ok(p521Signed.headers["content-digest"]!.startsWith("sha-512=:"));
   // RFC 9421 §3.3.6 wire form: the signature is the raw
   // 132-octet r||s concatenation (66 octets per limb), never
   // a DER value and never the 96-octet P-384 width.
   const raw = Buffer.from(
-    p521Signed.headers["signature"].slice("sig1=:".length, -1),
+    p521Signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   assert.equal(raw.length, 132);
@@ -4271,7 +4271,7 @@ test("demo Signature field parsing segment extracts the signer's bytes and rejec
   // signer emitted: decoded independently here from the
   // main signed request's own Signature header member,
   // without the parser under test.
-  const wire = signed.headers["signature"];
+  const wire = signed.headers["signature"]!;
   assert.match(wire, /^sig1=:[A-Za-z0-9+/=]+:$/);
   const emitted = Buffer.from(wire.slice("sig1=:".length, -1), "base64");
   assert.equal(emitted.length, DEMO_SIGFIELD_BYTES);
@@ -4347,7 +4347,7 @@ test("demo lines contain the Signature field parsing segment (byte length and he
   assert.equal(again.lines[againIdx], lines[headerIdx]);
   assert.equal(again.lines[againIdx + 2], lines[headerIdx + 2]);
   assert.match(
-    again.lines[againIdx + 1],
+    again.lines[againIdx + 1]!,
     new RegExp(
       `^Parsed Signature for label "${DEMO_SIGFIELD_LABEL}": ${DEMO_SIGFIELD_BYTES} bytes, hex prefix [0-9a-f]{${DEMO_SIGFIELD_PREFIX_BYTES * 2}}… \\(only the prefix is printed — never the full signature\\)$`,
     ),
@@ -4535,12 +4535,12 @@ test("demo RSA JWK segment exports the RSA JWK shape and verifies through the im
   // that identity.
   assert.equal(rsaJwkSigned.body, DEMO_BODY);
   assert.ok(
-    rsaJwkSigned.headers["signature-input"].includes(
+    rsaJwkSigned.headers["signature-input"]!.includes(
       `keyid="${DEMO_RSA_JWK_KEY_ID}"`,
     ),
   );
   assert.ok(
-    rsaJwkSigned.headers["signature-input"].includes(
+    rsaJwkSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_RSA_JWK_NONCE}"`,
     ),
   );
@@ -4671,12 +4671,12 @@ test("demo JWKS refresh segment loads the old key, skips the fresh fetch, rotate
     DEMO_JWKS_REFRESH_CALLS_AFTER_LOAD,
   );
   assert.ok(
-    jwksRefreshOldSigned.headers["signature-input"].includes(
+    jwksRefreshOldSigned.headers["signature-input"]!.includes(
       `keyid="${DEMO_JWKS_REFRESH_OLD_KEY_ID}"`,
     ),
   );
   assert.ok(
-    jwksRefreshOldSigned.headers["signature-input"].includes(
+    jwksRefreshOldSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_JWKS_REFRESH_OLD_NONCE}"`,
     ),
   );
@@ -4707,12 +4707,12 @@ test("demo JWKS refresh segment loads the old key, skips the fresh fetch, rotate
     DEMO_JWKS_REFRESH_CALLS_AFTER_ROTATION,
   );
   assert.ok(
-    jwksRefreshNewSigned.headers["signature-input"].includes(
+    jwksRefreshNewSigned.headers["signature-input"]!.includes(
       `keyid="${DEMO_JWKS_REFRESH_NEW_KEY_ID}"`,
     ),
   );
   assert.ok(
-    jwksRefreshNewSigned.headers["signature-input"].includes(
+    jwksRefreshNewSigned.headers["signature-input"]!.includes(
       `nonce="${DEMO_JWKS_REFRESH_NEW_NONCE}"`,
     ),
   );
@@ -4946,7 +4946,7 @@ test("demo signatureInputValue segment builds the main member byte-for-byte and 
   const order = ["created=", "expires=", "keyid=", "alg=", "nonce=", "tag="].map(
     (k) => signatureInputValueAlt.indexOf(k),
   );
-  assert.ok(order.every((v, i) => v !== -1 && (i === 0 || order[i - 1] < v)));
+  assert.ok(order.every((v, i) => v !== -1 && (i === 0 || order[i - 1]! < v)));
 });
 
 test("demo lines contain the signatureInputValue segment (main member, second label, followed by the RSA v1_5 segment)", async () => {
@@ -5009,10 +5009,10 @@ test("demo RSA v1_5 segment signs deterministically, verifies, and rejects the o
     rsaV15Signed.headers["signature-input"],
     `sig1=("@method" "@authority" "@path" "content-digest");created=${DEMO_CREATED};keyid="${DEMO_RSA_V15_KEY_ID}";alg="${DEMO_RSA_V15_ALG}";nonce="${DEMO_RSA_V15_NONCE}"`,
   );
-  assert.ok(rsaV15Signed.headers["content-digest"].startsWith("sha-512=:"));
+  assert.ok(rsaV15Signed.headers["content-digest"]!.startsWith("sha-512=:"));
   // 2048-bit RSA signature -> 256 raw bytes, base64-wrapped.
   const raw = Buffer.from(
-    rsaV15Signed.headers["signature"].slice("sig1=:".length, -1),
+    rsaV15Signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   assert.equal(raw.length, 256);
@@ -7045,10 +7045,10 @@ test("demo max-age segment caps a dated signature at maxSignatureAgeSec (within/
   assert.equal(maxAgeNoCreatedVerification.ok, true);
   // The dated signature carries created and no expires; the
   // hand-built one carries expires and no created.
-  assert.match(maxAgeSigned.headers["signature-input"], /created=1700000000/);
-  assert.doesNotMatch(maxAgeSigned.headers["signature-input"], /expires=/);
-  assert.doesNotMatch(maxAgeNoCreatedSigned.headers["signature-input"], /created=/);
-  assert.match(maxAgeNoCreatedSigned.headers["signature-input"], /expires=1700003600/);
+  assert.match(maxAgeSigned.headers["signature-input"]!, /created=1700000000/);
+  assert.doesNotMatch(maxAgeSigned.headers["signature-input"]!, /expires=/);
+  assert.doesNotMatch(maxAgeNoCreatedSigned.headers["signature-input"]!, /created=/);
+  assert.match(maxAgeNoCreatedSigned.headers["signature-input"]!, /expires=1700003600/);
   // Independent re-verification against a fresh key pair driven
   // directly (the same age semantics test/signatureMaxAge.test.ts
   // pins): age exactly at the cap passes, one second past fails.
@@ -7079,7 +7079,7 @@ test("demo lines contain the max-age segment (within, past-cap rejection, bounda
   ];
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), expectedLines);
   assert.equal(lines[headerIdx + 5], "");
-  assert.ok(lines[headerIdx + 6].startsWith("Clock tolerance:"));
+  assert.ok(lines[headerIdx + 6]!.startsWith("Clock tolerance:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) => l.startsWith("Maximum signature age:"));
   assert.deepEqual(again.lines.slice(againIdx, againIdx + 5), lines.slice(headerIdx, headerIdx + 5));
@@ -7113,9 +7113,9 @@ test("demo clock-tolerance segment shows skew/grace contrasts (wide ok, narrow r
   assert.equal(r.clockToleranceExpiredBeyondGraceVerification.code, DEMO_CLOCK_EXPIRED_CODE);
   assert.equal(r.clockToleranceExpiredDefaultVerification.ok, false);
   assert.equal(r.clockToleranceExpiredDefaultVerification.code, DEMO_CLOCK_EXPIRED_CODE);
-  assert.match(r.clockToleranceFutureSigned.headers["signature-input"], /created=1700000120/);
-  assert.match(r.clockToleranceNearFutureSigned.headers["signature-input"], /created=1700000030/);
-  assert.match(r.clockToleranceExpiredSigned.headers["signature-input"], /expires=1700000100/);
+  assert.match(r.clockToleranceFutureSigned.headers["signature-input"]!, /created=1700000120/);
+  assert.match(r.clockToleranceNearFutureSigned.headers["signature-input"]!, /created=1700000030/);
+  assert.match(r.clockToleranceExpiredSigned.headers["signature-input"]!, /expires=1700000100/);
   // Independent re-verification with a fresh key pair (same semantics test/freshness.test.ts pins)
   const { publicKey, privateKey } = generateEd25519KeyPair();
   const direct = signRequest(
@@ -7147,7 +7147,7 @@ test("demo lines contain the clock-tolerance segment (skew within/beyond/default
   ];
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 8), expectedLines);
   assert.equal(lines[headerIdx + 8], "");
-  assert.ok(lines[headerIdx + 9].startsWith("Node trailers:"));
+  assert.ok(lines[headerIdx + 9]!.startsWith("Node trailers:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) => l.startsWith("Clock tolerance:"));
   assert.deepEqual(again.lines.slice(againIdx, againIdx + 8), lines.slice(headerIdx, headerIdx + 8));
@@ -7175,7 +7175,7 @@ test("demo Node trailers segment normalizes parsed/raw/no trailers and verifies 
     assert.equal(r.nodeTrailersVerification.alg, "ed25519");
     assert.equal(r.nodeTrailersVerification.nonce, DEMO_NODE_TRAILERS_NONCE);
   }
-  assert.match(r.nodeTrailersSigned.headers["signature-input"], /"x-checksum";tr/);
+  assert.match(r.nodeTrailersSigned.headers["signature-input"]!, /"x-checksum";tr/);
   // Independent round-trip driven directly (the same normalization
   // test/nodeHttpTrailers.test.ts pins): sign a ;tr request with a
   // fresh key pair, rebuild it from a mock message, verify.
@@ -7234,7 +7234,7 @@ test("demo lines contain the Node trailers segment (parsed, raw precedence, no t
   ];
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), expectedLines);
   assert.equal(lines[headerIdx + 5], "");
-  assert.ok(lines[headerIdx + 6].startsWith("Application tag binding:"));
+  assert.ok(lines[headerIdx + 6]!.startsWith("Application tag binding:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) => l.startsWith("Node trailers:"));
   assert.deepEqual(again.lines.slice(againIdx, againIdx + 5), lines.slice(headerIdx, headerIdx + 5));
@@ -7250,9 +7250,9 @@ test("demo application-tag segment pins expectedTag (match passes, other tag and
   assert.equal(DEMO_EXPECTED_TAG_OTHER_TAG, "admin-api-v1");
   assert.equal(DEMO_EXPECTED_TAG_MISMATCH_REASON, 'tag mismatch: expected "payment-webhook-v1", got "admin-api-v1"');
   assert.equal(DEMO_EXPECTED_TAG_MISSING_REASON, 'tag mismatch: expected "payment-webhook-v1", got no tag');
-  assert.match(r.expectedTagSigned.headers["signature-input"], /;tag="payment-webhook-v1"/);
-  assert.match(r.expectedTagMismatchSigned.headers["signature-input"], /;tag="admin-api-v1"/);
-  assert.ok(!/;tag=/.test(r.expectedTagMissingSigned.headers["signature-input"]));
+  assert.match(r.expectedTagSigned.headers["signature-input"]!, /;tag="payment-webhook-v1"/);
+  assert.match(r.expectedTagMismatchSigned.headers["signature-input"]!, /;tag="admin-api-v1"/);
+  assert.ok(!/;tag=/.test(r.expectedTagMissingSigned.headers["signature-input"]!));
   assert.equal(r.expectedTagMatchVerification.ok, true);
   assert.equal(r.expectedTagMatchVerification.tag, DEMO_EXPECTED_TAG);
   assert.equal(r.expectedTagMismatchVerification.ok, false);
@@ -7302,7 +7302,7 @@ test("demo lines contain the application-tag segment (match, mismatch, missing, 
   ];
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), expectedLines);
   assert.equal(lines[headerIdx + 5], "");
-  assert.ok(lines[headerIdx + 6].startsWith("Required tag:"));
+  assert.ok(lines[headerIdx + 6]!.startsWith("Required tag:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) => l.startsWith("Application tag binding:"));
   assert.deepEqual(again.lines.slice(againIdx, againIdx + 5), lines.slice(headerIdx, headerIdx + 5));
@@ -7316,8 +7316,8 @@ test("demo required-tag segment pins requireTag (missing rejected, unset unchang
   assert.equal(DEMO_REQUIRE_TAG_BODY, "{}");
   assert.equal(DEMO_REQUIRE_TAG, "payment-webhook-v1");
   assert.equal(DEMO_REQUIRE_TAG_MISSING_REASON, "signature carries no `tag` but requireTag is set");
-  assert.ok(!/;tag=/.test(r.requireTagMissingSigned.headers["signature-input"]));
-  assert.match(r.requireTagTaggedSigned.headers["signature-input"], /;tag="payment-webhook-v1"/);
+  assert.ok(!/;tag=/.test(r.requireTagMissingSigned.headers["signature-input"]!));
+  assert.match(r.requireTagTaggedSigned.headers["signature-input"]!, /;tag="payment-webhook-v1"/);
   assert.equal(r.requireTagMissingVerification.ok, false);
   assert.equal(r.requireTagMissingVerification.code, "MISSING_TAG");
   assert.equal(r.requireTagMissingVerification.reason, DEMO_REQUIRE_TAG_MISSING_REASON);
@@ -7358,7 +7358,7 @@ test("demo lines contain the required-tag segment (missing, unset, tagged, closi
   ];
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 4), expectedLines);
   assert.equal(lines[headerIdx + 4], "");
-  assert.ok(lines[headerIdx + 5].startsWith("Alg fallback inference:"));
+  assert.ok(lines[headerIdx + 5]!.startsWith("Alg fallback inference:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) => l.startsWith("Required tag:"));
   assert.deepEqual(again.lines.slice(againIdx, againIdx + 4), lines.slice(headerIdx, headerIdx + 4));
@@ -7425,7 +7425,7 @@ test("demo lines contain the alg-fallback segment (inferred, default, incompatib
   ];
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), expectedLines);
   assert.equal(lines[headerIdx + 5], "");
-  assert.ok(lines[headerIdx + 6].startsWith("Required components:"));
+  assert.ok(lines[headerIdx + 6]!.startsWith("Required components:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) => l.startsWith("Alg fallback inference:"));
   assert.deepEqual(again.lines.slice(againIdx, againIdx + 5), lines.slice(headerIdx, headerIdx + 5));
@@ -7446,8 +7446,8 @@ test("demo required-components segment pins requiredComponents (covered passes, 
   assert.equal(DEMO_REQUIRED_COMPONENTS_MISSING_REASON, 'signature does not cover required component: "content-digest"');
   assert.deepEqual(DEMO_REQUIRED_COMPONENTS_MALFORMED, ["@method", ""]);
   assert.equal(DEMO_REQUIRED_COMPONENTS_MALFORMED_ERROR, "verifyRequest: `requiredComponents` entries must be non-empty strings, got \"\"");
-  assert.match(r.requiredComponentsSigned.headers["signature-input"], /"@method" "@path" "content-digest"/);
-  assert.match(r.requiredComponentsNarrowSigned.headers["signature-input"], /\("@method"\)/);
+  assert.match(r.requiredComponentsSigned.headers["signature-input"]!, /"@method" "@path" "content-digest"/);
+  assert.match(r.requiredComponentsNarrowSigned.headers["signature-input"]!, /\("@method"\)/);
   assert.equal(r.requiredComponentsCoveredVerification.ok, true);
   assert.equal(r.requiredComponentsMissingVerification.ok, false);
   assert.equal(r.requiredComponentsMissingVerification.code, DEMO_REQUIRED_COMPONENTS_MISSING_CODE);
@@ -7508,9 +7508,9 @@ test("demo required-nonce segment pins requireNonce (nonce present passes, missi
   assert.deepEqual(DEMO_REQUIRE_NONCE_COVERED_COMPONENTS, ["@method", "@authority", "@path"]);
   assert.equal(DEMO_REQUIRE_NONCE_MISSING_CODE, "MISSING_NONCE");
   assert.equal(DEMO_REQUIRE_NONCE_MISSING_REASON, "signature carries no `nonce` but requireNonce is set");
-  assert.match(r.requireNonceSigned.headers["signature-input"], /;nonce="demo-nonce-require-nonce-001"/);
-  assert.doesNotMatch(r.requireNonceMissingSigned.headers["signature-input"], /;nonce=/);
-  assert.match(r.requireNonceEmptySigned.headers["signature-input"], /;nonce=""/);
+  assert.match(r.requireNonceSigned.headers["signature-input"]!, /;nonce="demo-nonce-require-nonce-001"/);
+  assert.doesNotMatch(r.requireNonceMissingSigned.headers["signature-input"]!, /;nonce=/);
+  assert.match(r.requireNonceEmptySigned.headers["signature-input"]!, /;nonce=""/);
   assert.equal(r.requireNonceWithNonceVerification.ok, true);
   assert.equal(r.requireNonceWithNonceVerification.nonce, DEMO_REQUIRE_NONCE_NONCE);
   assert.equal(r.requireNonceMissingVerification.ok, false);
@@ -7577,22 +7577,22 @@ test("demo per-label keyid pinning segment pins expectedKeyIds (all match passes
   assert.equal(DEMO_EXPECTED_KEY_IDS_MISMATCH_REASON, 'keyid mismatch: expected "demo-expected-key-ids-gateway-other", got "demo-expected-key-ids-gateway-7"');
   assert.equal(DEMO_EXPECTED_KEY_IDS_FALLBACK_MISMATCH_REASON, 'keyid mismatch: expected "demo-expected-key-ids-merchant-1", got "demo-expected-key-ids-gateway-7"');
   assert.equal(DEMO_EXPECTED_KEY_IDS_EMPTY_ERROR, 'verifyAllLabels: `expectedKeyIds["merchant"]` must be a non-empty string, got ""');
-  assert.match(r.expectedKeyIdsSigned.headers["signature-input"], /merchant=\(/);
-  assert.match(r.expectedKeyIdsSigned.headers["signature-input"], /gateway=\(/);
-  assert.match(r.expectedKeyIdsSigned.headers["signature-input"], /;keyid="demo-expected-key-ids-merchant-1"/);
-  assert.match(r.expectedKeyIdsSigned.headers["signature-input"], /;keyid="demo-expected-key-ids-gateway-7"/);
+  assert.match(r.expectedKeyIdsSigned.headers["signature-input"]!, /merchant=\(/);
+  assert.match(r.expectedKeyIdsSigned.headers["signature-input"]!, /gateway=\(/);
+  assert.match(r.expectedKeyIdsSigned.headers["signature-input"]!, /;keyid="demo-expected-key-ids-merchant-1"/);
+  assert.match(r.expectedKeyIdsSigned.headers["signature-input"]!, /;keyid="demo-expected-key-ids-gateway-7"/);
   assert.equal(r.expectedKeyIdsMatchVerification.length, 2);
   assert.deepEqual(r.expectedKeyIdsMatchVerification.map((x) => [x.label, x.ok, x.keyId]), [[DEMO_EXPECTED_KEY_IDS_MERCHANT_LABEL, true, DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID], [DEMO_EXPECTED_KEY_IDS_GATEWAY_LABEL, true, DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID]]);
-  assert.equal(r.expectedKeyIdsMismatchVerification[0].ok, true);
-  assert.equal(r.expectedKeyIdsMismatchVerification[1].ok, false);
-  assert.equal(r.expectedKeyIdsMismatchVerification[1].code, DEMO_EXPECTED_KEY_IDS_MISMATCH_CODE);
-  assert.equal(r.expectedKeyIdsMismatchVerification[1].reason, DEMO_EXPECTED_KEY_IDS_MISMATCH_REASON);
-  assert.equal(r.expectedKeyIdsMismatchVerification[1].keyId, DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID);
+  assert.equal(r.expectedKeyIdsMismatchVerification[0]?.ok, true);
+  assert.equal(r.expectedKeyIdsMismatchVerification[1]?.ok, false);
+  assert.equal(r.expectedKeyIdsMismatchVerification[1]?.code, DEMO_EXPECTED_KEY_IDS_MISMATCH_CODE);
+  assert.equal(r.expectedKeyIdsMismatchVerification[1]?.reason, DEMO_EXPECTED_KEY_IDS_MISMATCH_REASON);
+  assert.equal(r.expectedKeyIdsMismatchVerification[1]?.keyId, DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID);
   assert.equal(r.expectedKeyIdsFallbackVerification.every((x) => x.ok), true);
-  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[0].ok, true);
-  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[1].ok, false);
-  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[1].code, DEMO_EXPECTED_KEY_IDS_MISMATCH_CODE);
-  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[1].reason, DEMO_EXPECTED_KEY_IDS_FALLBACK_MISMATCH_REASON);
+  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[0]?.ok, true);
+  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[1]?.ok, false);
+  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[1]?.code, DEMO_EXPECTED_KEY_IDS_MISMATCH_CODE);
+  assert.equal(r.expectedKeyIdsFallbackMismatchVerification[1]?.reason, DEMO_EXPECTED_KEY_IDS_FALLBACK_MISMATCH_REASON);
   assert.equal(r.expectedKeyIdsEmptyError, DEMO_EXPECTED_KEY_IDS_EMPTY_ERROR);
   // Independent checks driven directly (the same per-label
   // pinning semantics test/keyidPinningPerLabel.test.ts pins):
@@ -7608,10 +7608,10 @@ test("demo per-label keyid pinning segment pins expectedKeyIds (all match passes
   const keys = { merchant: merchant.publicKey, gateway: gateway.publicKey };
   assert.equal(verifyAllLabels(dual, { keys, now: DEMO_CREATED + 60, expectedKeyIds: { merchant: DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID, gateway: DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID } }).every((x) => x.ok), true);
   const directMismatch = verifyAllLabels(dual, { keys, now: DEMO_CREATED + 60, expectedKeyIds: { merchant: DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID, gateway: DEMO_EXPECTED_KEY_IDS_GATEWAY_WRONG_KEY_ID } });
-  assert.equal(directMismatch[0].ok, true);
-  assert.equal(directMismatch[1].ok, false);
-  assert.equal(directMismatch[1].code, "KEYID_MISMATCH");
-  assert.equal(directMismatch[1].reason, DEMO_EXPECTED_KEY_IDS_MISMATCH_REASON);
+  assert.equal(directMismatch[0]?.ok, true);
+  assert.equal(directMismatch[1]?.ok, false);
+  assert.equal(directMismatch[1]?.code, "KEYID_MISMATCH");
+  assert.equal(directMismatch[1]?.reason, DEMO_EXPECTED_KEY_IDS_MISMATCH_REASON);
   assert.equal(verifyAllLabels(dual, { keys, now: DEMO_CREATED + 60, expectedKeyId: DEMO_EXPECTED_KEY_IDS_MERCHANT_KEY_ID, expectedKeyIds: { gateway: DEMO_EXPECTED_KEY_IDS_GATEWAY_KEY_ID } }).every((x) => x.ok), true);
   assert.throws(() => verifyAllLabels(dual, { keys, now: DEMO_CREATED + 60, expectedKeyIds: { merchant: "" } }), (e: unknown) => e instanceof Error && e.message === DEMO_EXPECTED_KEY_IDS_EMPTY_ERROR);
 });
@@ -7649,18 +7649,18 @@ test("demo per-label application-tag pinning segment pins expectedTags (all matc
   assert.equal(DEMO_EXPECTED_TAGS_GATEWAY_WRONG_TAG, "admin-api-v1");
   assert.equal(DEMO_EXPECTED_TAGS_MISMATCH_CODE, "TAG_MISMATCH");
   assert.equal(DEMO_EXPECTED_TAGS_MISMATCH_REASON, 'tag mismatch: expected "admin-api-v1", got "settlement-webhook-v1"');
-  assert.match(r.expectedTagsSigned.headers["signature-input"], /merchant=\(/);
-  assert.match(r.expectedTagsSigned.headers["signature-input"], /gateway=\(/);
-  assert.match(r.expectedTagsSigned.headers["signature-input"], /;tag="payment-initiation-v1"/);
-  assert.match(r.expectedTagsSigned.headers["signature-input"], /;tag="settlement-webhook-v1"/);
+  assert.match(r.expectedTagsSigned.headers["signature-input"]!, /merchant=\(/);
+  assert.match(r.expectedTagsSigned.headers["signature-input"]!, /gateway=\(/);
+  assert.match(r.expectedTagsSigned.headers["signature-input"]!, /;tag="payment-initiation-v1"/);
+  assert.match(r.expectedTagsSigned.headers["signature-input"]!, /;tag="settlement-webhook-v1"/);
   assert.equal(r.expectedTagsMatchVerification.length, 2);
   assert.deepEqual(r.expectedTagsMatchVerification.map((x) => [x.label, x.ok, x.tag]), [[DEMO_EXPECTED_TAGS_MERCHANT_LABEL, true, DEMO_EXPECTED_TAGS_MERCHANT_TAG], [DEMO_EXPECTED_TAGS_GATEWAY_LABEL, true, DEMO_EXPECTED_TAGS_GATEWAY_TAG]]);
-  assert.equal(r.expectedTagsMismatchVerification[0].ok, true);
-  assert.equal(r.expectedTagsMismatchVerification[0].tag, DEMO_EXPECTED_TAGS_MERCHANT_TAG);
-  assert.equal(r.expectedTagsMismatchVerification[1].ok, false);
-  assert.equal(r.expectedTagsMismatchVerification[1].code, DEMO_EXPECTED_TAGS_MISMATCH_CODE);
-  assert.equal(r.expectedTagsMismatchVerification[1].reason, DEMO_EXPECTED_TAGS_MISMATCH_REASON);
-  assert.equal(r.expectedTagsMismatchVerification[1].tag, DEMO_EXPECTED_TAGS_GATEWAY_TAG);
+  assert.equal(r.expectedTagsMismatchVerification[0]?.ok, true);
+  assert.equal(r.expectedTagsMismatchVerification[0]?.tag, DEMO_EXPECTED_TAGS_MERCHANT_TAG);
+  assert.equal(r.expectedTagsMismatchVerification[1]?.ok, false);
+  assert.equal(r.expectedTagsMismatchVerification[1]?.code, DEMO_EXPECTED_TAGS_MISMATCH_CODE);
+  assert.equal(r.expectedTagsMismatchVerification[1]?.reason, DEMO_EXPECTED_TAGS_MISMATCH_REASON);
+  assert.equal(r.expectedTagsMismatchVerification[1]?.tag, DEMO_EXPECTED_TAGS_GATEWAY_TAG);
   assert.equal(r.expectedTagsFallbackVerification.every((x) => x.ok), true);
   assert.deepEqual(r.expectedTagsFallbackVerification.map((x) => [x.label, x.tag]), [[DEMO_EXPECTED_TAGS_MERCHANT_LABEL, DEMO_EXPECTED_TAGS_MERCHANT_TAG], [DEMO_EXPECTED_TAGS_GATEWAY_LABEL, DEMO_EXPECTED_TAGS_GATEWAY_TAG]]);
   // Independent checks driven directly (the same per-label
@@ -7677,10 +7677,10 @@ test("demo per-label application-tag pinning segment pins expectedTags (all matc
   const keys = { merchant: merchant.publicKey, gateway: gateway.publicKey };
   assert.deepEqual(verifyAllLabels(dual, { keys, now: DEMO_CREATED + 60, expectedTags: { merchant: DEMO_EXPECTED_TAGS_MERCHANT_TAG, gateway: DEMO_EXPECTED_TAGS_GATEWAY_TAG } }).map((x) => [x.label, x.ok, x.tag]), [[DEMO_EXPECTED_TAGS_MERCHANT_LABEL, true, DEMO_EXPECTED_TAGS_MERCHANT_TAG], [DEMO_EXPECTED_TAGS_GATEWAY_LABEL, true, DEMO_EXPECTED_TAGS_GATEWAY_TAG]]);
   const directMismatch = verifyAllLabels(dual, { keys, now: DEMO_CREATED + 60, expectedTags: { merchant: DEMO_EXPECTED_TAGS_MERCHANT_TAG, gateway: DEMO_EXPECTED_TAGS_GATEWAY_WRONG_TAG } });
-  assert.equal(directMismatch[0].ok, true);
-  assert.equal(directMismatch[1].ok, false);
-  assert.equal(directMismatch[1].code, "TAG_MISMATCH");
-  assert.equal(directMismatch[1].reason, DEMO_EXPECTED_TAGS_MISMATCH_REASON);
+  assert.equal(directMismatch[0]?.ok, true);
+  assert.equal(directMismatch[1]?.ok, false);
+  assert.equal(directMismatch[1]?.code, "TAG_MISMATCH");
+  assert.equal(directMismatch[1]?.reason, DEMO_EXPECTED_TAGS_MISMATCH_REASON);
   assert.equal(verifyAllLabels(dual, { keys, now: DEMO_CREATED + 60, expectedTag: DEMO_EXPECTED_TAGS_MERCHANT_TAG, expectedTags: { gateway: DEMO_EXPECTED_TAGS_GATEWAY_TAG } }).every((x) => x.ok), true);
 });
 
@@ -7715,17 +7715,17 @@ test("demo per-label key resolver segment pins keyResolvers (each label through 
   assert.equal(DEMO_KEY_RESOLVERS_UNRESOLVED_CODE, "KEY_RESOLUTION_FAILED");
   assert.equal(DEMO_KEY_RESOLVERS_UNRESOLVED_REASON, 'keyid "demo-key-resolvers-gateway-7" could not be resolved to a key');
   assert.equal(DEMO_KEY_RESOLVERS_NON_FUNCTION_ERROR, 'verifyAllLabels: `keyResolvers["merchant"]` must be a function, got string');
-  assert.match(r.keyResolversSigned.headers["signature-input"], /merchant=\(/);
-  assert.match(r.keyResolversSigned.headers["signature-input"], /gateway=\(/);
-  assert.match(r.keyResolversSigned.headers["signature-input"], /;keyid="demo-key-resolvers-merchant-1"/);
-  assert.match(r.keyResolversSigned.headers["signature-input"], /;keyid="demo-key-resolvers-gateway-7"/);
+  assert.match(r.keyResolversSigned.headers["signature-input"]!, /merchant=\(/);
+  assert.match(r.keyResolversSigned.headers["signature-input"]!, /gateway=\(/);
+  assert.match(r.keyResolversSigned.headers["signature-input"]!, /;keyid="demo-key-resolvers-merchant-1"/);
+  assert.match(r.keyResolversSigned.headers["signature-input"]!, /;keyid="demo-key-resolvers-gateway-7"/);
   assert.equal(r.keyResolversMatchVerification.length, 2);
   assert.deepEqual(r.keyResolversMatchVerification.map((x) => [x.label, x.ok, x.keyId]), [[DEMO_KEY_RESOLVERS_MERCHANT_LABEL, true, DEMO_KEY_RESOLVERS_MERCHANT_KEY_ID], [DEMO_KEY_RESOLVERS_GATEWAY_LABEL, true, DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID]]);
-  assert.equal(r.keyResolversUnresolvedVerification[0].ok, true);
-  assert.equal(r.keyResolversUnresolvedVerification[1].ok, false);
-  assert.equal(r.keyResolversUnresolvedVerification[1].code, DEMO_KEY_RESOLVERS_UNRESOLVED_CODE);
-  assert.equal(r.keyResolversUnresolvedVerification[1].reason, DEMO_KEY_RESOLVERS_UNRESOLVED_REASON);
-  assert.equal(r.keyResolversUnresolvedVerification[1].keyId, DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID);
+  assert.equal(r.keyResolversUnresolvedVerification[0]?.ok, true);
+  assert.equal(r.keyResolversUnresolvedVerification[1]?.ok, false);
+  assert.equal(r.keyResolversUnresolvedVerification[1]?.code, DEMO_KEY_RESOLVERS_UNRESOLVED_CODE);
+  assert.equal(r.keyResolversUnresolvedVerification[1]?.reason, DEMO_KEY_RESOLVERS_UNRESOLVED_REASON);
+  assert.equal(r.keyResolversUnresolvedVerification[1]?.keyId, DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID);
   assert.equal(r.keyResolversFallbackVerification.every((x) => x.ok), true);
   assert.equal(r.keyResolversNonFunctionError, DEMO_KEY_RESOLVERS_NON_FUNCTION_ERROR);
   // Independent checks driven directly (the same per-label
@@ -7744,10 +7744,10 @@ test("demo per-label key resolver segment pins keyResolvers (each label through 
   const gatewayStore = new Map([[DEMO_KEY_RESOLVERS_GATEWAY_KEY_ID, gateway.publicKey]]);
   assert.equal(verifyAllLabels(dual, { now: DEMO_CREATED + 60, keyResolvers: { merchant: (id) => merchantStore.get(id), gateway: (id) => gatewayStore.get(id) } }).every((x) => x.ok), true);
   const directUnresolved = verifyAllLabels(dual, { now: DEMO_CREATED + 60, keyResolvers: { merchant: (id) => merchantStore.get(id), gateway: () => undefined } });
-  assert.equal(directUnresolved[0].ok, true);
-  assert.equal(directUnresolved[1].ok, false);
-  assert.equal(directUnresolved[1].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(directUnresolved[1].reason, DEMO_KEY_RESOLVERS_UNRESOLVED_REASON);
+  assert.equal(directUnresolved[0]?.ok, true);
+  assert.equal(directUnresolved[1]?.ok, false);
+  assert.equal(directUnresolved[1]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(directUnresolved[1]?.reason, DEMO_KEY_RESOLVERS_UNRESOLVED_REASON);
   assert.equal(verifyAllLabels(dual, { now: DEMO_CREATED + 60, keyResolver: (id) => gatewayStore.get(id), keyResolvers: { merchant: (id) => merchantStore.get(id) } }).every((x) => x.ok), true);
   assert.throws(() => verifyAllLabels(dual, { now: DEMO_CREATED + 60, keyResolvers: { merchant: "not-a-function" as never } }), (e: unknown) => e instanceof Error && e.message === DEMO_KEY_RESOLVERS_NON_FUNCTION_ERROR);
 });
@@ -8331,33 +8331,33 @@ test("demo verifiedFetch multi-label segment verifies both labels in one call", 
   // Per-label results, in wire order: merchant first, gateway second.
   assert.equal(verifiedFetchMultiLabelVerifications.length, 2);
   const [merchant, gateway] = verifiedFetchMultiLabelVerifications;
-  assert.equal(merchant.ok, true);
-  assert.equal(merchant.label, DEMO_VERIFIED_FETCH_MULTI_MERCHANT_LABEL);
+  assert.equal(merchant?.ok, true);
+  assert.equal(merchant?.label, DEMO_VERIFIED_FETCH_MULTI_MERCHANT_LABEL);
   assert.equal(
-    merchant.keyId,
+    merchant?.keyId,
     DEMO_VERIFIED_FETCH_MULTI_MERCHANT_KEY_ID,
   );
-  assert.equal(merchant.alg, "ed25519");
+  assert.equal(merchant?.alg, "ed25519");
   assert.equal(
-    merchant.nonce,
+    merchant?.nonce,
     DEMO_VERIFIED_FETCH_MULTI_MERCHANT_NONCE,
   );
-  assert.deepEqual(merchant.coveredComponents, [
+  assert.deepEqual(merchant?.coveredComponents, [
     "@status",
     "content-digest",
   ]);
-  assert.equal(gateway.ok, true);
-  assert.equal(gateway.label, DEMO_VERIFIED_FETCH_MULTI_GATEWAY_LABEL);
+  assert.equal(gateway?.ok, true);
+  assert.equal(gateway?.label, DEMO_VERIFIED_FETCH_MULTI_GATEWAY_LABEL);
   assert.equal(
-    gateway.keyId,
+    gateway?.keyId,
     DEMO_VERIFIED_FETCH_MULTI_GATEWAY_KEY_ID,
   );
-  assert.equal(gateway.alg, "hmac-sha256");
+  assert.equal(gateway?.alg, "hmac-sha256");
   assert.equal(
-    gateway.nonce,
+    gateway?.nonce,
     DEMO_VERIFIED_FETCH_MULTI_GATEWAY_NONCE,
   );
-  assert.deepEqual(gateway.coveredComponents, [
+  assert.deepEqual(gateway?.coveredComponents, [
     "@status",
     "content-digest",
   ]);
@@ -8830,18 +8830,18 @@ test("demo dual-signed response segment verifies both labels over loopback and f
   );
   // Tampering the gateway signature bytes fails only that label.
   assert.equal(dualSignedResponseTamperedVerification.length, 2);
-  assert.equal(dualSignedResponseTamperedVerification[0].ok, true);
+  assert.equal(dualSignedResponseTamperedVerification[0]?.ok, true);
   assert.equal(
-    dualSignedResponseTamperedVerification[0].label,
+    dualSignedResponseTamperedVerification[0]?.label,
     DEMO_DUAL_RESPONSE_MERCHANT_LABEL,
   );
-  assert.equal(dualSignedResponseTamperedVerification[1].ok, false);
+  assert.equal(dualSignedResponseTamperedVerification[1]?.ok, false);
   assert.equal(
-    dualSignedResponseTamperedVerification[1].label,
+    dualSignedResponseTamperedVerification[1]?.label,
     DEMO_DUAL_RESPONSE_GATEWAY_LABEL,
   );
   assert.equal(
-    dualSignedResponseTamperedVerification[1].code,
+    dualSignedResponseTamperedVerification[1]?.code,
     DEMO_DUAL_RESPONSE_TAMPER_CODE,
   );
 
@@ -8855,7 +8855,7 @@ test("demo dual-signed response segment verifies both labels over loopback and f
   assert.deepEqual(lines.slice(headerIdx + 1, headerIdx + 4), [
     `Dual-signed response status: ${DEMO_GATEWAY_RESPONSE_STATUS}`,
     `Dual-signed response verification: merchant OK (label ${DEMO_DUAL_RESPONSE_MERCHANT_LABEL}, keyid="${DEMO_DUAL_RESPONSE_MERCHANT_KEY_ID}", alg="ed25519"), gateway OK (label ${DEMO_DUAL_RESPONSE_GATEWAY_LABEL}, keyid="${DEMO_DUAL_RESPONSE_GATEWAY_KEY_ID}", alg="ed25519")`,
-    `Dual-signed response after gateway signature tampering: gateway FAILED (code ${DEMO_DUAL_RESPONSE_TAMPER_CODE}: ${dualSignedResponseTamperedVerification[1].reason}), merchant still OK (label ${DEMO_DUAL_RESPONSE_MERCHANT_LABEL}, keyid="${DEMO_DUAL_RESPONSE_MERCHANT_KEY_ID}", alg="ed25519")`,
+    `Dual-signed response after gateway signature tampering: gateway FAILED (code ${DEMO_DUAL_RESPONSE_TAMPER_CODE}: ${dualSignedResponseTamperedVerification[1]?.reason}), merchant still OK (label ${DEMO_DUAL_RESPONSE_MERCHANT_LABEL}, keyid="${DEMO_DUAL_RESPONSE_MERCHANT_KEY_ID}", alg="ed25519")`,
   ]);
   // The addResponseSignature segment follows the dual-signed segment.
   assert.equal(lines[headerIdx + 4], "");
@@ -8936,18 +8936,18 @@ test("demo addResponseSignature segment signs the response with signResponse and
   );
   // Tampering the gateway signature bytes fails only that label.
   assert.equal(addResponseSignatureResponseTamperedVerification.length, 2);
-  assert.equal(addResponseSignatureResponseTamperedVerification[0].ok, true);
+  assert.equal(addResponseSignatureResponseTamperedVerification[0]?.ok, true);
   assert.equal(
-    addResponseSignatureResponseTamperedVerification[0].label,
+    addResponseSignatureResponseTamperedVerification[0]?.label,
     DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
   );
-  assert.equal(addResponseSignatureResponseTamperedVerification[1].ok, false);
+  assert.equal(addResponseSignatureResponseTamperedVerification[1]?.ok, false);
   assert.equal(
-    addResponseSignatureResponseTamperedVerification[1].label,
+    addResponseSignatureResponseTamperedVerification[1]?.label,
     DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL,
   );
   assert.equal(
-    addResponseSignatureResponseTamperedVerification[1].code,
+    addResponseSignatureResponseTamperedVerification[1]?.code,
     DEMO_ADD_RESPONSE_SIG_TAMPER_CODE,
   );
 
@@ -8961,7 +8961,7 @@ test("demo addResponseSignature segment signs the response with signResponse and
   assert.deepEqual(lines.slice(headerIdx + 1, headerIdx + 4), [
     `addResponseSignature response status: ${DEMO_GATEWAY_RESPONSE_STATUS}`,
     `addResponseSignature verification: merchant OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519"), gateway OK (label ${DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_GATEWAY_KEY_ID}", alg="hmac-sha256")`,
-    `addResponseSignature after gateway signature tampering: gateway FAILED (code ${DEMO_ADD_RESPONSE_SIG_TAMPER_CODE}: ${addResponseSignatureResponseTamperedVerification[1].reason}), merchant still OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519")`,
+    `addResponseSignature after gateway signature tampering: gateway FAILED (code ${DEMO_ADD_RESPONSE_SIG_TAMPER_CODE}: ${addResponseSignatureResponseTamperedVerification[1]?.reason}), merchant still OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519")`,
   ]);
   // The verifyAllResponseLabels segment follows the
   // addResponseSignature segment.
@@ -9041,22 +9041,22 @@ test("demo verifyAllResponseLabels segment verifies both labels of the dual-sign
   // the signature-byte tamper above, which fails only the gateway
   // label.
   assert.equal(verifyAllResponseLabelsTamperedVerification.length, 2);
-  assert.equal(verifyAllResponseLabelsTamperedVerification[0].ok, false);
+  assert.equal(verifyAllResponseLabelsTamperedVerification[0]?.ok, false);
   assert.equal(
-    verifyAllResponseLabelsTamperedVerification[0].label,
+    verifyAllResponseLabelsTamperedVerification[0]?.label,
     DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
   );
   assert.equal(
-    verifyAllResponseLabelsTamperedVerification[0].code,
+    verifyAllResponseLabelsTamperedVerification[0]?.code,
     DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE,
   );
-  assert.equal(verifyAllResponseLabelsTamperedVerification[1].ok, false);
+  assert.equal(verifyAllResponseLabelsTamperedVerification[1]?.ok, false);
   assert.equal(
-    verifyAllResponseLabelsTamperedVerification[1].label,
+    verifyAllResponseLabelsTamperedVerification[1]?.label,
     DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL,
   );
   assert.equal(
-    verifyAllResponseLabelsTamperedVerification[1].code,
+    verifyAllResponseLabelsTamperedVerification[1]?.code,
     DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE,
   );
 
@@ -9071,10 +9071,10 @@ test("demo verifyAllResponseLabels segment verifies both labels of the dual-sign
   assert.deepEqual(lines.slice(headerIdx + 1, headerIdx + 7), [
     `verifyAllResponseLabels response status: ${DEMO_GATEWAY_RESPONSE_STATUS}`,
     `verifyAllResponseLabels verification: merchant OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519"), gateway OK (label ${DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_GATEWAY_KEY_ID}", alg="hmac-sha256")`,
-    `verifyAllResponseLabels after body tampering (amount 10000 -> 10001): merchant FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE}: ${verifyAllResponseLabelsTamperedVerification[0].reason}), gateway FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE}: ${verifyAllResponseLabelsTamperedVerification[1].reason})`,
+    `verifyAllResponseLabels after body tampering (amount 10000 -> 10001): merchant FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE}: ${verifyAllResponseLabelsTamperedVerification[0]?.reason}), gateway FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_TAMPER_CODE}: ${verifyAllResponseLabelsTamperedVerification[1]?.reason})`,
     `Required co-signatures (response): verifyAllResponseLabels with requiredLabels ["${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}", "${DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL}"] demands both labels be on the wire — a response whose present labels merely all pass is not enough`,
     `verifyAllResponseLabels required-label verification: merchant OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519"), gateway OK (label ${DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_GATEWAY_KEY_ID}", alg="hmac-sha256")`,
-    `verifyAllResponseLabels after gateway label stripped: gateway FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_REQUIRED_CODE}: ${verifyAllResponseLabelsRequiredStrippedVerification[1].reason}), merchant still OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519")`,
+    `verifyAllResponseLabels after gateway label stripped: gateway FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_REQUIRED_CODE}: ${verifyAllResponseLabelsRequiredStrippedVerification[1]?.reason}), merchant still OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519")`,
   ]);
   // The response OrThrow segment follows the verifyAllResponseLabels segment.
   assert.equal(lines[headerIdx + 7], "");
@@ -9159,23 +9159,23 @@ test("demo verifyAllResponseLabels requiredLabels segment reports a stripped gat
     2,
   );
   assert.equal(
-    verifyAllResponseLabelsRequiredStrippedVerification[0].label,
+    verifyAllResponseLabelsRequiredStrippedVerification[0]?.label,
     DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
   );
   assert.equal(
-    verifyAllResponseLabelsRequiredStrippedVerification[0].ok,
+    verifyAllResponseLabelsRequiredStrippedVerification[0]?.ok,
     true,
   );
   assert.equal(
-    verifyAllResponseLabelsRequiredStrippedVerification[1].label,
+    verifyAllResponseLabelsRequiredStrippedVerification[1]?.label,
     DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL,
   );
   assert.equal(
-    verifyAllResponseLabelsRequiredStrippedVerification[1].ok,
+    verifyAllResponseLabelsRequiredStrippedVerification[1]?.ok,
     false,
   );
   assert.equal(
-    verifyAllResponseLabelsRequiredStrippedVerification[1].code,
+    verifyAllResponseLabelsRequiredStrippedVerification[1]?.code,
     DEMO_VERIFY_ALL_RESPONSE_LABELS_REQUIRED_CODE,
   );
 
@@ -9189,7 +9189,7 @@ test("demo verifyAllResponseLabels requiredLabels segment reports a stripped gat
   assert.deepEqual(lines.slice(headerIdx + 4, headerIdx + 7), [
     `Required co-signatures (response): verifyAllResponseLabels with requiredLabels ["${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}", "${DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL}"] demands both labels be on the wire — a response whose present labels merely all pass is not enough`,
     `verifyAllResponseLabels required-label verification: merchant OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519"), gateway OK (label ${DEMO_ADD_RESPONSE_SIG_GATEWAY_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_GATEWAY_KEY_ID}", alg="hmac-sha256")`,
-    `verifyAllResponseLabels after gateway label stripped: gateway FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_REQUIRED_CODE}: ${verifyAllResponseLabelsRequiredStrippedVerification[1].reason}), merchant still OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519")`,
+    `verifyAllResponseLabels after gateway label stripped: gateway FAILED (code ${DEMO_VERIFY_ALL_RESPONSE_LABELS_REQUIRED_CODE}: ${verifyAllResponseLabelsRequiredStrippedVerification[1]?.reason}), merchant still OK (label ${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}, keyid="${DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID}", alg="ed25519")`,
   ]);
   // The response OrThrow segment follows the verifyAllResponseLabels segment.
   assert.equal(lines[headerIdx + 7], "");
@@ -9699,7 +9699,7 @@ test("demo HMAC secret generation segment mints, signs, verifies and rotates sec
   assert.equal(hmacSecretGenFloorError, DEMO_HMAC_SECRET_GEN_FLOOR_ERROR);
   assert.equal(
     hmacSecretGenFloorError,
-    DEMO_HMAC_GUARD_ERRORS[0].replace("got 31 bytes", "got 16 bytes"),
+    DEMO_HMAC_GUARD_ERRORS[0]!.replace("got 31 bytes", "got 16 bytes"),
   );
 
   // Rotation: the new secret signs and verifies, the superseded
@@ -11169,26 +11169,26 @@ test("demo per-label nonce requirement segment pins requireNonceByLabel (merchan
     DEMO_REQUIRE_NONCE_BY_LABEL_MISSING_REASON,
     "signature carries no `nonce` but requireNonce is set",
   );
-  assert.ok(!/;nonce=/.test(r.requireNonceByLabelSigned.headers["signature-input"]));
+  assert.ok(!/;nonce=/.test(r.requireNonceByLabelSigned.headers["signature-input"]!));
   assert.match(
-    r.requireNonceByLabelWithNonceSigned.headers["signature-input"],
+    r.requireNonceByLabelWithNonceSigned.headers["signature-input"]!,
     /;nonce="demo-nonce-require-nonce-by-label-001"/,
   );
   const byLabel = (results: VerifyResult[]) =>
     Object.fromEntries(results.map((x) => [x.label, x]));
   const missing = byLabel(r.requireNonceByLabelMissingVerification);
   assert.equal(r.requireNonceByLabelMissingVerification.length, 2);
-  assert.equal(missing.merchant.ok, false);
-  assert.equal(missing.merchant.code, "MISSING_NONCE");
-  assert.equal(missing.merchant.reason, DEMO_REQUIRE_NONCE_BY_LABEL_MISSING_REASON);
-  assert.equal(missing.merchant.nonce, undefined);
-  assert.equal(missing.gateway.ok, true);
-  assert.equal(missing.gateway.nonce, undefined);
+  assert.equal(missing.merchant?.ok, false);
+  assert.equal(missing.merchant?.code, "MISSING_NONCE");
+  assert.equal(missing.merchant?.reason, DEMO_REQUIRE_NONCE_BY_LABEL_MISSING_REASON);
+  assert.equal(missing.merchant?.nonce, undefined);
+  assert.equal(missing.gateway?.ok, true);
+  assert.equal(missing.gateway?.nonce, undefined);
   const withNonce = byLabel(r.requireNonceByLabelWithNonceVerification);
   assert.equal(r.requireNonceByLabelWithNonceVerification.length, 2);
-  assert.equal(withNonce.merchant.ok, true);
-  assert.equal(withNonce.merchant.nonce, DEMO_REQUIRE_NONCE_BY_LABEL_NONCE);
-  assert.equal(withNonce.gateway.ok, true);
+  assert.equal(withNonce.merchant?.ok, true);
+  assert.equal(withNonce.merchant?.nonce, DEMO_REQUIRE_NONCE_BY_LABEL_NONCE);
+  assert.equal(withNonce.gateway?.ok, true);
   // Independent reproduction of the same three verdicts, outside
   // runDemo() (the same per-label semantics
   // test/requireNonceByLabel.test.ts pins): a fresh dual-label
@@ -11224,10 +11224,10 @@ test("demo per-label nonce requirement segment pins requireNonceByLabel (merchan
     label: DEMO_REQUIRE_NONCE_BY_LABEL_GATEWAY_LABEL,
   });
   const direct = byLabel(verifyAllLabels(dual, options));
-  assert.equal(direct.merchant.ok, false);
-  assert.equal(direct.merchant.code, "MISSING_NONCE");
-  assert.equal(direct.merchant.reason, DEMO_REQUIRE_NONCE_BY_LABEL_MISSING_REASON);
-  assert.equal(direct.gateway.ok, true);
+  assert.equal(direct.merchant?.ok, false);
+  assert.equal(direct.merchant?.code, "MISSING_NONCE");
+  assert.equal(direct.merchant?.reason, DEMO_REQUIRE_NONCE_BY_LABEL_MISSING_REASON);
+  assert.equal(direct.gateway?.ok, true);
   const merchantWithNonce = signRequest(req, {
     keyId: DEMO_REQUIRE_NONCE_BY_LABEL_MERCHANT_KEY_ID,
     alg: "ed25519",
@@ -11247,7 +11247,7 @@ test("demo per-label nonce requirement segment pins requireNonceByLabel (merchan
   assert.equal(directWithNonce.length, 2);
   assert.equal(directWithNonce.every((x) => x.ok), true);
   assert.equal(
-    byLabel(directWithNonce).merchant.nonce,
+    byLabel(directWithNonce).merchant?.nonce,
     DEMO_REQUIRE_NONCE_BY_LABEL_NONCE,
   );
 });
@@ -11268,7 +11268,7 @@ test("demo lines contain the per-label nonce requirement segment (merchant rejec
   ]);
   assert.ok(lines[headerIdx + 4] === "");
   assert.ok(
-    lines[headerIdx + 5].startsWith("Per-label candidate keys:"),
+    lines[headerIdx + 5]!.startsWith("Per-label candidate keys:"),
   );
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) =>
@@ -11308,29 +11308,29 @@ test("demo per-label candidate keys segment pins candidateKeysByLabel (new secre
     Object.fromEntries(results.map((x) => [x.label, x]));
   assert.equal(r.candidateKeysByLabelVerification.length, 2);
   const rotation = byLabel(r.candidateKeysByLabelVerification);
-  assert.equal(rotation.merchant.ok, true);
+  assert.equal(rotation.merchant?.ok, true);
   assert.equal(
-    rotation.merchant.keyId,
+    rotation.merchant?.keyId,
     DEMO_CANDIDATE_KEYS_BY_LABEL_MERCHANT_KEY_ID,
   );
-  assert.equal(rotation.merchant.alg, "ed25519");
-  assert.equal(rotation.gateway.ok, true);
+  assert.equal(rotation.merchant?.alg, "ed25519");
+  assert.equal(rotation.gateway?.ok, true);
   assert.equal(
-    rotation.gateway.keyId,
+    rotation.gateway?.keyId,
     DEMO_CANDIDATE_KEYS_BY_LABEL_GATEWAY_KEY_ID,
   );
-  assert.equal(rotation.gateway.alg, "hmac-sha256");
+  assert.equal(rotation.gateway?.alg, "hmac-sha256");
   assert.equal(r.candidateKeysByLabelOldVerification.length, 2);
   const old = byLabel(r.candidateKeysByLabelOldVerification);
-  assert.equal(old.merchant.ok, true);
-  assert.equal(old.gateway.ok, true);
-  assert.equal(old.gateway.alg, "hmac-sha256");
+  assert.equal(old.merchant?.ok, true);
+  assert.equal(old.gateway?.ok, true);
+  assert.equal(old.gateway?.alg, "hmac-sha256");
   assert.equal(r.candidateKeysByLabelIsolationVerification.length, 2);
   const isolation = byLabel(r.candidateKeysByLabelIsolationVerification);
-  assert.equal(isolation.merchant.ok, false);
-  assert.equal(isolation.merchant.code, "SIGNATURE_MISMATCH");
-  assert.equal(isolation.merchant.reason, "signature mismatch");
-  assert.equal(isolation.gateway.ok, true);
+  assert.equal(isolation.merchant?.ok, false);
+  assert.equal(isolation.merchant?.code, "SIGNATURE_MISMATCH");
+  assert.equal(isolation.merchant?.reason, "signature mismatch");
+  assert.equal(isolation.gateway?.ok, true);
   // Independent reproduction of the same three verdicts, outside
   // runDemo() (the same per-label semantics
   // test/candidateKeysByLabel.test.ts pins): a fresh dual-label
@@ -11370,8 +11370,8 @@ test("demo per-label candidate keys segment pins candidateKeysByLabel (new secre
     label: DEMO_CANDIDATE_KEYS_BY_LABEL_GATEWAY_LABEL,
   });
   const directNew = byLabel(verifyAllLabels(dualNew, options));
-  assert.equal(directNew.merchant.ok, true);
-  assert.equal(directNew.gateway.ok, true);
+  assert.equal(directNew.merchant?.ok, true);
+  assert.equal(directNew.gateway?.ok, true);
   const merchantSignedOld = signRequest(req, {
     keyId: DEMO_CANDIDATE_KEYS_BY_LABEL_MERCHANT_KEY_ID,
     alg: "ed25519",
@@ -11387,8 +11387,8 @@ test("demo per-label candidate keys segment pins candidateKeysByLabel (new secre
     label: DEMO_CANDIDATE_KEYS_BY_LABEL_GATEWAY_LABEL,
   });
   const directOld = byLabel(verifyAllLabels(dualOld, options));
-  assert.equal(directOld.merchant.ok, true);
-  assert.equal(directOld.gateway.ok, true);
+  assert.equal(directOld.merchant?.ok, true);
+  assert.equal(directOld.gateway?.ok, true);
   const directIsolation = byLabel(
     verifyAllLabels(dualNew, {
       now: DEMO_CREATED + 60,
@@ -11398,9 +11398,9 @@ test("demo per-label candidate keys segment pins candidateKeysByLabel (new secre
       },
     }),
   );
-  assert.equal(directIsolation.merchant.ok, false);
-  assert.equal(directIsolation.merchant.code, "SIGNATURE_MISMATCH");
-  assert.equal(directIsolation.gateway.ok, true);
+  assert.equal(directIsolation.merchant?.ok, false);
+  assert.equal(directIsolation.merchant?.code, "SIGNATURE_MISMATCH");
+  assert.equal(directIsolation.gateway?.ok, true);
 });
 
 test("demo lines contain the per-label candidate keys segment (rotation window, old secret, isolation, followed by the required-freshness segment)", async () => {
@@ -11422,7 +11422,7 @@ test("demo lines contain the per-label candidate keys segment (rotation window, 
   // turn followed by the per-label required-freshness
   // segment that now closes the demo.
   assert.equal(lines[headerIdx + 4], "");
-  assert.ok(lines[headerIdx + 5].startsWith("Required freshness:"));
+  assert.ok(lines[headerIdx + 5]!.startsWith("Required freshness:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) =>
     l.startsWith("Per-label candidate keys:"),
@@ -11588,7 +11588,7 @@ test("demo lines contain the required-freshness segment (missing rejected, unset
   // line and the per-label required-freshness segment, which
   // now closes the demo.
   assert.equal(lines[headerIdx + 5], "");
-  assert.ok(lines[headerIdx + 6].startsWith("Per-label required freshness:"));
+  assert.ok(lines[headerIdx + 6]!.startsWith("Per-label required freshness:"));
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) =>
     l.startsWith("Required freshness:"),
@@ -11655,19 +11655,19 @@ test("demo per-label required-freshness segment pins requireCreatedByLabel/requi
     2,
   );
   assert.equal(
-    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].ok,
+    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.ok,
     false,
   );
   assert.equal(
-    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].code,
+    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.code,
     "MISSING_CREATED",
   );
   assert.equal(
-    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].reason,
+    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.reason,
     DEMO_REQUIRE_FRESHNESS_MISSING_CREATED_REASON,
   );
   assert.equal(
-    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].ok,
+    missingCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.ok,
     true,
   );
   const missingExpires = byLabel(
@@ -11678,41 +11678,41 @@ test("demo per-label required-freshness segment pins requireCreatedByLabel/requi
     2,
   );
   assert.equal(
-    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].ok,
+    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.ok,
     false,
   );
   assert.equal(
-    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].code,
+    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.code,
     "MISSING_EXPIRES",
   );
   assert.equal(
-    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].reason,
+    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.reason,
     DEMO_REQUIRE_FRESHNESS_MISSING_EXPIRES_REASON,
   );
   assert.equal(
-    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].ok,
+    missingExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.ok,
     true,
   );
   const overrideCreated = byLabel(
     r.requireFreshnessByLabelOverrideCreatedVerification,
   );
   assert.equal(
-    overrideCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].code,
+    overrideCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.code,
     "MISSING_CREATED",
   );
   assert.equal(
-    overrideCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].ok,
+    overrideCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.ok,
     true,
   );
   const overrideExpires = byLabel(
     r.requireFreshnessByLabelOverrideExpiresVerification,
   );
   assert.equal(
-    overrideExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].code,
+    overrideExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.code,
     "MISSING_EXPIRES",
   );
   assert.equal(
-    overrideExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].ok,
+    overrideExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.ok,
     true,
   );
   // Independent checks driven directly (the same hand-built
@@ -11803,11 +11803,11 @@ test("demo per-label required-freshness segment pins requireCreatedByLabel/requi
     }),
   );
   assert.equal(
-    directCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].code,
+    directCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.code,
     "MISSING_CREATED",
   );
   assert.equal(
-    directCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].ok,
+    directCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.ok,
     true,
   );
   const directOverrideCreated = byLabel(
@@ -11825,7 +11825,7 @@ test("demo per-label required-freshness segment pins requireCreatedByLabel/requi
     }),
   );
   assert.equal(
-    directOverrideCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]
+    directOverrideCreated[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]!
       .code,
     "MISSING_CREATED",
   );
@@ -11864,11 +11864,11 @@ test("demo per-label required-freshness segment pins requireCreatedByLabel/requi
     }),
   );
   assert.equal(
-    directExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL].code,
+    directExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_GATEWAY_LABEL]?.code,
     "MISSING_EXPIRES",
   );
   assert.equal(
-    directExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL].ok,
+    directExpires[DEMO_REQUIRE_FRESHNESS_BY_LABEL_MERCHANT_LABEL]?.ok,
     true,
   );
 });
@@ -11892,7 +11892,7 @@ test("demo lines contain the per-label required-freshness segment (mapped label 
   // clock-skew tolerance segment (blank separator, then its header).
   assert.equal(lines[headerIdx + 5], "");
   assert.ok(
-    lines[headerIdx + 6].startsWith("Per-label clock-skew tolerance:"),
+    lines[headerIdx + 6]!.startsWith("Per-label clock-skew tolerance:"),
   );
   const again = await runDemo();
   const againIdx = again.lines.findIndex((l) =>
@@ -11959,19 +11959,19 @@ test("demo per-label clock-skew tolerance segment pins clockSkewToleranceSecByLa
     ],
   );
   assert.equal(
-    r.clockSkewByLabelVerification[0].code,
+    r.clockSkewByLabelVerification[0]?.code,
     DEMO_CLOCK_SKEW_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.clockSkewByLabelVerification[0].reason,
+    r.clockSkewByLabelVerification[0]?.reason,
     DEMO_CLOCK_SKEW_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.clockSkewByLabelVerification[0].keyId,
+    r.clockSkewByLabelVerification[0]?.keyId,
     DEMO_CLOCK_SKEW_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.clockSkewByLabelVerification[1].keyId,
+    r.clockSkewByLabelVerification[1]?.keyId,
     DEMO_CLOCK_SKEW_BY_LABEL_GATEWAY_KEY_ID,
   );
   // Independent checks driven directly (the same per-label
@@ -12113,19 +12113,19 @@ test("demo per-label expired tolerance segment pins expiredToleranceSecByLabel (
     ],
   );
   assert.equal(
-    r.expiredToleranceByLabelVerification[0].code,
+    r.expiredToleranceByLabelVerification[0]?.code,
     DEMO_EXPIRED_TOLERANCE_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.expiredToleranceByLabelVerification[0].reason,
+    r.expiredToleranceByLabelVerification[0]?.reason,
     DEMO_EXPIRED_TOLERANCE_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.expiredToleranceByLabelVerification[0].keyId,
+    r.expiredToleranceByLabelVerification[0]?.keyId,
     DEMO_EXPIRED_TOLERANCE_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.expiredToleranceByLabelVerification[1].keyId,
+    r.expiredToleranceByLabelVerification[1]?.keyId,
     DEMO_EXPIRED_TOLERANCE_BY_LABEL_GATEWAY_KEY_ID,
   );
   // Independent checks driven directly (the same per-label
@@ -12284,19 +12284,19 @@ test("demo per-label required components segment pins requiredComponentsByLabel 
     ],
   );
   assert.equal(
-    r.requiredComponentsByLabelVerification[1].code,
+    r.requiredComponentsByLabelVerification[1]?.code,
     DEMO_REQUIRED_COMPONENTS_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.requiredComponentsByLabelVerification[1].reason,
+    r.requiredComponentsByLabelVerification[1]?.reason,
     DEMO_REQUIRED_COMPONENTS_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.requiredComponentsByLabelVerification[0].keyId,
+    r.requiredComponentsByLabelVerification[0]?.keyId,
     DEMO_REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.requiredComponentsByLabelVerification[1].keyId,
+    r.requiredComponentsByLabelVerification[1]?.keyId,
     DEMO_REQUIRED_COMPONENTS_BY_LABEL_GATEWAY_KEY_ID,
   );
   // The override re-verification: the global content-digest
@@ -12313,11 +12313,11 @@ test("demo per-label required components segment pins requiredComponentsByLabel 
     ],
   );
   assert.equal(
-    r.requiredComponentsByLabelOverrideVerification[0].keyId,
+    r.requiredComponentsByLabelOverrideVerification[0]?.keyId,
     DEMO_REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.requiredComponentsByLabelOverrideVerification[1].keyId,
+    r.requiredComponentsByLabelOverrideVerification[1]?.keyId,
     DEMO_REQUIRED_COMPONENTS_BY_LABEL_GATEWAY_KEY_ID,
   );
   // Independent checks driven directly (the same per-label
@@ -12496,19 +12496,19 @@ test("demo per-label algorithm fallback segment pins algFallbackByLabel (merchan
     ],
   );
   assert.equal(
-    r.algFallbackByLabelVerification[0].alg,
+    r.algFallbackByLabelVerification[0]?.alg,
     DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_ALG,
   );
   assert.equal(
-    r.algFallbackByLabelVerification[1].code,
+    r.algFallbackByLabelVerification[1]?.code,
     DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_REJECT_CODE,
   );
   assert.equal(
-    r.algFallbackByLabelVerification[1].reason,
+    r.algFallbackByLabelVerification[1]?.reason,
     DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_REJECT_REASON,
   );
   assert.equal(
-    r.algFallbackByLabelVerification[0].keyId,
+    r.algFallbackByLabelVerification[0]?.keyId,
     DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_KEY_ID,
   );
   // The failed gateway result carries no keyid (unlike a
@@ -12526,19 +12526,19 @@ test("demo per-label algorithm fallback segment pins algFallbackByLabel (merchan
     ],
   );
   assert.equal(
-    r.algFallbackByLabelGlobalVerification[0].alg,
+    r.algFallbackByLabelGlobalVerification[0]?.alg,
     DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_ALG,
   );
   assert.equal(
-    r.algFallbackByLabelGlobalVerification[1].alg,
+    r.algFallbackByLabelGlobalVerification[1]?.alg,
     DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_ALG,
   );
   assert.equal(
-    r.algFallbackByLabelGlobalVerification[0].keyId,
+    r.algFallbackByLabelGlobalVerification[0]?.keyId,
     DEMO_ALG_FALLBACK_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.algFallbackByLabelGlobalVerification[1].keyId,
+    r.algFallbackByLabelGlobalVerification[1]?.keyId,
     DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_KEY_ID,
   );
   // Independent checks driven directly (the same per-label
@@ -12760,27 +12760,27 @@ test("demo per-label replay cache segment pins replayCacheByLabel (pre-seeded me
     ],
   );
   assert.equal(
-    r.replayCacheByLabelVerification[0].code,
+    r.replayCacheByLabelVerification[0]?.code,
     DEMO_REPLAY_CACHE_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.replayCacheByLabelVerification[0].reason,
+    r.replayCacheByLabelVerification[0]?.reason,
     DEMO_REPLAY_CACHE_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.replayCacheByLabelVerification[0].keyId,
+    r.replayCacheByLabelVerification[0]?.keyId,
     DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.replayCacheByLabelVerification[0].nonce,
+    r.replayCacheByLabelVerification[0]?.nonce,
     DEMO_REPLAY_CACHE_BY_LABEL_NONCE,
   );
   assert.equal(
-    r.replayCacheByLabelVerification[1].keyId,
+    r.replayCacheByLabelVerification[1]?.keyId,
     DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_KEY_ID,
   );
   assert.equal(
-    r.replayCacheByLabelVerification[1].nonce,
+    r.replayCacheByLabelVerification[1]?.nonce,
     DEMO_REPLAY_CACHE_BY_LABEL_NONCE,
   );
   // The shared-cache re-verification: entries are scoped by keyid
@@ -12797,11 +12797,11 @@ test("demo per-label replay cache segment pins replayCacheByLabel (pre-seeded me
     ],
   );
   assert.equal(
-    r.replayCacheByLabelGlobalVerification[0].keyId,
+    r.replayCacheByLabelGlobalVerification[0]?.keyId,
     DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.replayCacheByLabelGlobalVerification[1].keyId,
+    r.replayCacheByLabelGlobalVerification[1]?.keyId,
     DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_KEY_ID,
   );
   assert.equal(r.replayCacheByLabelGlobalSecondVerification.length, 2);
@@ -12813,27 +12813,27 @@ test("demo per-label replay cache segment pins replayCacheByLabel (pre-seeded me
     ],
   );
   assert.equal(
-    r.replayCacheByLabelGlobalSecondVerification[0].code,
+    r.replayCacheByLabelGlobalSecondVerification[0]?.code,
     DEMO_REPLAY_CACHE_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.replayCacheByLabelGlobalSecondVerification[0].reason,
+    r.replayCacheByLabelGlobalSecondVerification[0]?.reason,
     DEMO_REPLAY_CACHE_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.replayCacheByLabelGlobalSecondVerification[0].keyId,
+    r.replayCacheByLabelGlobalSecondVerification[0]?.keyId,
     DEMO_REPLAY_CACHE_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.replayCacheByLabelGlobalSecondVerification[1].code,
+    r.replayCacheByLabelGlobalSecondVerification[1]?.code,
     DEMO_REPLAY_CACHE_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.replayCacheByLabelGlobalSecondVerification[1].reason,
+    r.replayCacheByLabelGlobalSecondVerification[1]?.reason,
     DEMO_REPLAY_CACHE_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.replayCacheByLabelGlobalSecondVerification[1].keyId,
+    r.replayCacheByLabelGlobalSecondVerification[1]?.keyId,
     DEMO_REPLAY_CACHE_BY_LABEL_GATEWAY_KEY_ID,
   );
   // Independent checks driven directly (the same per-label
@@ -13142,14 +13142,14 @@ test("demo custom nonce store segment pins a Map-backed NonceStore (same nonce u
   assert.equal(replayA.reason, DEMO_CUSTOM_NONCE_STORE_REJECT_REASON);
   assert.equal(store.size, 2);
   // Forged C: last signature byte flipped, same nonce, same keyid.
-  const sigField = firstC.headers["signature"];
+  const sigField = firstC.headers["signature"]!;
   const sigMatch = /^sig1=:(.+):$/.exec(sigField);
   if (!sigMatch)
     throw new Error(
       `test fixture broken: unexpected signature header shape ${JSON.stringify(sigField)}`,
     );
-  const raw = Buffer.from(sigMatch[1], "base64");
-  raw[raw.length - 1] ^= 0xff;
+  const raw = Buffer.from(sigMatch[1]!, "base64");
+  raw[raw.length - 1]! ^= 0xff;
   const forgedC = {
     ...firstC,
     headers: {
@@ -13306,19 +13306,19 @@ test("demo per-label maximum signature age segment pins maxSignatureAgeSecByLabe
     ],
   );
   assert.equal(
-    r.maxSignatureAgeByLabelVerification[0].code,
+    r.maxSignatureAgeByLabelVerification[0]?.code,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.maxSignatureAgeByLabelVerification[0].reason,
+    r.maxSignatureAgeByLabelVerification[0]?.reason,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.maxSignatureAgeByLabelVerification[0].keyId,
+    r.maxSignatureAgeByLabelVerification[0]?.keyId,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.maxSignatureAgeByLabelVerification[1].keyId,
+    r.maxSignatureAgeByLabelVerification[1]?.keyId,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_GATEWAY_KEY_ID,
   );
   // The global-fallback re-verification: the merchant label still
@@ -13333,19 +13333,19 @@ test("demo per-label maximum signature age segment pins maxSignatureAgeSecByLabe
     ],
   );
   assert.equal(
-    r.maxSignatureAgeByLabelFallbackVerification[0].code,
+    r.maxSignatureAgeByLabelFallbackVerification[0]?.code,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    r.maxSignatureAgeByLabelFallbackVerification[0].reason,
+    r.maxSignatureAgeByLabelFallbackVerification[0]?.reason,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_REJECT_REASON,
   );
   assert.equal(
-    r.maxSignatureAgeByLabelFallbackVerification[0].keyId,
+    r.maxSignatureAgeByLabelFallbackVerification[0]?.keyId,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_MERCHANT_KEY_ID,
   );
   assert.equal(
-    r.maxSignatureAgeByLabelFallbackVerification[1].keyId,
+    r.maxSignatureAgeByLabelFallbackVerification[1]?.keyId,
     DEMO_MAX_SIGNATURE_AGE_BY_LABEL_GATEWAY_KEY_ID,
   );
   // Independent checks driven directly (the same per-label
@@ -14004,25 +14004,25 @@ test("demo per-label structured-field types segment verifies the token field und
   // registry as an Item, and the two serializations coincide.
   assert.equal(sfTypesByLabelTokenVerification.length, 2);
   assert.equal(
-    sfTypesByLabelTokenVerification[0].label,
+    sfTypesByLabelTokenVerification[0]?.label,
     DEMO_SF_TYPES_BY_LABEL_MERCHANT_LABEL,
   );
-  assert.equal(sfTypesByLabelTokenVerification[0].ok, true);
+  assert.equal(sfTypesByLabelTokenVerification[0]?.ok, true);
   assert.equal(
-    sfTypesByLabelTokenVerification[0].keyId,
+    sfTypesByLabelTokenVerification[0]?.keyId,
     DEMO_SF_TYPES_BY_LABEL_MERCHANT_KEY_ID,
   );
-  assert.equal(sfTypesByLabelTokenVerification[0].alg, "ed25519");
+  assert.equal(sfTypesByLabelTokenVerification[0]?.alg, "ed25519");
   assert.equal(
-    sfTypesByLabelTokenVerification[1].label,
+    sfTypesByLabelTokenVerification[1]?.label,
     DEMO_SF_TYPES_BY_LABEL_GATEWAY_LABEL,
   );
-  assert.equal(sfTypesByLabelTokenVerification[1].ok, true);
+  assert.equal(sfTypesByLabelTokenVerification[1]?.ok, true);
   assert.equal(
-    sfTypesByLabelTokenVerification[1].keyId,
+    sfTypesByLabelTokenVerification[1]?.keyId,
     DEMO_SF_TYPES_BY_LABEL_GATEWAY_KEY_ID,
   );
-  assert.equal(sfTypesByLabelTokenVerification[1].alg, "ed25519");
+  assert.equal(sfTypesByLabelTokenVerification[1]?.alg, "ed25519");
 
   // Second pass: the Dictionary-shaped value verifies for the
   // Dictionary-registered label only — the Item-registered label
@@ -14030,26 +14030,26 @@ test("demo per-label structured-field types segment verifies the token field und
   // failure carries no keyid, so none is asserted for it).
   assert.equal(sfTypesByLabelMismatchVerification.length, 2);
   assert.equal(
-    sfTypesByLabelMismatchVerification[0].label,
+    sfTypesByLabelMismatchVerification[0]?.label,
     DEMO_SF_TYPES_BY_LABEL_MERCHANT_LABEL,
   );
-  assert.equal(sfTypesByLabelMismatchVerification[0].ok, true);
+  assert.equal(sfTypesByLabelMismatchVerification[0]?.ok, true);
   assert.equal(
-    sfTypesByLabelMismatchVerification[0].keyId,
+    sfTypesByLabelMismatchVerification[0]?.keyId,
     DEMO_SF_TYPES_BY_LABEL_MERCHANT_KEY_ID,
   );
-  assert.equal(sfTypesByLabelMismatchVerification[0].alg, "ed25519");
+  assert.equal(sfTypesByLabelMismatchVerification[0]?.alg, "ed25519");
   assert.equal(
-    sfTypesByLabelMismatchVerification[1].label,
+    sfTypesByLabelMismatchVerification[1]?.label,
     DEMO_SF_TYPES_BY_LABEL_GATEWAY_LABEL,
   );
-  assert.equal(sfTypesByLabelMismatchVerification[1].ok, false);
+  assert.equal(sfTypesByLabelMismatchVerification[1]?.ok, false);
   assert.equal(
-    sfTypesByLabelMismatchVerification[1].code,
+    sfTypesByLabelMismatchVerification[1]?.code,
     DEMO_SF_TYPES_BY_LABEL_REJECT_CODE,
   );
   assert.equal(
-    sfTypesByLabelMismatchVerification[1].reason,
+    sfTypesByLabelMismatchVerification[1]?.reason,
     DEMO_SF_TYPES_BY_LABEL_REJECT_REASON,
   );
 
@@ -14117,7 +14117,7 @@ test("demo per-label structured-field types segment verifies the token field und
     [true, false],
   );
   assert.equal(
-    mismatchResults[1].code,
+    mismatchResults[1]?.code,
     DEMO_SF_TYPES_BY_LABEL_REJECT_CODE,
   );
   const reversedResults = verifyAllLabels(
@@ -14140,7 +14140,7 @@ test("demo per-label structured-field types segment verifies the token field und
     [false, true],
   );
   assert.equal(
-    reversedResults[0].code,
+    reversedResults[0]?.code,
     DEMO_SF_TYPES_BY_LABEL_REJECT_CODE,
   );
 
@@ -14172,7 +14172,7 @@ test("demo per-label structured-field types segment verifies the token field und
   // the demo.
   assert.equal(lines[headerIdx + 3], "");
   assert.ok(
-    lines[headerIdx + 4].startsWith("JWKS auto-refresh:"),
+    lines[headerIdx + 4]!.startsWith("JWKS auto-refresh:"),
   );
 
   // Deterministic double run: the segment's lines are pinned
@@ -14361,7 +14361,7 @@ test("demo JWKS auto-refresh segment drives startAutoRefresh on a fake timer (ti
       },
     );
     assert.equal(timers.length, 1);
-    assert.equal(timers[0].unrefCalls, 1);
+    assert.equal(timers[0]?.unrefCalls, 1);
     assert.throws(
       () =>
         store.startAutoRefresh(DEMO_JWKS_AUTO_REFRESH_INTERVAL_MS, {}),
@@ -14395,7 +14395,7 @@ test("demo JWKS auto-refresh segment drives startAutoRefresh on a fake timer (ti
     assert.equal(fetchCalls, 1);
     assert.equal(store.stats().refreshes, 1);
     stop();
-    assert.equal(timers[0].clearCalls, 1);
+    assert.equal(timers[0]?.clearCalls, 1);
     const stop2 = store.startAutoRefresh(
       DEMO_JWKS_AUTO_REFRESH_INTERVAL_MS,
       {
@@ -14461,7 +14461,7 @@ test("demo JWKS auto-refresh segment drives startAutoRefresh on a fake timer (ti
   ]);
   assert.equal(lines[headerIdx + 6], "");
   assert.ok(
-    lines[headerIdx + 7].startsWith("JWKS single-flight refresh:"),
+    lines[headerIdx + 7]!.startsWith("JWKS single-flight refresh:"),
   );
 
   // Deterministic double run: the segment's lines are pinned
@@ -14624,7 +14624,7 @@ test("demo JWKS single-flight refresh segment merges eight concurrent refresh() 
   ]);
   assert.equal(lines[headerIdx + 3], "");
   assert.ok(
-    lines[headerIdx + 4].startsWith("Asynchronous keyResolver:"),
+    lines[headerIdx + 4]!.startsWith("Asynchronous keyResolver:"),
   );
 
   // Deterministic double run: the segment's lines are pinned
@@ -14810,7 +14810,7 @@ test("demo async keyResolver segment lines print the rotation, the retired and u
   // that (backlog #1463) — the request segment is no longer
   // adjacent to the response twin.
   assert.ok(
-    lines[headerIdx + 7].startsWith(
+    lines[headerIdx + 7]!.startsWith(
       "Asynchronous key-resolver memoization:",
     ),
   );
@@ -15004,7 +15004,7 @@ test("demo async memoized keyResolver segment lines print the three-verify cache
   ]);
   assert.equal(lines[headerIdx + 6], "");
   assert.ok(
-    lines[headerIdx + 7].startsWith("Asynchronous response keyResolver:"),
+    lines[headerIdx + 7]!.startsWith("Asynchronous response keyResolver:"),
   );
 
   // Deterministic double run: only keyids, counts and outcomes

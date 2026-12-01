@@ -26,7 +26,7 @@ test("sign→verify round-trip with @request-target covered (with query)", () =>
     created: CREATED,
     coveredComponents: COVERED,
   });
-  assert.match(signed.headers["signature-input"], /"@request-target"/);
+  assert.match(signed.headers["signature-input"]!, /"@request-target"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });
@@ -178,7 +178,7 @@ test("component id is case-insensitive: '@REQUEST-TARGET' works", () => {
     created: CREATED,
     coveredComponents: ["@REQUEST-TARGET"],
   });
-  assert.match(signed.headers["signature-input"], /"@request-target"/);
+  assert.match(signed.headers["signature-input"]!, /"@request-target"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });

@@ -62,7 +62,7 @@ function sign256(secret: KeyObject, label = "sig1"): SignedHttpRequest {
  *  else): the crypto bytes still belong to the original algorithm, so a
  *  verifier must fail, never cross-verify. */
 function swapWireAlg(req: SignedHttpRequest, from: string, to: string) {
-  const sigInput = req.headers["signature-input"];
+  const sigInput = req.headers["signature-input"]!;
   assert.ok(sigInput.includes(`alg="${from}"`), "precondition: wire alg");
   return {
     ...req,
@@ -90,9 +90,9 @@ test("round-trip: sign→verify with hmac-sha512 passes, reports alg hmac-sha512
 test("wire shape: signature-input carries alg=\"hmac-sha512\"", () => {
   const secret = secretKey(Buffer.alloc(64, 0x42));
   const signed = sign512(secret);
-  assert.match(signed.headers["signature-input"], /alg="hmac-sha512"/);
+  assert.match(signed.headers["signature-input"]!, /alg="hmac-sha512"/);
   // The MAC value is a 64-byte HMAC: 88 base64 chars between colons.
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/]{86}==:$/);
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/]{86}==:$/);
 });
 
 test("assertHmacSecretLength pairs the floor with the algorithm", () => {
@@ -193,10 +193,10 @@ test("verifyAllLabels: hmac-sha512 + ed25519 dual labels both verify", () => {
     now: NOW,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].alg, "hmac-sha512");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "ed25519");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.alg, "hmac-sha512");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "ed25519");
 });
 
 test("algFallback infer: wire alg hmac-sha512 + secret passes shape check, ed25519 key throws", () => {
@@ -253,7 +253,7 @@ test("missing alg with infer still maps secret → hmac-sha256 (backwards compat
       signature: `sig1=:${mac.toString("base64")}:`,
     },
   };
-  assert.ok(!foreign.headers["signature-input"].includes("alg="));
+  assert.ok(!foreign.headers["signature-input"]!.includes("alg="));
   const res = verifyRequest(foreign, {
     key: secret32,
     now: NOW,

@@ -161,12 +161,12 @@ test("algFallbackByLabel x candidateKeysByLabel: fallback is inferred per candid
     INFER_OPTS,
   );
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
   // The winning candidate is the P-256 key, so the inferred
   // algorithm is ecdsa-p256-sha256 — not the ed25519 default the
   // first candidate was tried under.
-  assert.equal(by["merchant"].alg, "ecdsa-p256-sha256");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.alg, "ecdsa-p256-sha256");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("algFallbackByLabel x candidateKeysByLabel: rotation order is respected — the same wire passes on the first candidate when the list is reversed", () => {
@@ -180,9 +180,9 @@ test("algFallbackByLabel x candidateKeysByLabel: rotation order is respected —
     },
   );
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].alg, "ecdsa-p256-sha256");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.alg, "ecdsa-p256-sha256");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("algFallbackByLabel x candidateKeysByLabel: fallback and candidates both exhausted — a retired P-256 wire reports SIGNATURE_MISMATCH and the gateway still passes", () => {
@@ -191,9 +191,9 @@ test("algFallbackByLabel x candidateKeysByLabel: fallback and candidates both ex
     INFER_OPTS,
   );
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("algFallbackByLabel x candidateKeysByLabel: strict merchant never infers — the same new-key P-256 wire fails against every candidate under the ed25519 default", () => {
@@ -205,9 +205,9 @@ test("algFallbackByLabel x candidateKeysByLabel: strict merchant never infers �
     },
   );
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("algFallbackByLabel x candidateKeysByLabel: infer walks past a mismatching secret candidate to the real ed25519 key", () => {
@@ -224,9 +224,9 @@ test("algFallbackByLabel x candidateKeysByLabel: infer walks past a mismatching 
   const by = byLabel(results);
   // The secret candidate infers hmac-sha256, mismatches, and the
   // walk advances; the ed25519 candidate then verifies.
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].alg, "ed25519");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.alg, "ed25519");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("algFallbackByLabel x candidateKeysByLabel: strict walks stop at a non-mismatch code — the same list under false reports VERIFICATION_ERROR and never tries the real key", () => {
@@ -247,7 +247,7 @@ test("algFallbackByLabel x candidateKeysByLabel: strict walks stop at a non-mism
   // candidate is never reached. This is the documented walk
   // semantics in src/verify.ts, pinned here so a future change to
   // "advance on any failure" cannot slip in silently.
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "VERIFICATION_ERROR");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "VERIFICATION_ERROR");
+  assert.equal(by["gateway"]?.ok, true);
 });

@@ -213,8 +213,8 @@ test("addSignature: a legal merchant + gateway append still verifies both labels
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 // --- addResponseSignature: the signed response -----------------------------
@@ -313,6 +313,6 @@ test("addResponseSignature: a legal merchant + gateway append still verifies bot
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });

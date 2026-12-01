@@ -132,11 +132,11 @@ test("expectedKeyIds x requireNonceByLabel: pinned merchant with nonce and pinne
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
   assert.equal(results.length, 2);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-1");
-  assert.equal(by["merchant"].nonce, "merchant-nonce-1");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-1");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(by["merchant"]?.nonce, "merchant-nonce-1");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-1");
 });
 
 test("expectedKeyIds x requireNonceByLabel: merchant nonce missing fails MISSING_NONCE while the pinned gateway still passes", () => {
@@ -147,9 +147,9 @@ test("expectedKeyIds x requireNonceByLabel: merchant nonce missing fails MISSING
   const dual = mergeSignatures(signMerchantNonceless(), signGatewayDated());
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("expectedKeyIds x requireNonceByLabel: merchant keyid mismatch fails KEYID_MISMATCH while the gateway still passes", () => {
@@ -164,10 +164,10 @@ test("expectedKeyIds x requireNonceByLabel: merchant keyid mismatch fails KEYID_
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEYID_MISMATCH");
-  assert.equal(by["merchant"].keyId, "merchant-key-WRONG");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.keyId, "merchant-key-WRONG");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("expectedKeyIds x requireNonceByLabel: a merchant violating both dimensions reports the keyid code, not the nonce code", () => {
@@ -182,9 +182,9 @@ test("expectedKeyIds x requireNonceByLabel: a merchant violating both dimensions
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEYID_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEYID_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("expectedKeyIds x requireNonceByLabel: simultaneous per-label failures keep their own codes", () => {
@@ -197,10 +197,10 @@ test("expectedKeyIds x requireNonceByLabel: simultaneous per-label failures keep
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "KEYID_MISMATCH");
 });
 
 test("expectedKeyIds x requireNonceByLabel: an empty-string nonce counts as missing even when the keyid is pinned correctly", () => {
@@ -220,9 +220,9 @@ test("expectedKeyIds x requireNonceByLabel: an empty-string nonce counts as miss
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("expectedKeyIds x requireNonceByLabel: a label absent from both maps falls back to the global pin with no nonce requirement", () => {
@@ -242,9 +242,9 @@ test("expectedKeyIds x requireNonceByLabel: a label absent from both maps falls 
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-1");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-1");
 });
 
 test("expectedKeyIds x requireNonceByLabel: a wrong global pin fails only the fallback label, not the per-label-pinned merchant", () => {
@@ -260,7 +260,7 @@ test("expectedKeyIds x requireNonceByLabel: a wrong global pin fails only the fa
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "KEYID_MISMATCH");
 });

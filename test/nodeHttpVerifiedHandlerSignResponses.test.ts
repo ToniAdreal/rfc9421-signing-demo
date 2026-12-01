@@ -226,14 +226,14 @@ test("loopback: a dual-label handler response verifies via verifyAllResponseLabe
       },
     );
     assert.equal(results.length, 2);
-    assert.equal(results[0].ok, true);
-    assert.equal(results[0].label, "merchant");
-    assert.equal(results[0].keyId, "merchant-key");
-    assert.equal(results[0].alg, "ed25519");
-    assert.equal(results[1].ok, true);
-    assert.equal(results[1].label, "gateway");
-    assert.equal(results[1].keyId, "gateway-key");
-    assert.equal(results[1].alg, "hmac-sha256");
+    assert.equal(results[0]?.ok, true);
+    assert.equal(results[0]?.label, "merchant");
+    assert.equal(results[0]?.keyId, "merchant-key");
+    assert.equal(results[0]?.alg, "ed25519");
+    assert.equal(results[1]?.ok, true);
+    assert.equal(results[1]?.label, "gateway");
+    assert.equal(results[1]?.keyId, "gateway-key");
+    assert.equal(results[1]?.alg, "hmac-sha256");
   } finally {
     await h.close();
   }
@@ -292,9 +292,9 @@ test("a ;req-bound merchant label fails verification against a different request
         now: NOW,
       },
     );
-    assert.equal(asGet[0].ok, false);
-    assert.equal(asGet[0].code, "SIGNATURE_MISMATCH");
-    assert.equal(asGet[1].ok, true);
+    assert.equal(asGet[0]?.ok, false);
+    assert.equal(asGet[0]?.code, "SIGNATURE_MISMATCH");
+    assert.equal(asGet[1]?.ok, true);
   } finally {
     await h.close();
   }
@@ -537,9 +537,9 @@ test("a wrong key for one label fails only that label", async () => {
         now: NOW,
       },
     );
-    assert.equal(results[0].ok, false);
-    assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-    assert.equal(results[1].ok, true);
+    assert.equal(results[0]?.ok, false);
+    assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+    assert.equal(results[1]?.ok, true);
   } finally {
     await h.close();
   }

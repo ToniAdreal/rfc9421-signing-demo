@@ -77,7 +77,7 @@ test("requireNonce: empty-string nonce is treated as missing", () => {
     created: CREATED,
     nonce: "",
   });
-  assert.match(signed.headers["signature-input"], /;nonce=""/);
+  assert.match(signed.headers["signature-input"]!, /;nonce=""/);
   const res = verifyRequest(signed, {
     key: publicKey,
     now: CREATED,
@@ -261,7 +261,7 @@ test("verifyAllLabels: requireNonce applies per label; the nonce-less label fail
   });
   assert.equal(results.length, 2);
   const byLabel = Object.fromEntries(results.map((r) => [r.label, r]));
-  assert.equal(byLabel["gw"].ok, true);
-  assert.equal(byLabel["merchant"].ok, false);
-  assert.equal(byLabel["merchant"].code, "MISSING_NONCE");
+  assert.equal(byLabel["gw"]?.ok, true);
+  assert.equal(byLabel["merchant"]?.ok, false);
+  assert.equal(byLabel["merchant"]?.code, "MISSING_NONCE");
 });

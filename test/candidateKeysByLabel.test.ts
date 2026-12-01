@@ -87,10 +87,10 @@ test("candidateKeysByLabel: merchant + gateway each verify with their own rotati
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel: gateway still verifies with the old secret during rotation", () => {
@@ -102,8 +102,8 @@ test("candidateKeysByLabel: gateway still verifies with the old secret during ro
       gateway: [GATEWAY_OLD, GATEWAY_NEW],
     },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel: merchant key is never tried against the gateway label", () => {
@@ -119,8 +119,8 @@ test("candidateKeysByLabel: merchant key is never tried against the gateway labe
       gateway: [GATEWAY_OLD, GATEWAY_NEW],
     },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel: per-label list is what actually gets tried for that label", () => {
@@ -134,10 +134,10 @@ test("candidateKeysByLabel: per-label list is what actually gets tried for that 
       gateway: [GATEWAY_OLD, GATEWAY_NEW],
     },
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel: label missing from the map falls back to global candidateKeys", () => {
@@ -147,9 +147,9 @@ test("candidateKeysByLabel: label missing from the map falls back to global cand
     candidateKeys: [GATEWAY_OLD, GATEWAY_NEW],
     candidateKeysByLabel: { merchant: [merchant.publicKey] },
   });
-  assert.equal(results[0].ok, true);
+  assert.equal(results[0]?.ok, true);
   // "gateway" is not in the map → the global rotation list is used.
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel: empty list for a label is a configuration error", () => {
@@ -250,8 +250,8 @@ test("candidateKeysByLabel: failed rotation attempts never pollute the replay ca
     },
     replayCache: cache,
   });
-  assert.equal(r1[1].ok, false);
-  assert.equal(r1[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(r1[1]?.ok, false);
+  assert.equal(r1[1]?.code, "SIGNATURE_MISMATCH");
   // Same nonce with the correct (new) secret must still pass — a failed
   // rotation walk must not have recorded the nonce.
   const good = mergeSignatures(signMerchant(), signGateway(GATEWAY_NEW, { nonce }));
@@ -266,6 +266,6 @@ test("candidateKeysByLabel: failed rotation attempts never pollute the replay ca
     // lifetime bounded within the cache TTL (3600s).
     maxSignatureAgeSec: 3600,
   });
-  assert.equal(r2[1].ok, true);
-  assert.equal(r2[1].nonce, nonce);
+  assert.equal(r2[1]?.ok, true);
+  assert.equal(r2[1]?.nonce, nonce);
 });

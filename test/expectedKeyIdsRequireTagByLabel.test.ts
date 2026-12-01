@@ -102,12 +102,12 @@ test("expectedKeyIds x requireTagByLabel: pinned dual with a tagged merchant and
   const results = verifyAllLabels(dual, OPTS);
   assert.equal(results.length, 2);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-1");
-  assert.equal(by["merchant"].tag, TAG);
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-7");
-  assert.equal(by["gateway"].tag, undefined);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(by["merchant"]?.tag, TAG);
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-7");
+  assert.equal(by["gateway"]?.tag, undefined);
 });
 
 test("expectedKeyIds x requireTagByLabel: tag-less merchant with a correctly pinned keyid fails MISSING_TAG, not a keyid error", () => {
@@ -120,9 +120,9 @@ test("expectedKeyIds x requireTagByLabel: tag-less merchant with a correctly pin
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("expectedKeyIds x requireTagByLabel: merchant keyid mismatch fails KEYID_MISMATCH, gateway unaffected", () => {
@@ -132,9 +132,9 @@ test("expectedKeyIds x requireTagByLabel: merchant keyid mismatch fails KEYID_MI
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEYID_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEYID_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("expectedKeyIds x requireTagByLabel: gateway keyid mismatch fails KEYID_MISMATCH, merchant unaffected", () => {
@@ -146,9 +146,9 @@ test("expectedKeyIds x requireTagByLabel: gateway keyid mismatch fails KEYID_MIS
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "KEYID_MISMATCH");
 });
 
 test("expectedKeyIds x requireTagByLabel: a label unmapped in the tag map falls back to the global (unset) tag rule", () => {
@@ -158,7 +158,7 @@ test("expectedKeyIds x requireTagByLabel: a label unmapped in the tag map falls 
   const solo = signGateway("gateway-key-7");
   const results = verifyAllLabels(solo, OPTS);
   assert.equal(results.length, 1);
-  assert.equal(results[0].label, "gateway");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].keyId, "gateway-key-7");
+  assert.equal(results[0]?.label, "gateway");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.keyId, "gateway-key-7");
 });

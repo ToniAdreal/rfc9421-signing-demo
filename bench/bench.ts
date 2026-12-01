@@ -1443,15 +1443,15 @@ function benchmarkVerifyAllLabelsOrThrow(): number {
     const results = verifyAllLabelsOrThrow(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "sig1" ||
-      !results[0].ok ||
-      results[0].keyId !== THROW_ALL_MERCHANT_KID ||
-      results[0].alg !== "ed25519" ||
-      results[0].nonce !== THROW_ALL_NONCE ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== THROW_ALL_GATEWAY_KID ||
-      results[1].alg !== "hmac-sha256"
+      results[0]?.label !== "sig1" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== THROW_ALL_MERCHANT_KID ||
+      results[0]?.alg !== "ed25519" ||
+      results[0]?.nonce !== THROW_ALL_NONCE ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== THROW_ALL_GATEWAY_KID ||
+      results[1]?.alg !== "hmac-sha256"
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabelsOrThrow (${where}) gave ${JSON.stringify(results)}`,
@@ -1495,12 +1495,12 @@ function benchmarkVerifyAllLabelsOrThrow(): number {
   const contrast = verifyAllLabels(tampered, verifyOpts);
   if (
     contrast.length !== 2 ||
-    contrast[0].label !== "sig1" ||
-    contrast[0].ok ||
-    contrast[0].code !== THROW_ALL_TAMPERED_CODE ||
-    contrast[1].label !== "gateway" ||
-    contrast[1].ok ||
-    contrast[1].code !== THROW_ALL_TAMPERED_CODE
+    contrast[0]?.label !== "sig1" ||
+    contrast[0]?.ok ||
+    contrast[0]?.code !== THROW_ALL_TAMPERED_CODE ||
+    contrast[1]?.label !== "gateway" ||
+    contrast[1]?.ok ||
+    contrast[1]?.code !== THROW_ALL_TAMPERED_CODE
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabels(tampered) gave ${JSON.stringify(contrast)} ` +
@@ -1570,15 +1570,15 @@ async function benchmarkVerifyAllLabelsAsync(): Promise<number> {
     const results = await verifyAllLabelsAsync(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "sig1" ||
-      !results[0].ok ||
-      results[0].keyId !== THROW_ALL_MERCHANT_KID ||
-      results[0].alg !== "ed25519" ||
-      results[0].nonce !== THROW_ALL_NONCE ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== THROW_ALL_GATEWAY_KID ||
-      results[1].alg !== "hmac-sha256"
+      results[0]?.label !== "sig1" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== THROW_ALL_MERCHANT_KID ||
+      results[0]?.alg !== "ed25519" ||
+      results[0]?.nonce !== THROW_ALL_NONCE ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== THROW_ALL_GATEWAY_KID ||
+      results[1]?.alg !== "hmac-sha256"
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabelsAsync (${where}) gave ${JSON.stringify(results)}`,
@@ -1593,12 +1593,12 @@ async function benchmarkVerifyAllLabelsAsync(): Promise<number> {
   const tamperedResults = await verifyAllLabelsAsync(tampered, verifyOpts);
   if (
     tamperedResults.length !== 2 ||
-    tamperedResults[0].label !== "sig1" ||
-    tamperedResults[0].ok ||
-    tamperedResults[0].code !== THROW_ALL_TAMPERED_CODE ||
-    tamperedResults[1].label !== "gateway" ||
-    tamperedResults[1].ok ||
-    tamperedResults[1].code !== THROW_ALL_TAMPERED_CODE
+    tamperedResults[0]?.label !== "sig1" ||
+    tamperedResults[0]?.ok ||
+    tamperedResults[0]?.code !== THROW_ALL_TAMPERED_CODE ||
+    tamperedResults[1]?.label !== "gateway" ||
+    tamperedResults[1]?.ok ||
+    tamperedResults[1]?.code !== THROW_ALL_TAMPERED_CODE
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabelsAsync(tampered) gave ${JSON.stringify(tamperedResults)} ` +
@@ -1684,15 +1684,15 @@ async function benchmarkVerifyAllLabelsOrThrowAsync(): Promise<number> {
     const results = await verifyAllLabelsOrThrowAsync(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "sig1" ||
-      !results[0].ok ||
-      results[0].keyId !== THROW_ALL_MERCHANT_KID ||
-      results[0].alg !== "ed25519" ||
-      results[0].nonce !== THROW_ALL_NONCE ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== THROW_ALL_GATEWAY_KID ||
-      results[1].alg !== "hmac-sha256"
+      results[0]?.label !== "sig1" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== THROW_ALL_MERCHANT_KID ||
+      results[0]?.alg !== "ed25519" ||
+      results[0]?.nonce !== THROW_ALL_NONCE ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== THROW_ALL_GATEWAY_KID ||
+      results[1]?.alg !== "hmac-sha256"
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabelsOrThrowAsync (${where}) gave ${JSON.stringify(results)}`,
@@ -1721,12 +1721,12 @@ async function benchmarkVerifyAllLabelsOrThrowAsync(): Promise<number> {
     thrown.alg !== "ed25519" ||
     !thrown.verifyResults ||
     thrown.verifyResults.length !== 2 ||
-    thrown.verifyResults[0].label !== "sig1" ||
-    thrown.verifyResults[0].ok ||
-    thrown.verifyResults[0].code !== THROW_ALL_TAMPERED_CODE ||
-    thrown.verifyResults[1].label !== "gateway" ||
-    thrown.verifyResults[1].ok ||
-    thrown.verifyResults[1].code !== THROW_ALL_TAMPERED_CODE
+    thrown.verifyResults[0]?.label !== "sig1" ||
+    thrown.verifyResults[0]?.ok ||
+    thrown.verifyResults[0]?.code !== THROW_ALL_TAMPERED_CODE ||
+    thrown.verifyResults[1]?.label !== "gateway" ||
+    thrown.verifyResults[1]?.ok ||
+    thrown.verifyResults[1]?.code !== THROW_ALL_TAMPERED_CODE
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabelsOrThrowAsync(tampered) gave ` +
@@ -1917,17 +1917,17 @@ function benchmarkVerifyAllResponseLabels(): number {
     const results = verifyAllResponseLabels(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].alg !== "ed25519" ||
-      results[0].keyId !== RESPONSE_BENCH_KID ||
-      JSON.stringify(results[0].coveredComponents) !==
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.alg !== "ed25519" ||
+      results[0]?.keyId !== RESPONSE_BENCH_KID ||
+      JSON.stringify(results[0]?.coveredComponents) !==
         JSON.stringify(RESPONSE_BENCH_COVERED) ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].alg !== "hmac-sha256" ||
-      results[1].keyId !== RESPONSE_BENCH_GATEWAY_KID ||
-      JSON.stringify(results[1].coveredComponents) !==
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.alg !== "hmac-sha256" ||
+      results[1]?.keyId !== RESPONSE_BENCH_GATEWAY_KID ||
+      JSON.stringify(results[1]?.coveredComponents) !==
         JSON.stringify(RESPONSE_BENCH_COVERED)
     )
       throw new Error(
@@ -1954,11 +1954,11 @@ function benchmarkVerifyAllResponseLabels(): number {
   const tamperedResults = verifyAllResponseLabels(tampered, verifyOpts);
   if (
     tamperedResults.length !== 2 ||
-    tamperedResults[0].label !== "merchant" ||
-    !tamperedResults[0].ok ||
-    tamperedResults[1].label !== "gateway" ||
-    tamperedResults[1].ok ||
-    tamperedResults[1].code !== "SIGNATURE_MISMATCH"
+    tamperedResults[0]?.label !== "merchant" ||
+    !tamperedResults[0]?.ok ||
+    tamperedResults[1]?.label !== "gateway" ||
+    tamperedResults[1]?.ok ||
+    tamperedResults[1]?.code !== "SIGNATURE_MISMATCH"
   )
     throw new Error(
       `benchmark self-check failed: tampered gateway signature gave ${JSON.stringify(tamperedResults)} ` +
@@ -2027,17 +2027,17 @@ async function benchmarkVerifyAllResponseLabelsAsync(): Promise<number> {
     const results = await verifyAllResponseLabelsAsync(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].alg !== "ed25519" ||
-      results[0].keyId !== RESPONSE_BENCH_KID ||
-      JSON.stringify(results[0].coveredComponents) !==
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.alg !== "ed25519" ||
+      results[0]?.keyId !== RESPONSE_BENCH_KID ||
+      JSON.stringify(results[0]?.coveredComponents) !==
         JSON.stringify(RESPONSE_BENCH_COVERED) ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].alg !== "hmac-sha256" ||
-      results[1].keyId !== RESPONSE_BENCH_GATEWAY_KID ||
-      JSON.stringify(results[1].coveredComponents) !==
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.alg !== "hmac-sha256" ||
+      results[1]?.keyId !== RESPONSE_BENCH_GATEWAY_KID ||
+      JSON.stringify(results[1]?.coveredComponents) !==
         JSON.stringify(RESPONSE_BENCH_COVERED)
     )
       throw new Error(
@@ -2067,11 +2067,11 @@ async function benchmarkVerifyAllResponseLabelsAsync(): Promise<number> {
   );
   if (
     tamperedResults.length !== 2 ||
-    tamperedResults[0].label !== "merchant" ||
-    !tamperedResults[0].ok ||
-    tamperedResults[1].label !== "gateway" ||
-    tamperedResults[1].ok ||
-    tamperedResults[1].code !== "SIGNATURE_MISMATCH"
+    tamperedResults[0]?.label !== "merchant" ||
+    !tamperedResults[0]?.ok ||
+    tamperedResults[1]?.label !== "gateway" ||
+    tamperedResults[1]?.ok ||
+    tamperedResults[1]?.code !== "SIGNATURE_MISMATCH"
   )
     throw new Error(
       `benchmark self-check failed: tampered gateway signature gave ${JSON.stringify(tamperedResults)} ` +
@@ -2157,17 +2157,17 @@ async function benchmarkVerifyAllResponseLabelsOrThrowAsync(): Promise<number> {
     );
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].alg !== "ed25519" ||
-      results[0].keyId !== RESPONSE_BENCH_KID ||
-      JSON.stringify(results[0].coveredComponents) !==
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.alg !== "ed25519" ||
+      results[0]?.keyId !== RESPONSE_BENCH_KID ||
+      JSON.stringify(results[0]?.coveredComponents) !==
         JSON.stringify(RESPONSE_BENCH_COVERED) ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].alg !== "hmac-sha256" ||
-      results[1].keyId !== RESPONSE_BENCH_GATEWAY_KID ||
-      JSON.stringify(results[1].coveredComponents) !==
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.alg !== "hmac-sha256" ||
+      results[1]?.keyId !== RESPONSE_BENCH_GATEWAY_KID ||
+      JSON.stringify(results[1]?.coveredComponents) !==
         JSON.stringify(RESPONSE_BENCH_COVERED)
     )
       throw new Error(
@@ -4000,7 +4000,7 @@ function benchmarkVerifyRequireCreated(): number {
   // SIGNATURE_MISMATCH — the cryptographic check runs
   // before the presence check.
   const tamperedBytes = Buffer.from(noCreatedSig);
-  tamperedBytes[tamperedBytes.length - 1] ^= 0xff;
+  tamperedBytes[tamperedBytes.length - 1]! ^= 0xff;
   const forged: SignedHttpRequest = {
     method: noCreatedRequest.method,
     url: noCreatedRequest.url,
@@ -4255,14 +4255,14 @@ function benchmarkVerifyReplayCache(): number {
   // pollutes the cache; the unmodified fixture still
   // verifies and is then replay-rejected afterwards.
   const poisonedCache = new ReplayCache({ now: () => REPLAY_CACHE_NOW });
-  const sigField = signed.headers["signature"];
+  const sigField = signed.headers["signature"]!;
   const sigMatch = /^sig1=:(.+):$/.exec(sigField);
   if (!sigMatch)
     throw new Error(
       `benchmark self-check failed: unexpected signature header shape ${JSON.stringify(sigField)}`,
     );
-  const raw = Buffer.from(sigMatch[1], "base64");
-  raw[raw.length - 1] ^= 0xff;
+  const raw = Buffer.from(sigMatch[1]!, "base64");
+  raw[raw.length - 1]! ^= 0xff;
   const forged: SignedHttpRequest = {
     method: signed.method,
     url: signed.url,
@@ -4484,14 +4484,14 @@ function benchmarkVerifyCustomNonceStore(): number {
   // tampered) returns SIGNATURE_MISMATCH and never pollutes
   // the store — the genuine fixture still verifies afterwards.
   const forgedStore = new MapNonceStore();
-  const sigField = signedA.headers["signature"];
+  const sigField = signedA.headers["signature"]!;
   const sigMatch = /^sig1=:(.+):$/.exec(sigField);
   if (!sigMatch)
     throw new Error(
       `benchmark self-check failed: unexpected signature header shape ${JSON.stringify(sigField)}`,
     );
-  const raw = Buffer.from(sigMatch[1], "base64");
-  raw[raw.length - 1] ^= 0xff;
+  const raw = Buffer.from(sigMatch[1]!, "base64");
+  raw[raw.length - 1]! ^= 0xff;
   const forged: SignedHttpRequest = {
     method: signedA.method,
     url: signedA.url,
@@ -5565,12 +5565,12 @@ function benchmarkVerifyAllExpectedKeyIds(): number {
     const results = verifyAllLabels(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].keyId !== EXPECTED_KEY_IDS_MERCHANT_KID ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== EXPECTED_KEY_IDS_GATEWAY_KID
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== EXPECTED_KEY_IDS_MERCHANT_KID ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== EXPECTED_KEY_IDS_GATEWAY_KID
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedKeyIds (${where}) gave ${JSON.stringify(results)}`,
@@ -5594,14 +5594,14 @@ function benchmarkVerifyAllExpectedKeyIds(): number {
   });
   if (
     mismatched.length !== 2 ||
-    mismatched[0].label !== "merchant" ||
-    !mismatched[0].ok ||
-    mismatched[1].label !== "gateway" ||
-    mismatched[1].ok ||
-    mismatched[1].code !== "KEYID_MISMATCH" ||
-    mismatched[1].reason !==
+    mismatched[0]?.label !== "merchant" ||
+    !mismatched[0]?.ok ||
+    mismatched[1]?.label !== "gateway" ||
+    mismatched[1]?.ok ||
+    mismatched[1]?.code !== "KEYID_MISMATCH" ||
+    mismatched[1]?.reason !==
       `keyid mismatch: expected "${EXPECTED_KEY_IDS_GATEWAY_WRONG}", got "${EXPECTED_KEY_IDS_GATEWAY_KID}"` ||
-    mismatched[1].keyId !== EXPECTED_KEY_IDS_GATEWAY_KID
+    mismatched[1]?.keyId !== EXPECTED_KEY_IDS_GATEWAY_KID
   )
     throw new Error(
       `benchmark self-check failed: mismatched-pin result ${JSON.stringify(mismatched)} ` +
@@ -5638,12 +5638,12 @@ function benchmarkVerifyAllExpectedKeyIds(): number {
   });
   if (
     fallbackMismatch.length !== 2 ||
-    !fallbackMismatch[0].ok ||
-    fallbackMismatch[1].ok ||
-    fallbackMismatch[1].code !== "KEYID_MISMATCH" ||
-    fallbackMismatch[1].reason !==
+    !fallbackMismatch[0]?.ok ||
+    fallbackMismatch[1]?.ok ||
+    fallbackMismatch[1]?.code !== "KEYID_MISMATCH" ||
+    fallbackMismatch[1]?.reason !==
       `keyid mismatch: expected "${EXPECTED_KEY_IDS_MERCHANT_KID}", got "${EXPECTED_KEY_IDS_GATEWAY_KID}"` ||
-    fallbackMismatch[1].keyId !== EXPECTED_KEY_IDS_GATEWAY_KID
+    fallbackMismatch[1]?.keyId !== EXPECTED_KEY_IDS_GATEWAY_KID
   )
     throw new Error(
       `benchmark self-check failed: global-fallback mismatch result ${JSON.stringify(fallbackMismatch)} ` +
@@ -5761,12 +5761,12 @@ function benchmarkVerifyAllKeyResolvers(): number {
     const results = verifyAllLabels(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].keyId !== KEY_RESOLVERS_ALL_MERCHANT_KID ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== KEY_RESOLVERS_ALL_GATEWAY_KID
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== KEY_RESOLVERS_ALL_MERCHANT_KID ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== KEY_RESOLVERS_ALL_GATEWAY_KID
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with keyResolvers (${where}) gave ${JSON.stringify(results)}`,
@@ -5791,14 +5791,14 @@ function benchmarkVerifyAllKeyResolvers(): number {
   });
   if (
     unresolved.length !== 2 ||
-    unresolved[0].label !== "merchant" ||
-    !unresolved[0].ok ||
-    unresolved[1].label !== "gateway" ||
-    unresolved[1].ok ||
-    unresolved[1].code !== "KEY_RESOLUTION_FAILED" ||
-    unresolved[1].reason !==
+    unresolved[0]?.label !== "merchant" ||
+    !unresolved[0]?.ok ||
+    unresolved[1]?.label !== "gateway" ||
+    unresolved[1]?.ok ||
+    unresolved[1]?.code !== "KEY_RESOLUTION_FAILED" ||
+    unresolved[1]?.reason !==
       `keyid "${KEY_RESOLVERS_ALL_GATEWAY_KID}" could not be resolved to a key` ||
-    unresolved[1].keyId !== KEY_RESOLVERS_ALL_GATEWAY_KID
+    unresolved[1]?.keyId !== KEY_RESOLVERS_ALL_GATEWAY_KID
   )
     throw new Error(
       `benchmark self-check failed: unresolved-resolver result ${JSON.stringify(unresolved)} ` +
@@ -6024,12 +6024,12 @@ function benchmarkVerifyAllJwksKeyStores(): number {
     const fresh = verifyAllLabels(dual, verifyOpts);
     if (
       fresh.length !== 2 ||
-      fresh[0].label !== "merchant" ||
-      !fresh[0].ok ||
-      fresh[0].keyId !== JWKS_ALL_MERCHANT_KID ||
-      fresh[1].label !== "gateway" ||
-      !fresh[1].ok ||
-      fresh[1].keyId !== JWKS_ALL_GATEWAY_KID
+      fresh[0]?.label !== "merchant" ||
+      !fresh[0]?.ok ||
+      fresh[0]?.keyId !== JWKS_ALL_MERCHANT_KID ||
+      fresh[1]?.label !== "gateway" ||
+      !fresh[1]?.ok ||
+      fresh[1]?.keyId !== JWKS_ALL_GATEWAY_KID
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels x JwksKeyStore (${where}, fresh dual) gave ${JSON.stringify(fresh)}`,
@@ -6043,13 +6043,13 @@ function benchmarkVerifyAllJwksKeyStores(): number {
     });
     if (
       rotated.length !== 2 ||
-      rotated[0].label !== "merchant" ||
-      rotated[0].ok ||
-      rotated[0].code !== "KEY_RESOLUTION_FAILED" ||
-      rotated[0].reason !== JWKS_ALL_ROTATED_REASON ||
-      rotated[0].keyId !== JWKS_ALL_MERCHANT_KID ||
-      rotated[1].label !== "gateway" ||
-      !rotated[1].ok
+      rotated[0]?.label !== "merchant" ||
+      rotated[0]?.ok ||
+      rotated[0]?.code !== "KEY_RESOLUTION_FAILED" ||
+      rotated[0]?.reason !== JWKS_ALL_ROTATED_REASON ||
+      rotated[0]?.keyId !== JWKS_ALL_MERCHANT_KID ||
+      rotated[1]?.label !== "gateway" ||
+      !rotated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels x JwksKeyStore (${where}, rotated dual) gave ${JSON.stringify(rotated)}`,
@@ -6067,11 +6067,11 @@ function benchmarkVerifyAllJwksKeyStores(): number {
     });
     if (
       stale.length !== 2 ||
-      stale[0].label !== "merchant" ||
-      !stale[0].ok ||
-      stale[1].label !== "gateway" ||
-      !stale[1].ok ||
-      stale[1].keyId !== JWKS_ALL_GATEWAY_KID
+      stale[0]?.label !== "merchant" ||
+      !stale[0]?.ok ||
+      stale[1]?.label !== "gateway" ||
+      !stale[1]?.ok ||
+      stale[1]?.keyId !== JWKS_ALL_GATEWAY_KID
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels x JwksKeyStore (${where}, stale dual) gave ${JSON.stringify(stale)}`,
@@ -6245,14 +6245,14 @@ function benchmarkVerifyAllJwksKeyComponents(): number {
     const results = verifyAllLabels(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].keyId !== JWKS_KEY_MERCHANT_KID ||
-      !results[0].coveredComponents?.includes('x-dict;key="b"') ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== JWKS_KEY_GATEWAY_KID ||
-      !results[1].coveredComponents?.includes('x-dict;key="c"')
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== JWKS_KEY_MERCHANT_KID ||
+      !results[0]?.coveredComponents?.includes('x-dict;key="b"') ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== JWKS_KEY_GATEWAY_KID ||
+      !results[1]?.coveredComponents?.includes('x-dict;key="c"')
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels x ;key x JwksKeyStore (${where}, fresh dual) gave ${JSON.stringify(results)}`,
@@ -6280,11 +6280,11 @@ function benchmarkVerifyAllJwksKeyComponents(): number {
   );
   if (
     tamperedMerchant.length !== 2 ||
-    tamperedMerchant[0].label !== "merchant" ||
-    tamperedMerchant[0].ok ||
-    tamperedMerchant[0].code !== "SIGNATURE_MISMATCH" ||
-    tamperedMerchant[1].label !== "gateway" ||
-    !tamperedMerchant[1].ok
+    tamperedMerchant[0]?.label !== "merchant" ||
+    tamperedMerchant[0]?.ok ||
+    tamperedMerchant[0]?.code !== "SIGNATURE_MISMATCH" ||
+    tamperedMerchant[1]?.label !== "gateway" ||
+    !tamperedMerchant[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabels x ;key x JwksKeyStore (outside timing, tampered merchant member) gave ${JSON.stringify(tamperedMerchant)}`,
@@ -6295,11 +6295,11 @@ function benchmarkVerifyAllJwksKeyComponents(): number {
   );
   if (
     tamperedGateway.length !== 2 ||
-    tamperedGateway[0].label !== "merchant" ||
-    !tamperedGateway[0].ok ||
-    tamperedGateway[1].label !== "gateway" ||
-    tamperedGateway[1].ok ||
-    tamperedGateway[1].code !== "SIGNATURE_MISMATCH"
+    tamperedGateway[0]?.label !== "merchant" ||
+    !tamperedGateway[0]?.ok ||
+    tamperedGateway[1]?.label !== "gateway" ||
+    tamperedGateway[1]?.ok ||
+    tamperedGateway[1]?.code !== "SIGNATURE_MISMATCH"
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabels x ;key x JwksKeyStore (outside timing, tampered gateway member) gave ${JSON.stringify(tamperedGateway)}`,
@@ -6310,8 +6310,8 @@ function benchmarkVerifyAllJwksKeyComponents(): number {
   );
   if (
     editedUnselected.length !== 2 ||
-    !editedUnselected[0].ok ||
-    !editedUnselected[1].ok
+    !editedUnselected[0]?.ok ||
+    !editedUnselected[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabels x ;key x JwksKeyStore (outside timing, edited unselected members) gave ${JSON.stringify(editedUnselected)}`,
@@ -6325,13 +6325,13 @@ function benchmarkVerifyAllJwksKeyComponents(): number {
   });
   if (
     rotated.length !== 2 ||
-    rotated[0].label !== "merchant" ||
-    rotated[0].ok ||
-    rotated[0].code !== "KEY_RESOLUTION_FAILED" ||
-    rotated[0].reason !== JWKS_KEY_ROTATED_REASON ||
-    rotated[0].keyId !== JWKS_KEY_MERCHANT_KID ||
-    rotated[1].label !== "gateway" ||
-    !rotated[1].ok
+    rotated[0]?.label !== "merchant" ||
+    rotated[0]?.ok ||
+    rotated[0]?.code !== "KEY_RESOLUTION_FAILED" ||
+    rotated[0]?.reason !== JWKS_KEY_ROTATED_REASON ||
+    rotated[0]?.keyId !== JWKS_KEY_MERCHANT_KID ||
+    rotated[1]?.label !== "gateway" ||
+    !rotated[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabels x ;key x JwksKeyStore (outside timing, rotated dual) gave ${JSON.stringify(rotated)}`,
@@ -6425,14 +6425,14 @@ function benchmarkVerifyAllContentDigest(): number {
     const results = verifyAllLabels(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].keyId !== CONTENT_DIGEST_ALL_MERCHANT_KID ||
-      !results[0].coveredComponents?.includes("content-digest") ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== CONTENT_DIGEST_ALL_GATEWAY_KID ||
-      !results[1].coveredComponents?.includes("content-digest")
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== CONTENT_DIGEST_ALL_MERCHANT_KID ||
+      !results[0]?.coveredComponents?.includes("content-digest") ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== CONTENT_DIGEST_ALL_GATEWAY_KID ||
+      !results[1]?.coveredComponents?.includes("content-digest")
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels x content-digest (${where}) gave ${JSON.stringify(results)}`,
@@ -6599,14 +6599,14 @@ function benchmarkVerifyAllStructuredFieldTypesByLabel(): number {
     const results = verifyAllLabels(dual, verifyOpts);
     if (
       results.length !== 2 ||
-      results[0].label !== "merchant" ||
-      !results[0].ok ||
-      results[0].keyId !== SF_TYPES_BY_LABEL_MERCHANT_KID ||
-      !results[0].coveredComponents?.includes("x-quota;sf") ||
-      results[1].label !== "gateway" ||
-      !results[1].ok ||
-      results[1].keyId !== SF_TYPES_BY_LABEL_GATEWAY_KID ||
-      !results[1].coveredComponents?.includes("x-quota;sf")
+      results[0]?.label !== "merchant" ||
+      !results[0]?.ok ||
+      results[0]?.keyId !== SF_TYPES_BY_LABEL_MERCHANT_KID ||
+      !results[0]?.coveredComponents?.includes("x-quota;sf") ||
+      results[1]?.label !== "gateway" ||
+      !results[1]?.ok ||
+      results[1]?.keyId !== SF_TYPES_BY_LABEL_GATEWAY_KID ||
+      !results[1]?.coveredComponents?.includes("x-quota;sf")
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels x structuredFieldTypesByLabel (${where}) gave ${JSON.stringify(results)}`,
@@ -6625,9 +6625,9 @@ function benchmarkVerifyAllStructuredFieldTypesByLabel(): number {
   });
   if (
     merchantWrongType.length !== 2 ||
-    merchantWrongType[0].ok ||
-    merchantWrongType[0].code !== "SIGNATURE_BASE_BUILD_FAILED" ||
-    !merchantWrongType[1].ok
+    merchantWrongType[0]?.ok ||
+    merchantWrongType[0]?.code !== "SIGNATURE_BASE_BUILD_FAILED" ||
+    !merchantWrongType[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: merchant wrong-type registry gave ${JSON.stringify(merchantWrongType)} (expected merchant SIGNATURE_BASE_BUILD_FAILED, gateway ok)`,
@@ -6643,9 +6643,9 @@ function benchmarkVerifyAllStructuredFieldTypesByLabel(): number {
   });
   if (
     gatewayWrongType.length !== 2 ||
-    !gatewayWrongType[0].ok ||
-    gatewayWrongType[1].ok ||
-    gatewayWrongType[1].code !== "SIGNATURE_BASE_BUILD_FAILED"
+    !gatewayWrongType[0]?.ok ||
+    gatewayWrongType[1]?.ok ||
+    gatewayWrongType[1]?.code !== "SIGNATURE_BASE_BUILD_FAILED"
   )
     throw new Error(
       `benchmark self-check failed: gateway wrong-type registry gave ${JSON.stringify(gatewayWrongType)} (expected merchant ok, gateway SIGNATURE_BASE_BUILD_FAILED)`,
@@ -6773,11 +6773,11 @@ function benchmarkVerifyAllRequireNonceByLabel(): number {
     const accepted = verifyAllLabels(dualWithNonce, verifyOpts);
     if (
       accepted.length !== 2 ||
-      accepted[0].label !== "merchant" ||
-      !accepted[0].ok ||
-      accepted[0].nonce !== REQUIRE_NONCE_BY_LABEL_VALUE ||
-      accepted[1].label !== "gateway" ||
-      !accepted[1].ok
+      accepted[0]?.label !== "merchant" ||
+      !accepted[0]?.ok ||
+      accepted[0]?.nonce !== REQUIRE_NONCE_BY_LABEL_VALUE ||
+      accepted[1]?.label !== "gateway" ||
+      !accepted[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireNonceByLabel (${where}, nonce-carrying dual) gave ${JSON.stringify(accepted)}`,
@@ -6785,12 +6785,12 @@ function benchmarkVerifyAllRequireNonceByLabel(): number {
     const rejected = verifyAllLabels(dualWithoutNonce, verifyOpts);
     if (
       rejected.length !== 2 ||
-      rejected[0].label !== "merchant" ||
-      rejected[0].ok ||
-      rejected[0].code !== REQUIRE_NONCE_BY_LABEL_CODE ||
-      rejected[0].reason !== REQUIRE_NONCE_BY_LABEL_REASON ||
-      rejected[1].label !== "gateway" ||
-      !rejected[1].ok
+      rejected[0]?.label !== "merchant" ||
+      rejected[0]?.ok ||
+      rejected[0]?.code !== REQUIRE_NONCE_BY_LABEL_CODE ||
+      rejected[0]?.reason !== REQUIRE_NONCE_BY_LABEL_REASON ||
+      rejected[1]?.label !== "gateway" ||
+      !rejected[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireNonceByLabel (${where}, nonce-less-merchant dual) gave ${JSON.stringify(rejected)}`,
@@ -6936,10 +6936,10 @@ function benchmarkVerifyAllCandidateKeysByLabel(): number {
     const rotated = verifyAllLabels(dualNew, verifyOpts);
     if (
       rotated.length !== 2 ||
-      rotated[0].label !== "merchant" ||
-      !rotated[0].ok ||
-      rotated[1].label !== "gateway" ||
-      !rotated[1].ok
+      rotated[0]?.label !== "merchant" ||
+      !rotated[0]?.ok ||
+      rotated[1]?.label !== "gateway" ||
+      !rotated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel (${where}, new-secret dual) gave ${JSON.stringify(rotated)}`,
@@ -6947,10 +6947,10 @@ function benchmarkVerifyAllCandidateKeysByLabel(): number {
     const windowed = verifyAllLabels(dualOld, verifyOpts);
     if (
       windowed.length !== 2 ||
-      windowed[0].label !== "merchant" ||
-      !windowed[0].ok ||
-      windowed[1].label !== "gateway" ||
-      !windowed[1].ok
+      windowed[0]?.label !== "merchant" ||
+      !windowed[0]?.ok ||
+      windowed[1]?.label !== "gateway" ||
+      !windowed[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel (${where}, old-secret dual) gave ${JSON.stringify(windowed)}`,
@@ -6958,11 +6958,11 @@ function benchmarkVerifyAllCandidateKeysByLabel(): number {
     const isolated = verifyAllLabels(dualNew, swappedOpts);
     if (
       isolated.length !== 2 ||
-      isolated[0].label !== "merchant" ||
-      isolated[0].ok ||
-      isolated[0].code !== CANDIDATE_KEYS_BY_LABEL_MISMATCH_CODE ||
-      isolated[1].label !== "gateway" ||
-      !isolated[1].ok
+      isolated[0]?.label !== "merchant" ||
+      isolated[0]?.ok ||
+      isolated[0]?.code !== CANDIDATE_KEYS_BY_LABEL_MISMATCH_CODE ||
+      isolated[1]?.label !== "gateway" ||
+      !isolated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel (${where}, swapped-merchant-list dual) gave ${JSON.stringify(isolated)}`,
@@ -7184,13 +7184,13 @@ function benchmarkVerifyAllCandidateKeysExpectedKeyIds(): number {
     const rotated = verifyAllLabels(dualNew, verifyOpts);
     if (
       rotated.length !== 2 ||
-      rotated[0].label !== "merchant" ||
-      !rotated[0].ok ||
-      rotated[0].keyId !==
+      rotated[0]?.label !== "merchant" ||
+      !rotated[0]?.ok ||
+      rotated[0]?.keyId !==
         CANDIDATE_KEYS_EXPECTED_KEY_IDS_MERCHANT_NEW_KID ||
-      rotated[1].label !== "gateway" ||
-      !rotated[1].ok ||
-      rotated[1].keyId !== CANDIDATE_KEYS_EXPECTED_KEY_IDS_GATEWAY_KID
+      rotated[1]?.label !== "gateway" ||
+      !rotated[1]?.ok ||
+      rotated[1]?.keyId !== CANDIDATE_KEYS_EXPECTED_KEY_IDS_GATEWAY_KID
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysExpectedKeyIds (${where}, new-key dual) gave ${JSON.stringify(rotated)}`,
@@ -7198,12 +7198,12 @@ function benchmarkVerifyAllCandidateKeysExpectedKeyIds(): number {
     const windowed = verifyAllLabels(dualOld, rePinnedOldOpts);
     if (
       windowed.length !== 2 ||
-      windowed[0].label !== "merchant" ||
-      !windowed[0].ok ||
-      windowed[0].keyId !==
+      windowed[0]?.label !== "merchant" ||
+      !windowed[0]?.ok ||
+      windowed[0]?.keyId !==
         CANDIDATE_KEYS_EXPECTED_KEY_IDS_MERCHANT_OLD_KID ||
-      windowed[1].label !== "gateway" ||
-      !windowed[1].ok
+      windowed[1]?.label !== "gateway" ||
+      !windowed[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysExpectedKeyIds (${where}, old-key dual) gave ${JSON.stringify(windowed)}`,
@@ -7211,16 +7211,16 @@ function benchmarkVerifyAllCandidateKeysExpectedKeyIds(): number {
     const mismatched = verifyAllLabels(dualWrongKid, verifyOpts);
     if (
       mismatched.length !== 2 ||
-      mismatched[0].label !== "merchant" ||
-      mismatched[0].ok ||
-      mismatched[0].code !==
+      mismatched[0]?.label !== "merchant" ||
+      mismatched[0]?.ok ||
+      mismatched[0]?.code !==
         CANDIDATE_KEYS_EXPECTED_KEY_IDS_KEYID_MISMATCH_CODE ||
-      mismatched[0].reason !==
+      mismatched[0]?.reason !==
         `keyid mismatch: expected "${CANDIDATE_KEYS_EXPECTED_KEY_IDS_MERCHANT_NEW_KID}", got "${CANDIDATE_KEYS_EXPECTED_KEY_IDS_MERCHANT_WRONG_KID}"` ||
-      mismatched[0].keyId !==
+      mismatched[0]?.keyId !==
         CANDIDATE_KEYS_EXPECTED_KEY_IDS_MERCHANT_WRONG_KID ||
-      mismatched[1].label !== "gateway" ||
-      !mismatched[1].ok
+      mismatched[1]?.label !== "gateway" ||
+      !mismatched[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysExpectedKeyIds (${where}, wrong-kid dual) gave ${JSON.stringify(mismatched)}`,
@@ -7228,12 +7228,12 @@ function benchmarkVerifyAllCandidateKeysExpectedKeyIds(): number {
     const retired = verifyAllLabels(dualRetired, rePinnedRetiredOpts);
     if (
       retired.length !== 2 ||
-      retired[0].label !== "merchant" ||
-      retired[0].ok ||
-      retired[0].code !==
+      retired[0]?.label !== "merchant" ||
+      retired[0]?.ok ||
+      retired[0]?.code !==
         CANDIDATE_KEYS_EXPECTED_KEY_IDS_SIGNATURE_MISMATCH_CODE ||
-      retired[1].label !== "gateway" ||
-      !retired[1].ok
+      retired[1]?.label !== "gateway" ||
+      !retired[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysExpectedKeyIds (${where}, retired-key dual) gave ${JSON.stringify(retired)}`,
@@ -7258,9 +7258,9 @@ function benchmarkVerifyAllCandidateKeysExpectedKeyIds(): number {
   if (
     unpinned.length !== 2 ||
     unpinned.some((r) => !r.ok) ||
-    unpinned[0].keyId !==
+    unpinned[0]?.keyId !==
       CANDIDATE_KEYS_EXPECTED_KEY_IDS_MERCHANT_NEW_KID ||
-    unpinned[1].keyId !== CANDIDATE_KEYS_EXPECTED_KEY_IDS_GATEWAY_KID
+    unpinned[1]?.keyId !== CANDIDATE_KEYS_EXPECTED_KEY_IDS_GATEWAY_KID
   )
     throw new Error(
       `benchmark self-check failed: candidateKeysExpectedKeyIds no-pinning gave ${JSON.stringify(unpinned)}`,
@@ -7301,13 +7301,13 @@ function benchmarkVerifyAllCandidateKeysExpectedKeyIds(): number {
   });
   if (
     fallbackMismatch.length !== 2 ||
-    !fallbackMismatch[0].ok ||
-    fallbackMismatch[1].ok ||
-    fallbackMismatch[1].code !==
+    !fallbackMismatch[0]?.ok ||
+    fallbackMismatch[1]?.ok ||
+    fallbackMismatch[1]?.code !==
       CANDIDATE_KEYS_EXPECTED_KEY_IDS_KEYID_MISMATCH_CODE ||
-    fallbackMismatch[1].reason !==
+    fallbackMismatch[1]?.reason !==
       `keyid mismatch: expected "${CANDIDATE_KEYS_EXPECTED_KEY_IDS_GATEWAY_WRONG_KID}", got "${CANDIDATE_KEYS_EXPECTED_KEY_IDS_GATEWAY_KID}"` ||
-    fallbackMismatch[1].keyId !==
+    fallbackMismatch[1]?.keyId !==
       CANDIDATE_KEYS_EXPECTED_KEY_IDS_GATEWAY_KID
   )
     throw new Error(
@@ -7427,11 +7427,11 @@ function benchmarkVerifyAllRequireTagByLabel(): number {
     const accepted = verifyAllLabels(dualWithTag, verifyOpts);
     if (
       accepted.length !== 2 ||
-      accepted[0].label !== "merchant" ||
-      !accepted[0].ok ||
-      accepted[0].tag !== REQUIRE_TAG_BY_LABEL_VALUE ||
-      accepted[1].label !== "gateway" ||
-      !accepted[1].ok
+      accepted[0]?.label !== "merchant" ||
+      !accepted[0]?.ok ||
+      accepted[0]?.tag !== REQUIRE_TAG_BY_LABEL_VALUE ||
+      accepted[1]?.label !== "gateway" ||
+      !accepted[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireTagByLabel (${where}, tag-carrying dual) gave ${JSON.stringify(accepted)}`,
@@ -7439,12 +7439,12 @@ function benchmarkVerifyAllRequireTagByLabel(): number {
     const rejected = verifyAllLabels(dualWithoutTag, verifyOpts);
     if (
       rejected.length !== 2 ||
-      rejected[0].label !== "merchant" ||
-      rejected[0].ok ||
-      rejected[0].code !== REQUIRE_TAG_BY_LABEL_CODE ||
-      rejected[0].reason !== REQUIRE_TAG_BY_LABEL_REASON ||
-      rejected[1].label !== "gateway" ||
-      !rejected[1].ok
+      rejected[0]?.label !== "merchant" ||
+      rejected[0]?.ok ||
+      rejected[0]?.code !== REQUIRE_TAG_BY_LABEL_CODE ||
+      rejected[0]?.reason !== REQUIRE_TAG_BY_LABEL_REASON ||
+      rejected[1]?.label !== "gateway" ||
+      !rejected[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireTagByLabel (${where}, tag-less-merchant dual) gave ${JSON.stringify(rejected)}`,
@@ -7502,11 +7502,11 @@ function benchmarkVerifyAllRequireTagByLabel(): number {
   const otherTagged = verifyAllLabels(dualOtherTag, verifyOpts);
   if (
     otherTagged.length !== 2 ||
-    otherTagged[0].label !== "merchant" ||
-    !otherTagged[0].ok ||
-    otherTagged[0].tag !== REQUIRE_TAG_BY_LABEL_OTHER_VALUE ||
-    otherTagged[1].label !== "gateway" ||
-    !otherTagged[1].ok
+    otherTagged[0]?.label !== "merchant" ||
+    !otherTagged[0]?.ok ||
+    otherTagged[0]?.tag !== REQUIRE_TAG_BY_LABEL_OTHER_VALUE ||
+    otherTagged[1]?.label !== "gateway" ||
+    !otherTagged[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: differently-tagged dual gave ${JSON.stringify(otherTagged)}`,
@@ -7621,12 +7621,12 @@ function benchmarkVerifyAllExpectedTags(): number {
     const accepted = verifyAllLabels(dual, verifyOpts);
     if (
       accepted.length !== 2 ||
-      accepted[0].label !== "merchant" ||
-      !accepted[0].ok ||
-      accepted[0].tag !== EXPECTED_TAGS_MERCHANT_VALUE ||
-      accepted[1].label !== "gateway" ||
-      !accepted[1].ok ||
-      accepted[1].tag !== EXPECTED_TAGS_GATEWAY_VALUE
+      accepted[0]?.label !== "merchant" ||
+      !accepted[0]?.ok ||
+      accepted[0]?.tag !== EXPECTED_TAGS_MERCHANT_VALUE ||
+      accepted[1]?.label !== "gateway" ||
+      !accepted[1]?.ok ||
+      accepted[1]?.tag !== EXPECTED_TAGS_GATEWAY_VALUE
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedTags (${where}, fully pinned dual) gave ${JSON.stringify(accepted)}`,
@@ -7634,15 +7634,15 @@ function benchmarkVerifyAllExpectedTags(): number {
     const mismatched = verifyAllLabels(dualGatewayOtherTag, verifyOpts);
     if (
       mismatched.length !== 2 ||
-      mismatched[0].label !== "merchant" ||
-      !mismatched[0].ok ||
-      mismatched[0].tag !== EXPECTED_TAGS_MERCHANT_VALUE ||
-      mismatched[1].label !== "gateway" ||
-      mismatched[1].ok ||
-      mismatched[1].code !== EXPECTED_TAGS_MISMATCH_CODE ||
-      mismatched[1].reason !==
+      mismatched[0]?.label !== "merchant" ||
+      !mismatched[0]?.ok ||
+      mismatched[0]?.tag !== EXPECTED_TAGS_MERCHANT_VALUE ||
+      mismatched[1]?.label !== "gateway" ||
+      mismatched[1]?.ok ||
+      mismatched[1]?.code !== EXPECTED_TAGS_MISMATCH_CODE ||
+      mismatched[1]?.reason !==
         `tag mismatch: expected "${EXPECTED_TAGS_GATEWAY_VALUE}", got "${EXPECTED_TAGS_GATEWAY_OTHER_VALUE}"` ||
-      mismatched[1].tag !== EXPECTED_TAGS_GATEWAY_OTHER_VALUE
+      mismatched[1]?.tag !== EXPECTED_TAGS_GATEWAY_OTHER_VALUE
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedTags (${where}, differently-tagged-gateway dual) gave ${JSON.stringify(mismatched)}`,
@@ -7665,8 +7665,8 @@ function benchmarkVerifyAllExpectedTags(): number {
   if (
     fallbackMatch.length !== 2 ||
     fallbackMatch.some((r) => !r.ok) ||
-    fallbackMatch[0].tag !== EXPECTED_TAGS_MERCHANT_VALUE ||
-    fallbackMatch[1].tag !== EXPECTED_TAGS_GATEWAY_VALUE
+    fallbackMatch[0]?.tag !== EXPECTED_TAGS_MERCHANT_VALUE ||
+    fallbackMatch[1]?.tag !== EXPECTED_TAGS_GATEWAY_VALUE
   )
     throw new Error(
       `benchmark self-check failed: unmapped-label global fallback (match) gave ${JSON.stringify(fallbackMatch)}`,
@@ -7684,11 +7684,11 @@ function benchmarkVerifyAllExpectedTags(): number {
   });
   if (
     fallbackMismatch.length !== 2 ||
-    fallbackMismatch[0].label !== "merchant" ||
-    fallbackMismatch[0].ok ||
-    fallbackMismatch[0].code !== EXPECTED_TAGS_MISMATCH_CODE ||
-    fallbackMismatch[1].label !== "gateway" ||
-    !fallbackMismatch[1].ok
+    fallbackMismatch[0]?.label !== "merchant" ||
+    fallbackMismatch[0]?.ok ||
+    fallbackMismatch[0]?.code !== EXPECTED_TAGS_MISMATCH_CODE ||
+    fallbackMismatch[1]?.label !== "gateway" ||
+    !fallbackMismatch[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: unmapped-label global fallback (mismatch) gave ${JSON.stringify(fallbackMismatch)}`,
@@ -7793,13 +7793,13 @@ function benchmarkVerifyAllMaxSignatureAgeSecByLabel(): number {
     const split = verifyAllLabels(dual, verifyOpts);
     if (
       split.length !== 2 ||
-      split[0].label !== "merchant" ||
-      split[0].ok ||
-      split[0].code !== MAX_AGE_BY_LABEL_MISMATCH_CODE ||
-      split[0].reason !==
+      split[0]?.label !== "merchant" ||
+      split[0]?.ok ||
+      split[0]?.code !== MAX_AGE_BY_LABEL_MISMATCH_CODE ||
+      split[0]?.reason !==
         `signature is too old: created 120s ago, older than maxSignatureAgeSec=${MAX_AGE_BY_LABEL_MERCHANT_WINDOW}` ||
-      split[1].label !== "gateway" ||
-      !split[1].ok
+      split[1]?.label !== "gateway" ||
+      !split[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with maxSignatureAgeSecByLabel (${where}, split dual) gave ${JSON.stringify(split)}`,
@@ -7843,12 +7843,12 @@ function benchmarkVerifyAllMaxSignatureAgeSecByLabel(): number {
   });
   if (
     fallbackMismatch.length !== 2 ||
-    fallbackMismatch[0].label !== "merchant" ||
-    !fallbackMismatch[0].ok ||
-    fallbackMismatch[1].label !== "gateway" ||
-    fallbackMismatch[1].ok ||
-    fallbackMismatch[1].code !== MAX_AGE_BY_LABEL_MISMATCH_CODE ||
-    fallbackMismatch[1].reason !==
+    fallbackMismatch[0]?.label !== "merchant" ||
+    !fallbackMismatch[0]?.ok ||
+    fallbackMismatch[1]?.label !== "gateway" ||
+    fallbackMismatch[1]?.ok ||
+    fallbackMismatch[1]?.code !== MAX_AGE_BY_LABEL_MISMATCH_CODE ||
+    fallbackMismatch[1]?.reason !==
       `signature is too old: created 120s ago, older than maxSignatureAgeSec=${MAX_AGE_BY_LABEL_MERCHANT_WINDOW}`
   )
     throw new Error(
@@ -7990,11 +7990,11 @@ function benchmarkVerifyAllRequireNonceMaxAgeByLabel(): number {
     );
     if (
       freshAccepted.length !== 2 ||
-      freshAccepted[0].label !== "merchant" ||
-      !freshAccepted[0].ok ||
-      freshAccepted[0].nonce !== REQUIRE_NONCE_MAX_AGE_BY_LABEL_VALUE ||
-      freshAccepted[1].label !== "gateway" ||
-      !freshAccepted[1].ok
+      freshAccepted[0]?.label !== "merchant" ||
+      !freshAccepted[0]?.ok ||
+      freshAccepted[0]?.nonce !== REQUIRE_NONCE_MAX_AGE_BY_LABEL_VALUE ||
+      freshAccepted[1]?.label !== "gateway" ||
+      !freshAccepted[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireNonceByLabel x maxSignatureAgeSecByLabel (${where}, fresh nonce-carrying dual) gave ${JSON.stringify(freshAccepted)}`,
@@ -8005,14 +8005,14 @@ function benchmarkVerifyAllRequireNonceMaxAgeByLabel(): number {
     );
     if (
       freshRejected.length !== 2 ||
-      freshRejected[0].label !== "merchant" ||
-      freshRejected[0].ok ||
-      freshRejected[0].code !==
+      freshRejected[0]?.label !== "merchant" ||
+      freshRejected[0]?.ok ||
+      freshRejected[0]?.code !==
         REQUIRE_NONCE_MAX_AGE_BY_LABEL_MISSING_NONCE_CODE ||
-      freshRejected[0].reason !==
+      freshRejected[0]?.reason !==
         REQUIRE_NONCE_MAX_AGE_BY_LABEL_MISSING_NONCE_REASON ||
-      freshRejected[1].label !== "gateway" ||
-      !freshRejected[1].ok
+      freshRejected[1]?.label !== "gateway" ||
+      !freshRejected[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireNonceByLabel x maxSignatureAgeSecByLabel (${where}, fresh nonce-less-merchant dual) gave ${JSON.stringify(freshRejected)}`,
@@ -8023,14 +8023,14 @@ function benchmarkVerifyAllRequireNonceMaxAgeByLabel(): number {
     );
     if (
       oldWithNonce.length !== 2 ||
-      oldWithNonce[0].label !== "merchant" ||
-      oldWithNonce[0].ok ||
-      oldWithNonce[0].code !==
+      oldWithNonce[0]?.label !== "merchant" ||
+      oldWithNonce[0]?.ok ||
+      oldWithNonce[0]?.code !==
         REQUIRE_NONCE_MAX_AGE_BY_LABEL_TOO_OLD_CODE ||
-      oldWithNonce[0].reason !==
+      oldWithNonce[0]?.reason !==
         REQUIRE_NONCE_MAX_AGE_BY_LABEL_TOO_OLD_REASON ||
-      oldWithNonce[1].label !== "gateway" ||
-      !oldWithNonce[1].ok
+      oldWithNonce[1]?.label !== "gateway" ||
+      !oldWithNonce[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireNonceByLabel x maxSignatureAgeSecByLabel (${where}, old nonce-carrying dual) gave ${JSON.stringify(oldWithNonce)}`,
@@ -8041,14 +8041,14 @@ function benchmarkVerifyAllRequireNonceMaxAgeByLabel(): number {
     );
     if (
       oldWithoutNonce.length !== 2 ||
-      oldWithoutNonce[0].label !== "merchant" ||
-      oldWithoutNonce[0].ok ||
-      oldWithoutNonce[0].code !==
+      oldWithoutNonce[0]?.label !== "merchant" ||
+      oldWithoutNonce[0]?.ok ||
+      oldWithoutNonce[0]?.code !==
         REQUIRE_NONCE_MAX_AGE_BY_LABEL_TOO_OLD_CODE ||
-      oldWithoutNonce[0].reason !==
+      oldWithoutNonce[0]?.reason !==
         REQUIRE_NONCE_MAX_AGE_BY_LABEL_TOO_OLD_REASON ||
-      oldWithoutNonce[1].label !== "gateway" ||
-      !oldWithoutNonce[1].ok
+      oldWithoutNonce[1]?.label !== "gateway" ||
+      !oldWithoutNonce[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireNonceByLabel x maxSignatureAgeSecByLabel (${where}, old nonce-less-merchant dual) gave ${JSON.stringify(oldWithoutNonce)}`,
@@ -8248,15 +8248,15 @@ function benchmarkVerifyAllCandidateKeysRequireTagByLabel(): number {
     const newTagged = verifyAllLabels(dualNewTagged, verifyOpts);
     if (
       newTagged.length !== 2 ||
-      newTagged[0].label !== "merchant" ||
-      !newTagged[0].ok ||
-      newTagged[0].tag !==
+      newTagged[0]?.label !== "merchant" ||
+      !newTagged[0]?.ok ||
+      newTagged[0]?.tag !==
         CANDIDATE_KEYS_REQUIRE_TAG_BY_LABEL_TAG_VALUE ||
-      newTagged[0].keyId !==
+      newTagged[0]?.keyId !==
         CANDIDATE_KEYS_REQUIRE_TAG_BY_LABEL_MERCHANT_NEW_KID ||
-      newTagged[1].label !== "gateway" ||
-      !newTagged[1].ok ||
-      newTagged[1].tag !== undefined
+      newTagged[1]?.label !== "gateway" ||
+      !newTagged[1]?.ok ||
+      newTagged[1]?.tag !== undefined
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x requireTagByLabel (${where}, new-key tagged dual) gave ${JSON.stringify(newTagged)}`,
@@ -8264,12 +8264,12 @@ function benchmarkVerifyAllCandidateKeysRequireTagByLabel(): number {
     const oldTagged = verifyAllLabels(dualOldTagged, verifyOpts);
     if (
       oldTagged.length !== 2 ||
-      oldTagged[0].label !== "merchant" ||
-      !oldTagged[0].ok ||
-      oldTagged[0].keyId !==
+      oldTagged[0]?.label !== "merchant" ||
+      !oldTagged[0]?.ok ||
+      oldTagged[0]?.keyId !==
         CANDIDATE_KEYS_REQUIRE_TAG_BY_LABEL_MERCHANT_OLD_KID ||
-      oldTagged[1].label !== "gateway" ||
-      !oldTagged[1].ok
+      oldTagged[1]?.label !== "gateway" ||
+      !oldTagged[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x requireTagByLabel (${where}, old-key tagged dual) gave ${JSON.stringify(oldTagged)}`,
@@ -8277,14 +8277,14 @@ function benchmarkVerifyAllCandidateKeysRequireTagByLabel(): number {
     const newUntagged = verifyAllLabels(dualNewUntagged, verifyOpts);
     if (
       newUntagged.length !== 2 ||
-      newUntagged[0].label !== "merchant" ||
-      newUntagged[0].ok ||
-      newUntagged[0].code !==
+      newUntagged[0]?.label !== "merchant" ||
+      newUntagged[0]?.ok ||
+      newUntagged[0]?.code !==
         CANDIDATE_KEYS_REQUIRE_TAG_BY_LABEL_MISSING_TAG_CODE ||
-      newUntagged[0].reason !==
+      newUntagged[0]?.reason !==
         CANDIDATE_KEYS_REQUIRE_TAG_BY_LABEL_MISSING_TAG_REASON ||
-      newUntagged[1].label !== "gateway" ||
-      !newUntagged[1].ok
+      newUntagged[1]?.label !== "gateway" ||
+      !newUntagged[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x requireTagByLabel (${where}, new-key tag-less-merchant dual) gave ${JSON.stringify(newUntagged)}`,
@@ -8292,12 +8292,12 @@ function benchmarkVerifyAllCandidateKeysRequireTagByLabel(): number {
     const retiredTagged = verifyAllLabels(dualRetiredTagged, verifyOpts);
     if (
       retiredTagged.length !== 2 ||
-      retiredTagged[0].label !== "merchant" ||
-      retiredTagged[0].ok ||
-      retiredTagged[0].code !==
+      retiredTagged[0]?.label !== "merchant" ||
+      retiredTagged[0]?.ok ||
+      retiredTagged[0]?.code !==
         CANDIDATE_KEYS_REQUIRE_TAG_BY_LABEL_SIGNATURE_MISMATCH_CODE ||
-      retiredTagged[1].label !== "gateway" ||
-      !retiredTagged[1].ok
+      retiredTagged[1]?.label !== "gateway" ||
+      !retiredTagged[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x requireTagByLabel (${where}, retired-key tagged dual) gave ${JSON.stringify(retiredTagged)}`,
@@ -8349,11 +8349,11 @@ function benchmarkVerifyAllCandidateKeysRequireTagByLabel(): number {
   });
   if (
     noOptOut.length !== 2 ||
-    noOptOut[0].label !== "merchant" ||
-    !noOptOut[0].ok ||
-    noOptOut[1].label !== "gateway" ||
-    noOptOut[1].ok ||
-    noOptOut[1].code !==
+    noOptOut[0]?.label !== "merchant" ||
+    !noOptOut[0]?.ok ||
+    noOptOut[1]?.label !== "gateway" ||
+    noOptOut[1]?.ok ||
+    noOptOut[1]?.code !==
       CANDIDATE_KEYS_REQUIRE_TAG_BY_LABEL_MISSING_TAG_CODE
   )
     throw new Error(
@@ -8455,12 +8455,12 @@ function benchmarkVerifyAllClockSkewToleranceSecByLabel(): number {
     const split = verifyAllLabels(dual, verifyOpts);
     if (
       split.length !== 2 ||
-      split[0].label !== "merchant" ||
-      split[0].ok ||
-      split[0].code !== CLOCK_SKEW_BY_LABEL_MISMATCH_CODE ||
-      split[0].reason !== CLOCK_SKEW_BY_LABEL_MISMATCH_REASON ||
-      split[1].label !== "gateway" ||
-      !split[1].ok
+      split[0]?.label !== "merchant" ||
+      split[0]?.ok ||
+      split[0]?.code !== CLOCK_SKEW_BY_LABEL_MISMATCH_CODE ||
+      split[0]?.reason !== CLOCK_SKEW_BY_LABEL_MISMATCH_REASON ||
+      split[1]?.label !== "gateway" ||
+      !split[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with clockSkewToleranceSecByLabel (${where}, split dual) gave ${JSON.stringify(split)}`,
@@ -8486,14 +8486,14 @@ function benchmarkVerifyAllClockSkewToleranceSecByLabel(): number {
   });
   if (
     fallbackMerchantOnly.length !== 2 ||
-    fallbackMerchantOnly[0].label !== "merchant" ||
-    fallbackMerchantOnly[0].ok ||
-    fallbackMerchantOnly[0].code !==
+    fallbackMerchantOnly[0]?.label !== "merchant" ||
+    fallbackMerchantOnly[0]?.ok ||
+    fallbackMerchantOnly[0]?.code !==
       CLOCK_SKEW_BY_LABEL_MISMATCH_CODE ||
-    fallbackMerchantOnly[0].reason !==
+    fallbackMerchantOnly[0]?.reason !==
       CLOCK_SKEW_BY_LABEL_MISMATCH_REASON ||
-    fallbackMerchantOnly[1].label !== "gateway" ||
-    !fallbackMerchantOnly[1].ok
+    fallbackMerchantOnly[1]?.label !== "gateway" ||
+    !fallbackMerchantOnly[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: unmapped-label global fallback (merchant-only map) gave ${JSON.stringify(fallbackMerchantOnly)}`,
@@ -8513,14 +8513,14 @@ function benchmarkVerifyAllClockSkewToleranceSecByLabel(): number {
   });
   if (
     fallbackGatewayOnly.length !== 2 ||
-    fallbackGatewayOnly[0].label !== "merchant" ||
-    fallbackGatewayOnly[0].ok ||
-    fallbackGatewayOnly[0].code !==
+    fallbackGatewayOnly[0]?.label !== "merchant" ||
+    fallbackGatewayOnly[0]?.ok ||
+    fallbackGatewayOnly[0]?.code !==
       CLOCK_SKEW_BY_LABEL_MISMATCH_CODE ||
-    fallbackGatewayOnly[0].reason !==
+    fallbackGatewayOnly[0]?.reason !==
       CLOCK_SKEW_BY_LABEL_MISMATCH_REASON ||
-    fallbackGatewayOnly[1].label !== "gateway" ||
-    !fallbackGatewayOnly[1].ok
+    fallbackGatewayOnly[1]?.label !== "gateway" ||
+    !fallbackGatewayOnly[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: unmapped-label global fallback (gateway-only map) gave ${JSON.stringify(fallbackGatewayOnly)}`,
@@ -8644,12 +8644,12 @@ function benchmarkVerifyAllExpiredToleranceSecByLabel(): number {
     const split = verifyAllLabels(dual, verifyOpts);
     if (
       split.length !== 2 ||
-      split[0].label !== "merchant" ||
-      split[0].ok ||
-      split[0].code !== EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_CODE ||
-      split[0].reason !== EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_REASON ||
-      split[1].label !== "gateway" ||
-      !split[1].ok
+      split[0]?.label !== "merchant" ||
+      split[0]?.ok ||
+      split[0]?.code !== EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_CODE ||
+      split[0]?.reason !== EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_REASON ||
+      split[1]?.label !== "gateway" ||
+      !split[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expiredToleranceSecByLabel (${where}, split dual) gave ${JSON.stringify(split)}`,
@@ -8691,14 +8691,14 @@ function benchmarkVerifyAllExpiredToleranceSecByLabel(): number {
   });
   if (
     fallbackMerchantOnly.length !== 2 ||
-    fallbackMerchantOnly[0].label !== "merchant" ||
-    fallbackMerchantOnly[0].ok ||
-    fallbackMerchantOnly[0].code !==
+    fallbackMerchantOnly[0]?.label !== "merchant" ||
+    fallbackMerchantOnly[0]?.ok ||
+    fallbackMerchantOnly[0]?.code !==
       EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_CODE ||
-    fallbackMerchantOnly[0].reason !==
+    fallbackMerchantOnly[0]?.reason !==
       EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_REASON ||
-    fallbackMerchantOnly[1].label !== "gateway" ||
-    !fallbackMerchantOnly[1].ok
+    fallbackMerchantOnly[1]?.label !== "gateway" ||
+    !fallbackMerchantOnly[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: unmapped-label global fallback (merchant-only map) gave ${JSON.stringify(fallbackMerchantOnly)}`,
@@ -8718,14 +8718,14 @@ function benchmarkVerifyAllExpiredToleranceSecByLabel(): number {
   });
   if (
     fallbackGatewayOnly.length !== 2 ||
-    fallbackGatewayOnly[0].label !== "merchant" ||
-    fallbackGatewayOnly[0].ok ||
-    fallbackGatewayOnly[0].code !==
+    fallbackGatewayOnly[0]?.label !== "merchant" ||
+    fallbackGatewayOnly[0]?.ok ||
+    fallbackGatewayOnly[0]?.code !==
       EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_CODE ||
-    fallbackGatewayOnly[0].reason !==
+    fallbackGatewayOnly[0]?.reason !==
       EXPIRED_TOLERANCE_BY_LABEL_MISMATCH_REASON ||
-    fallbackGatewayOnly[1].label !== "gateway" ||
-    !fallbackGatewayOnly[1].ok
+    fallbackGatewayOnly[1]?.label !== "gateway" ||
+    !fallbackGatewayOnly[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: unmapped-label global fallback (gateway-only map) gave ${JSON.stringify(fallbackGatewayOnly)}`,
@@ -8898,14 +8898,14 @@ function benchmarkVerifyAllRequiredComponentsByLabel(): number {
     const split = verifyAllLabels(dual, verifyOpts);
     if (
       split.length !== 2 ||
-      split[0].label !== "merchant" ||
-      split[0].ok ||
-      split[0].code !==
+      split[0]?.label !== "merchant" ||
+      split[0]?.ok ||
+      split[0]?.code !==
         REQUIRED_COMPONENTS_BY_LABEL_MISMATCH_CODE ||
-      split[0].reason !==
+      split[0]?.reason !==
         REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_REASON ||
-      split[1].label !== "gateway" ||
-      !split[1].ok
+      split[1]?.label !== "gateway" ||
+      !split[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requiredComponentsByLabel (${where}, split dual) gave ${JSON.stringify(split)}`,
@@ -8922,13 +8922,13 @@ function benchmarkVerifyAllRequiredComponentsByLabel(): number {
   const reversed = verifyAllLabels(reverseDual, verifyOpts);
   if (
     reversed.length !== 2 ||
-    reversed[0].label !== "merchant" ||
-    !reversed[0].ok ||
-    reversed[1].label !== "gateway" ||
-    reversed[1].ok ||
-    reversed[1].code !==
+    reversed[0]?.label !== "merchant" ||
+    !reversed[0]?.ok ||
+    reversed[1]?.label !== "gateway" ||
+    reversed[1]?.ok ||
+    reversed[1]?.code !==
       REQUIRED_COMPONENTS_BY_LABEL_MISMATCH_CODE ||
-    reversed[1].reason !==
+    reversed[1]?.reason !==
       REQUIRED_COMPONENTS_BY_LABEL_GATEWAY_REASON
   )
     throw new Error(
@@ -8949,13 +8949,13 @@ function benchmarkVerifyAllRequiredComponentsByLabel(): number {
   });
   if (
     replaced.length !== 2 ||
-    replaced[0].label !== "merchant" ||
-    !replaced[0].ok ||
-    replaced[1].label !== "gateway" ||
-    replaced[1].ok ||
-    replaced[1].code !==
+    replaced[0]?.label !== "merchant" ||
+    !replaced[0]?.ok ||
+    replaced[1]?.label !== "gateway" ||
+    replaced[1]?.ok ||
+    replaced[1]?.code !==
       REQUIRED_COMPONENTS_BY_LABEL_MISMATCH_CODE ||
-    replaced[1].reason !==
+    replaced[1]?.reason !==
       REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_REASON
   )
     throw new Error(
@@ -8975,13 +8975,13 @@ function benchmarkVerifyAllRequiredComponentsByLabel(): number {
   });
   if (
     emptied.length !== 2 ||
-    emptied[0].label !== "merchant" ||
-    !emptied[0].ok ||
-    emptied[1].label !== "gateway" ||
-    emptied[1].ok ||
-    emptied[1].code !==
+    emptied[0]?.label !== "merchant" ||
+    !emptied[0]?.ok ||
+    emptied[1]?.label !== "gateway" ||
+    emptied[1]?.ok ||
+    emptied[1]?.code !==
       REQUIRED_COMPONENTS_BY_LABEL_MISMATCH_CODE ||
-    emptied[1].reason !==
+    emptied[1]?.reason !==
       REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_REASON
   )
     throw new Error(
@@ -9002,14 +9002,14 @@ function benchmarkVerifyAllRequiredComponentsByLabel(): number {
   });
   if (
     fallbackGatewayOnly.length !== 2 ||
-    fallbackGatewayOnly[0].label !== "merchant" ||
-    fallbackGatewayOnly[0].ok ||
-    fallbackGatewayOnly[0].code !==
+    fallbackGatewayOnly[0]?.label !== "merchant" ||
+    fallbackGatewayOnly[0]?.ok ||
+    fallbackGatewayOnly[0]?.code !==
       REQUIRED_COMPONENTS_BY_LABEL_MISMATCH_CODE ||
-    fallbackGatewayOnly[0].reason !==
+    fallbackGatewayOnly[0]?.reason !==
       REQUIRED_COMPONENTS_BY_LABEL_MERCHANT_REASON ||
-    fallbackGatewayOnly[1].label !== "gateway" ||
-    !fallbackGatewayOnly[1].ok
+    fallbackGatewayOnly[1]?.label !== "gateway" ||
+    !fallbackGatewayOnly[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: unmapped-label global fallback (gateway-only map) gave ${JSON.stringify(fallbackGatewayOnly)}`,
@@ -9193,12 +9193,12 @@ function benchmarkVerifyAllAlgFallbackByLabel(): number {
     const split = verifyAllLabels(dual, verifyOpts);
     if (
       split.length !== 2 ||
-      split[0].label !== "merchant" ||
-      !split[0].ok ||
-      split[0].alg !== ALG_FALLBACK_BY_LABEL_MERCHANT_ALG ||
-      split[1].label !== "gateway" ||
-      split[1].ok ||
-      split[1].code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
+      split[0]?.label !== "merchant" ||
+      !split[0]?.ok ||
+      split[0]?.alg !== ALG_FALLBACK_BY_LABEL_MERCHANT_ALG ||
+      split[1]?.label !== "gateway" ||
+      split[1]?.ok ||
+      split[1]?.code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with algFallbackByLabel (${where}, split dual) gave ${JSON.stringify(split)}`,
@@ -9221,13 +9221,13 @@ function benchmarkVerifyAllAlgFallbackByLabel(): number {
   });
   if (
     reversed.length !== 2 ||
-    reversed[0].label !== "merchant" ||
-    reversed[0].ok ||
-    reversed[0].code !==
+    reversed[0]?.label !== "merchant" ||
+    reversed[0]?.ok ||
+    reversed[0]?.code !==
       ALG_FALLBACK_BY_LABEL_STRICT_MERCHANT_CODE ||
-    reversed[1].label !== "gateway" ||
-    !reversed[1].ok ||
-    reversed[1].alg !== ALG_FALLBACK_BY_LABEL_GATEWAY_ALG
+    reversed[1]?.label !== "gateway" ||
+    !reversed[1]?.ok ||
+    reversed[1]?.alg !== ALG_FALLBACK_BY_LABEL_GATEWAY_ALG
   )
     throw new Error(
       `benchmark self-check failed: reversed split gave ${JSON.stringify(reversed)}`,
@@ -9245,13 +9245,13 @@ function benchmarkVerifyAllAlgFallbackByLabel(): number {
   });
   if (
     strict.length !== 2 ||
-    strict[0].label !== "merchant" ||
-    strict[0].ok ||
-    strict[0].code !==
+    strict[0]?.label !== "merchant" ||
+    strict[0]?.ok ||
+    strict[0]?.code !==
       ALG_FALLBACK_BY_LABEL_STRICT_MERCHANT_CODE ||
-    strict[1].label !== "gateway" ||
-    strict[1].ok ||
-    strict[1].code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
+    strict[1]?.label !== "gateway" ||
+    strict[1]?.ok ||
+    strict[1]?.code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
   )
     throw new Error(
       `benchmark self-check failed: mapped-false-overrides-global gave ${JSON.stringify(strict)}`,
@@ -9269,13 +9269,13 @@ function benchmarkVerifyAllAlgFallbackByLabel(): number {
   });
   if (
     gatewayFallback.length !== 2 ||
-    gatewayFallback[0].label !== "merchant" ||
-    gatewayFallback[0].ok ||
-    gatewayFallback[0].code !==
+    gatewayFallback[0]?.label !== "merchant" ||
+    gatewayFallback[0]?.ok ||
+    gatewayFallback[0]?.code !==
       ALG_FALLBACK_BY_LABEL_STRICT_MERCHANT_CODE ||
-    gatewayFallback[1].label !== "gateway" ||
-    !gatewayFallback[1].ok ||
-    gatewayFallback[1].alg !== ALG_FALLBACK_BY_LABEL_GATEWAY_ALG
+    gatewayFallback[1]?.label !== "gateway" ||
+    !gatewayFallback[1]?.ok ||
+    gatewayFallback[1]?.alg !== ALG_FALLBACK_BY_LABEL_GATEWAY_ALG
   )
     throw new Error(
       `benchmark self-check failed: unmapped-gateway global fallback gave ${JSON.stringify(gatewayFallback)}`,
@@ -9293,13 +9293,13 @@ function benchmarkVerifyAllAlgFallbackByLabel(): number {
   });
   if (
     merchantFallback.length !== 2 ||
-    merchantFallback[0].label !== "merchant" ||
-    !merchantFallback[0].ok ||
-    merchantFallback[0].alg !==
+    merchantFallback[0]?.label !== "merchant" ||
+    !merchantFallback[0]?.ok ||
+    merchantFallback[0]?.alg !==
       ALG_FALLBACK_BY_LABEL_MERCHANT_ALG ||
-    merchantFallback[1].label !== "gateway" ||
-    merchantFallback[1].ok ||
-    merchantFallback[1].code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
+    merchantFallback[1]?.label !== "gateway" ||
+    merchantFallback[1]?.ok ||
+    merchantFallback[1]?.code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
   )
     throw new Error(
       `benchmark self-check failed: unmapped-merchant global fallback gave ${JSON.stringify(merchantFallback)}`,
@@ -9314,13 +9314,13 @@ function benchmarkVerifyAllAlgFallbackByLabel(): number {
   });
   if (
     defaulted.length !== 2 ||
-    defaulted[0].label !== "merchant" ||
-    defaulted[0].ok ||
-    defaulted[0].code !==
+    defaulted[0]?.label !== "merchant" ||
+    defaulted[0]?.ok ||
+    defaulted[0]?.code !==
       ALG_FALLBACK_BY_LABEL_STRICT_MERCHANT_CODE ||
-    defaulted[1].label !== "gateway" ||
-    defaulted[1].ok ||
-    defaulted[1].code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
+    defaulted[1]?.label !== "gateway" ||
+    defaulted[1]?.ok ||
+    defaulted[1]?.code !== ALG_FALLBACK_BY_LABEL_GATEWAY_CODE
   )
     throw new Error(
       `benchmark self-check failed: split dual default gave ${JSON.stringify(defaulted)}`,
@@ -9418,10 +9418,10 @@ function benchmarkVerifyAllReplayCacheByLabel(): number {
     });
     if (
       first.length !== 2 ||
-      first[0].label !== "merchant" ||
-      !first[0].ok ||
-      first[1].label !== "gateway" ||
-      !first[1].ok
+      first[0]?.label !== "merchant" ||
+      !first[0]?.ok ||
+      first[1]?.label !== "gateway" ||
+      !first[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with replayCacheByLabel (${where}, first presentation) gave ${JSON.stringify(first)}`,
@@ -9432,14 +9432,14 @@ function benchmarkVerifyAllReplayCacheByLabel(): number {
     });
     if (
       second.length !== 2 ||
-      second[0].label !== "merchant" ||
-      second[0].ok ||
-      second[0].code !== REPLAY_CACHE_BY_LABEL_CODE ||
-      second[0].reason !== REPLAY_CACHE_BY_LABEL_REASON ||
-      second[1].label !== "gateway" ||
-      second[1].ok ||
-      second[1].code !== REPLAY_CACHE_BY_LABEL_CODE ||
-      second[1].reason !== REPLAY_CACHE_BY_LABEL_REASON
+      second[0]?.label !== "merchant" ||
+      second[0]?.ok ||
+      second[0]?.code !== REPLAY_CACHE_BY_LABEL_CODE ||
+      second[0]?.reason !== REPLAY_CACHE_BY_LABEL_REASON ||
+      second[1]?.label !== "gateway" ||
+      second[1]?.ok ||
+      second[1]?.code !== REPLAY_CACHE_BY_LABEL_CODE ||
+      second[1]?.reason !== REPLAY_CACHE_BY_LABEL_REASON
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with replayCacheByLabel (${where}, second presentation) gave ${JSON.stringify(second)}`,
@@ -9468,10 +9468,10 @@ function benchmarkVerifyAllReplayCacheByLabel(): number {
   });
   if (
     shared.length !== 2 ||
-    shared[0].label !== "merchant" ||
-    !shared[0].ok ||
-    shared[1].label !== "gateway" ||
-    !shared[1].ok
+    shared[0]?.label !== "merchant" ||
+    !shared[0]?.ok ||
+    shared[1]?.label !== "gateway" ||
+    !shared[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: shared-cache contrast gave ${JSON.stringify(shared)}`,
@@ -9482,14 +9482,14 @@ function benchmarkVerifyAllReplayCacheByLabel(): number {
   });
   if (
     sharedSecond.length !== 2 ||
-    sharedSecond[0].label !== "merchant" ||
-    sharedSecond[0].ok ||
-    sharedSecond[0].code !== REPLAY_CACHE_BY_LABEL_CODE ||
-    sharedSecond[0].reason !== REPLAY_CACHE_BY_LABEL_REASON ||
-    sharedSecond[1].label !== "gateway" ||
-    sharedSecond[1].ok ||
-    sharedSecond[1].code !== REPLAY_CACHE_BY_LABEL_CODE ||
-    sharedSecond[1].reason !== REPLAY_CACHE_BY_LABEL_REASON
+    sharedSecond[0]?.label !== "merchant" ||
+    sharedSecond[0]?.ok ||
+    sharedSecond[0]?.code !== REPLAY_CACHE_BY_LABEL_CODE ||
+    sharedSecond[0]?.reason !== REPLAY_CACHE_BY_LABEL_REASON ||
+    sharedSecond[1]?.label !== "gateway" ||
+    sharedSecond[1]?.ok ||
+    sharedSecond[1]?.code !== REPLAY_CACHE_BY_LABEL_CODE ||
+    sharedSecond[1]?.reason !== REPLAY_CACHE_BY_LABEL_REASON
   )
     throw new Error(
       `benchmark self-check failed: shared-cache contrast second presentation gave ${JSON.stringify(sharedSecond)}`,
@@ -9725,12 +9725,12 @@ function benchmarkVerifyAllJwksReplayCacheByLabel(): number {
     });
     if (
       first.length !== 2 ||
-      first[0].label !== "merchant" ||
-      !first[0].ok ||
-      first[0].keyId !== JWKS_REPLAY_ALL_MERCHANT_KID ||
-      first[1].label !== "gateway" ||
-      !first[1].ok ||
-      first[1].keyId !== JWKS_REPLAY_ALL_GATEWAY_KID ||
+      first[0]?.label !== "merchant" ||
+      !first[0]?.ok ||
+      first[0]?.keyId !== JWKS_REPLAY_ALL_MERCHANT_KID ||
+      first[1]?.label !== "gateway" ||
+      !first[1]?.ok ||
+      first[1]?.keyId !== JWKS_REPLAY_ALL_GATEWAY_KID ||
       merchantCache.size !== 1 ||
       gatewayCache.size !== 1
     )
@@ -9751,14 +9751,14 @@ function benchmarkVerifyAllJwksReplayCacheByLabel(): number {
     });
     if (
       second.length !== 2 ||
-      second[0].label !== "merchant" ||
-      second[0].ok ||
-      second[0].code !== JWKS_REPLAY_ALL_CODE ||
-      second[0].reason !== JWKS_REPLAY_ALL_REASON ||
-      second[1].label !== "gateway" ||
-      second[1].ok ||
-      second[1].code !== JWKS_REPLAY_ALL_CODE ||
-      second[1].reason !== JWKS_REPLAY_ALL_REASON ||
+      second[0]?.label !== "merchant" ||
+      second[0]?.ok ||
+      second[0]?.code !== JWKS_REPLAY_ALL_CODE ||
+      second[0]?.reason !== JWKS_REPLAY_ALL_REASON ||
+      second[1]?.label !== "gateway" ||
+      second[1]?.ok ||
+      second[1]?.code !== JWKS_REPLAY_ALL_CODE ||
+      second[1]?.reason !== JWKS_REPLAY_ALL_REASON ||
       merchantCache.size !== 1 ||
       gatewayCache.size !== 1
     )
@@ -9809,13 +9809,13 @@ function benchmarkVerifyAllJwksReplayCacheByLabel(): number {
   const split = verifyAllLabels(dualFreshGateway, replayOpts);
   if (
     split.length !== 2 ||
-    split[0].label !== "merchant" ||
-    split[0].ok ||
-    split[0].code !== JWKS_REPLAY_ALL_CODE ||
-    split[0].reason !== JWKS_REPLAY_ALL_REASON ||
-    split[1].label !== "gateway" ||
-    !split[1].ok ||
-    split[1].keyId !== JWKS_REPLAY_ALL_GATEWAY_KID
+    split[0]?.label !== "merchant" ||
+    split[0]?.ok ||
+    split[0]?.code !== JWKS_REPLAY_ALL_CODE ||
+    split[0]?.reason !== JWKS_REPLAY_ALL_REASON ||
+    split[1]?.label !== "gateway" ||
+    !split[1]?.ok ||
+    split[1]?.keyId !== JWKS_REPLAY_ALL_GATEWAY_KID
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabels x JwksKeyStore x replayCacheByLabel replay-isolation split gave ${JSON.stringify(split)}`,
@@ -9834,13 +9834,13 @@ function benchmarkVerifyAllJwksReplayCacheByLabel(): number {
   });
   if (
     rotated.length !== 2 ||
-    rotated[0].label !== "merchant" ||
-    rotated[0].ok ||
-    rotated[0].code !== "KEY_RESOLUTION_FAILED" ||
-    rotated[0].reason !== JWKS_REPLAY_ALL_ROTATED_REASON ||
-    rotated[0].keyId !== JWKS_REPLAY_ALL_MERCHANT_KID ||
-    rotated[1].label !== "gateway" ||
-    !rotated[1].ok
+    rotated[0]?.label !== "merchant" ||
+    rotated[0]?.ok ||
+    rotated[0]?.code !== "KEY_RESOLUTION_FAILED" ||
+    rotated[0]?.reason !== JWKS_REPLAY_ALL_ROTATED_REASON ||
+    rotated[0]?.keyId !== JWKS_REPLAY_ALL_MERCHANT_KID ||
+    rotated[1]?.label !== "gateway" ||
+    !rotated[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: verifyAllLabels x JwksKeyStore x replayCacheByLabel rotated dual gave ${JSON.stringify(rotated)}`,
@@ -9968,15 +9968,15 @@ function benchmarkVerifyAllExpectedKeyIdsRequireTag(): number {
     const accepted = verifyAllLabels(dualWithTag, verifyOpts);
     if (
       accepted.length !== 2 ||
-      accepted[0].label !== "merchant" ||
-      !accepted[0].ok ||
-      accepted[0].keyId !==
+      accepted[0]?.label !== "merchant" ||
+      !accepted[0]?.ok ||
+      accepted[0]?.keyId !==
         EXPECTED_KEY_IDS_REQUIRE_TAG_MERCHANT_KID ||
-      accepted[0].tag !== EXPECTED_KEY_IDS_REQUIRE_TAG_VALUE ||
-      accepted[1].label !== "gateway" ||
-      !accepted[1].ok ||
-      accepted[1].keyId !== EXPECTED_KEY_IDS_REQUIRE_TAG_GATEWAY_KID ||
-      accepted[1].tag !== EXPECTED_KEY_IDS_REQUIRE_TAG_VALUE
+      accepted[0]?.tag !== EXPECTED_KEY_IDS_REQUIRE_TAG_VALUE ||
+      accepted[1]?.label !== "gateway" ||
+      !accepted[1]?.ok ||
+      accepted[1]?.keyId !== EXPECTED_KEY_IDS_REQUIRE_TAG_GATEWAY_KID ||
+      accepted[1]?.tag !== EXPECTED_KEY_IDS_REQUIRE_TAG_VALUE
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedKeyIds + requireTag (${where}, tagged dual) gave ${JSON.stringify(accepted)}`,
@@ -9984,14 +9984,14 @@ function benchmarkVerifyAllExpectedKeyIdsRequireTag(): number {
     const untagged = verifyAllLabels(dualMerchantUntagged, verifyOpts);
     if (
       untagged.length !== 2 ||
-      untagged[0].label !== "merchant" ||
-      untagged[0].ok ||
-      untagged[0].code !== EXPECTED_KEY_IDS_REQUIRE_TAG_MISSING_CODE ||
-      untagged[0].reason !== EXPECTED_KEY_IDS_REQUIRE_TAG_MISSING_REASON ||
-      untagged[0].keyId !==
+      untagged[0]?.label !== "merchant" ||
+      untagged[0]?.ok ||
+      untagged[0]?.code !== EXPECTED_KEY_IDS_REQUIRE_TAG_MISSING_CODE ||
+      untagged[0]?.reason !== EXPECTED_KEY_IDS_REQUIRE_TAG_MISSING_REASON ||
+      untagged[0]?.keyId !==
         EXPECTED_KEY_IDS_REQUIRE_TAG_MERCHANT_KID ||
-      untagged[1].label !== "gateway" ||
-      !untagged[1].ok
+      untagged[1]?.label !== "gateway" ||
+      !untagged[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedKeyIds + requireTag (${where}, merchant-untagged dual) gave ${JSON.stringify(untagged)}`,
@@ -9999,14 +9999,14 @@ function benchmarkVerifyAllExpectedKeyIdsRequireTag(): number {
     const mismatched = verifyAllLabels(dualWrongGatewayKid, verifyOpts);
     if (
       mismatched.length !== 2 ||
-      mismatched[0].label !== "merchant" ||
-      !mismatched[0].ok ||
-      mismatched[1].label !== "gateway" ||
-      mismatched[1].ok ||
-      mismatched[1].code !== "KEYID_MISMATCH" ||
-      mismatched[1].reason !==
+      mismatched[0]?.label !== "merchant" ||
+      !mismatched[0]?.ok ||
+      mismatched[1]?.label !== "gateway" ||
+      mismatched[1]?.ok ||
+      mismatched[1]?.code !== "KEYID_MISMATCH" ||
+      mismatched[1]?.reason !==
         `keyid mismatch: expected "${EXPECTED_KEY_IDS_REQUIRE_TAG_GATEWAY_KID}", got "${EXPECTED_KEY_IDS_REQUIRE_TAG_GATEWAY_WRONG}"` ||
-      mismatched[1].keyId !== EXPECTED_KEY_IDS_REQUIRE_TAG_GATEWAY_WRONG
+      mismatched[1]?.keyId !== EXPECTED_KEY_IDS_REQUIRE_TAG_GATEWAY_WRONG
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedKeyIds + requireTag (${where}, wrong-gateway-keyid dual) gave ${JSON.stringify(mismatched)}`,
@@ -10219,10 +10219,10 @@ function benchmarkVerifyAllRequireFreshnessByLabel(): number {
     const dated = verifyAllLabels(dualDated, verifyOpts);
     if (
       dated.length !== 2 ||
-      dated[0].label !== "merchant" ||
-      !dated[0].ok ||
-      dated[1].label !== "gateway" ||
-      !dated[1].ok
+      dated[0]?.label !== "merchant" ||
+      !dated[0]?.ok ||
+      dated[1]?.label !== "gateway" ||
+      !dated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireFreshnessByLabel (${where}, dated dual) gave ${JSON.stringify(dated)}`,
@@ -10230,14 +10230,14 @@ function benchmarkVerifyAllRequireFreshnessByLabel(): number {
     const noCreated = verifyAllLabels(dualNoCreated, verifyOpts);
     if (
       noCreated.length !== 2 ||
-      noCreated[0].label !== "merchant" ||
-      noCreated[0].ok ||
-      noCreated[0].code !==
+      noCreated[0]?.label !== "merchant" ||
+      noCreated[0]?.ok ||
+      noCreated[0]?.code !==
         REQUIRE_FRESHNESS_BY_LABEL_MISSING_CREATED_CODE ||
-      noCreated[0].reason !==
+      noCreated[0]?.reason !==
         REQUIRE_FRESHNESS_BY_LABEL_MISSING_CREATED_REASON ||
-      noCreated[1].label !== "gateway" ||
-      !noCreated[1].ok
+      noCreated[1]?.label !== "gateway" ||
+      !noCreated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireFreshnessByLabel (${where}, no-created-merchant dual) gave ${JSON.stringify(noCreated)}`,
@@ -10245,13 +10245,13 @@ function benchmarkVerifyAllRequireFreshnessByLabel(): number {
     const noExpires = verifyAllLabels(dualNoExpires, verifyOpts);
     if (
       noExpires.length !== 2 ||
-      noExpires[0].label !== "merchant" ||
-      !noExpires[0].ok ||
-      noExpires[1].label !== "gateway" ||
-      noExpires[1].ok ||
-      noExpires[1].code !==
+      noExpires[0]?.label !== "merchant" ||
+      !noExpires[0]?.ok ||
+      noExpires[1]?.label !== "gateway" ||
+      noExpires[1]?.ok ||
+      noExpires[1]?.code !==
         REQUIRE_FRESHNESS_BY_LABEL_MISSING_EXPIRES_CODE ||
-      noExpires[1].reason !==
+      noExpires[1]?.reason !==
         REQUIRE_FRESHNESS_BY_LABEL_MISSING_EXPIRES_REASON
     )
       throw new Error(
@@ -10505,10 +10505,10 @@ function benchmarkVerifyAllRequireCreatedExpiresByLabel(): number {
     const dated = verifyAllLabels(dualDated, verifyOpts);
     if (
       dated.length !== 2 ||
-      dated[0].label !== "merchant" ||
-      !dated[0].ok ||
-      dated[1].label !== "gateway" ||
-      !dated[1].ok
+      dated[0]?.label !== "merchant" ||
+      !dated[0]?.ok ||
+      dated[1]?.label !== "gateway" ||
+      !dated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireCreatedExpiresByLabel (${where}, dated dual) gave ${JSON.stringify(dated)}`,
@@ -10516,14 +10516,14 @@ function benchmarkVerifyAllRequireCreatedExpiresByLabel(): number {
     const noCreated = verifyAllLabels(dualNoCreated, verifyOpts);
     if (
       noCreated.length !== 2 ||
-      noCreated[0].label !== "merchant" ||
-      noCreated[0].ok ||
-      noCreated[0].code !==
+      noCreated[0]?.label !== "merchant" ||
+      noCreated[0]?.ok ||
+      noCreated[0]?.code !==
         REQUIRE_CREATED_EXPIRES_BY_LABEL_MISSING_CREATED_CODE ||
-      noCreated[0].reason !==
+      noCreated[0]?.reason !==
         REQUIRE_CREATED_EXPIRES_BY_LABEL_MISSING_CREATED_REASON ||
-      noCreated[1].label !== "gateway" ||
-      !noCreated[1].ok
+      noCreated[1]?.label !== "gateway" ||
+      !noCreated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireCreatedExpiresByLabel (${where}, no-created-merchant dual) gave ${JSON.stringify(noCreated)}`,
@@ -10531,14 +10531,14 @@ function benchmarkVerifyAllRequireCreatedExpiresByLabel(): number {
     const noExpires = verifyAllLabels(dualNoExpires, verifyOpts);
     if (
       noExpires.length !== 2 ||
-      noExpires[0].label !== "merchant" ||
-      noExpires[0].ok ||
-      noExpires[0].code !==
+      noExpires[0]?.label !== "merchant" ||
+      noExpires[0]?.ok ||
+      noExpires[0]?.code !==
         REQUIRE_CREATED_EXPIRES_BY_LABEL_MISSING_EXPIRES_CODE ||
-      noExpires[0].reason !==
+      noExpires[0]?.reason !==
         REQUIRE_CREATED_EXPIRES_BY_LABEL_MISSING_EXPIRES_REASON ||
-      noExpires[1].label !== "gateway" ||
-      !noExpires[1].ok
+      noExpires[1]?.label !== "gateway" ||
+      !noExpires[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireCreatedExpiresByLabel (${where}, no-expires-merchant dual) gave ${JSON.stringify(noExpires)}`,
@@ -10546,10 +10546,10 @@ function benchmarkVerifyAllRequireCreatedExpiresByLabel(): number {
     const gatewayUndated = verifyAllLabels(dualGatewayUndated, verifyOpts);
     if (
       gatewayUndated.length !== 2 ||
-      gatewayUndated[0].label !== "merchant" ||
-      !gatewayUndated[0].ok ||
-      gatewayUndated[1].label !== "gateway" ||
-      !gatewayUndated[1].ok
+      gatewayUndated[0]?.label !== "merchant" ||
+      !gatewayUndated[0]?.ok ||
+      gatewayUndated[1]?.label !== "gateway" ||
+      !gatewayUndated[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with requireCreatedExpiresByLabel (${where}, undated-gateway dual) gave ${JSON.stringify(gatewayUndated)}`,
@@ -10570,14 +10570,14 @@ function benchmarkVerifyAllRequireCreatedExpiresByLabel(): number {
   );
   if (
     merchantUndatedResult.length !== 2 ||
-    merchantUndatedResult[0].label !== "merchant" ||
-    merchantUndatedResult[0].ok ||
-    merchantUndatedResult[0].code !==
+    merchantUndatedResult[0]?.label !== "merchant" ||
+    merchantUndatedResult[0]?.ok ||
+    merchantUndatedResult[0]?.code !==
       REQUIRE_CREATED_EXPIRES_BY_LABEL_MISSING_CREATED_CODE ||
-    merchantUndatedResult[0].reason !==
+    merchantUndatedResult[0]?.reason !==
       REQUIRE_CREATED_EXPIRES_BY_LABEL_MISSING_CREATED_REASON ||
-    merchantUndatedResult[1].label !== "gateway" ||
-    !merchantUndatedResult[1].ok
+    merchantUndatedResult[1]?.label !== "gateway" ||
+    !merchantUndatedResult[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: both-missing merchant gave ${JSON.stringify(merchantUndatedResult)}`,
@@ -10769,15 +10769,15 @@ function benchmarkVerifyAllExpectedKeyIdsRequireNonceByLabel(): number {
     const accepted = verifyAllLabels(dualWithNonce, verifyOpts);
     if (
       accepted.length !== 2 ||
-      accepted[0].label !== "merchant" ||
-      !accepted[0].ok ||
-      accepted[0].nonce !==
+      accepted[0]?.label !== "merchant" ||
+      !accepted[0]?.ok ||
+      accepted[0]?.nonce !==
         EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_NONCE_VALUE ||
-      accepted[0].keyId !==
+      accepted[0]?.keyId !==
         EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_MERCHANT_KID ||
-      accepted[1].label !== "gateway" ||
-      !accepted[1].ok ||
-      accepted[1].keyId !==
+      accepted[1]?.label !== "gateway" ||
+      !accepted[1]?.ok ||
+      accepted[1]?.keyId !==
         EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_GATEWAY_KID
     )
       throw new Error(
@@ -10786,14 +10786,14 @@ function benchmarkVerifyAllExpectedKeyIdsRequireNonceByLabel(): number {
     const nonceLess = verifyAllLabels(dualWithoutNonce, verifyOpts);
     if (
       nonceLess.length !== 2 ||
-      nonceLess[0].label !== "merchant" ||
-      nonceLess[0].ok ||
-      nonceLess[0].code !==
+      nonceLess[0]?.label !== "merchant" ||
+      nonceLess[0]?.ok ||
+      nonceLess[0]?.code !==
         EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_MISSING_NONCE_CODE ||
-      nonceLess[0].reason !==
+      nonceLess[0]?.reason !==
         EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_MISSING_NONCE_REASON ||
-      nonceLess[1].label !== "gateway" ||
-      !nonceLess[1].ok
+      nonceLess[1]?.label !== "gateway" ||
+      !nonceLess[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedKeyIds x requireNonceByLabel (${where}, pinned nonce-less-merchant dual) gave ${JSON.stringify(nonceLess)}`,
@@ -10801,16 +10801,16 @@ function benchmarkVerifyAllExpectedKeyIdsRequireNonceByLabel(): number {
     const wrongKid = verifyAllLabels(dualWrongKid, verifyOpts);
     if (
       wrongKid.length !== 2 ||
-      wrongKid[0].label !== "merchant" ||
-      wrongKid[0].ok ||
-      wrongKid[0].code !==
+      wrongKid[0]?.label !== "merchant" ||
+      wrongKid[0]?.ok ||
+      wrongKid[0]?.code !==
         EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_KEYID_MISMATCH_CODE ||
-      wrongKid[0].reason !==
+      wrongKid[0]?.reason !==
         `keyid mismatch: expected "${EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_MERCHANT_KID}", got "${EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_MERCHANT_WRONG_KID}"` ||
-      wrongKid[0].keyId !==
+      wrongKid[0]?.keyId !==
         EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_MERCHANT_WRONG_KID ||
-      wrongKid[1].label !== "gateway" ||
-      !wrongKid[1].ok
+      wrongKid[1]?.label !== "gateway" ||
+      !wrongKid[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with expectedKeyIds x requireNonceByLabel (${where}, wrong-keyid nonce-carrying dual) gave ${JSON.stringify(wrongKid)}`,
@@ -10854,11 +10854,11 @@ function benchmarkVerifyAllExpectedKeyIdsRequireNonceByLabel(): number {
   });
   if (
     fallbackMismatch.length !== 2 ||
-    !fallbackMismatch[0].ok ||
-    fallbackMismatch[1].ok ||
-    fallbackMismatch[1].code !==
+    !fallbackMismatch[0]?.ok ||
+    fallbackMismatch[1]?.ok ||
+    fallbackMismatch[1]?.code !==
       EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_KEYID_MISMATCH_CODE ||
-    fallbackMismatch[1].keyId !==
+    fallbackMismatch[1]?.keyId !==
       EXPECTED_KEY_IDS_REQUIRE_NONCE_BY_LABEL_GATEWAY_KID
   )
     throw new Error(
@@ -11034,13 +11034,13 @@ function benchmarkVerifyAllCandidateKeysMaxAgeByLabel(): number {
     );
     if (
       freshNew.length !== 2 ||
-      freshNew[0].label !== "merchant" ||
-      !freshNew[0].ok ||
-      freshNew[0].keyId !==
+      freshNew[0]?.label !== "merchant" ||
+      !freshNew[0]?.ok ||
+      freshNew[0]?.keyId !==
         CANDIDATE_KEYS_MAX_AGE_BY_LABEL_MERCHANT_KID ||
-      freshNew[1].label !== "gateway" ||
-      !freshNew[1].ok ||
-      freshNew[1].keyId !== CANDIDATE_KEYS_MAX_AGE_BY_LABEL_GATEWAY_KID
+      freshNew[1]?.label !== "gateway" ||
+      !freshNew[1]?.ok ||
+      freshNew[1]?.keyId !== CANDIDATE_KEYS_MAX_AGE_BY_LABEL_GATEWAY_KID
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x maxSignatureAgeSecByLabel (${where}, in-window new-key dual) gave ${JSON.stringify(freshNew)}`,
@@ -11051,10 +11051,10 @@ function benchmarkVerifyAllCandidateKeysMaxAgeByLabel(): number {
     );
     if (
       freshOld.length !== 2 ||
-      freshOld[0].label !== "merchant" ||
-      !freshOld[0].ok ||
-      freshOld[1].label !== "gateway" ||
-      !freshOld[1].ok
+      freshOld[0]?.label !== "merchant" ||
+      !freshOld[0]?.ok ||
+      freshOld[1]?.label !== "gateway" ||
+      !freshOld[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x maxSignatureAgeSecByLabel (${where}, in-window old-key dual) gave ${JSON.stringify(freshOld)}`,
@@ -11065,14 +11065,14 @@ function benchmarkVerifyAllCandidateKeysMaxAgeByLabel(): number {
     );
     if (
       merchantExpired.length !== 2 ||
-      merchantExpired[0].label !== "merchant" ||
-      merchantExpired[0].ok ||
-      merchantExpired[0].code !==
+      merchantExpired[0]?.label !== "merchant" ||
+      merchantExpired[0]?.ok ||
+      merchantExpired[0]?.code !==
         CANDIDATE_KEYS_MAX_AGE_BY_LABEL_TOO_OLD_CODE ||
-      merchantExpired[0].reason !==
+      merchantExpired[0]?.reason !==
         `signature is too old: created 3600s ago, older than maxSignatureAgeSec=${CANDIDATE_KEYS_MAX_AGE_BY_LABEL_MERCHANT_WINDOW}` ||
-      merchantExpired[1].label !== "gateway" ||
-      !merchantExpired[1].ok
+      merchantExpired[1]?.label !== "gateway" ||
+      !merchantExpired[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x maxSignatureAgeSecByLabel (${where}, merchant-expired dual) gave ${JSON.stringify(merchantExpired)}`,
@@ -11083,17 +11083,17 @@ function benchmarkVerifyAllCandidateKeysMaxAgeByLabel(): number {
     );
     if (
       bothExpired.length !== 2 ||
-      bothExpired[0].label !== "merchant" ||
-      bothExpired[0].ok ||
-      bothExpired[0].code !==
+      bothExpired[0]?.label !== "merchant" ||
+      bothExpired[0]?.ok ||
+      bothExpired[0]?.code !==
         CANDIDATE_KEYS_MAX_AGE_BY_LABEL_TOO_OLD_CODE ||
-      bothExpired[0].reason !==
+      bothExpired[0]?.reason !==
         `signature is too old: created 8000s ago, older than maxSignatureAgeSec=${CANDIDATE_KEYS_MAX_AGE_BY_LABEL_MERCHANT_WINDOW}` ||
-      bothExpired[1].label !== "gateway" ||
-      bothExpired[1].ok ||
-      bothExpired[1].code !==
+      bothExpired[1]?.label !== "gateway" ||
+      bothExpired[1]?.ok ||
+      bothExpired[1]?.code !==
         CANDIDATE_KEYS_MAX_AGE_BY_LABEL_TOO_OLD_CODE ||
-      bothExpired[1].reason !==
+      bothExpired[1]?.reason !==
         `signature is too old: created 8000s ago, older than maxSignatureAgeSec=${CANDIDATE_KEYS_MAX_AGE_BY_LABEL_GATEWAY_WINDOW}`
     )
       throw new Error(
@@ -11105,11 +11105,11 @@ function benchmarkVerifyAllCandidateKeysMaxAgeByLabel(): number {
     );
     if (
       retired.length !== 2 ||
-      retired[0].label !== "merchant" ||
-      retired[0].ok ||
-      retired[0].code !== CANDIDATE_KEYS_MAX_AGE_BY_LABEL_MISMATCH_CODE ||
-      retired[1].label !== "gateway" ||
-      !retired[1].ok
+      retired[0]?.label !== "merchant" ||
+      retired[0]?.ok ||
+      retired[0]?.code !== CANDIDATE_KEYS_MAX_AGE_BY_LABEL_MISMATCH_CODE ||
+      retired[1]?.label !== "gateway" ||
+      !retired[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: verifyAllLabels with candidateKeysByLabel x maxSignatureAgeSecByLabel (${where}, retired-key dual) gave ${JSON.stringify(retired)}`,
@@ -11136,12 +11136,12 @@ function benchmarkVerifyAllCandidateKeysMaxAgeByLabel(): number {
   );
   if (
     swapped.length !== 2 ||
-    swapped[0].label !== "merchant" ||
-    !swapped[0].ok ||
-    swapped[1].label !== "gateway" ||
-    swapped[1].ok ||
-    swapped[1].code !== CANDIDATE_KEYS_MAX_AGE_BY_LABEL_TOO_OLD_CODE ||
-    swapped[1].reason !==
+    swapped[0]?.label !== "merchant" ||
+    !swapped[0]?.ok ||
+    swapped[1]?.label !== "gateway" ||
+    swapped[1]?.ok ||
+    swapped[1]?.code !== CANDIDATE_KEYS_MAX_AGE_BY_LABEL_TOO_OLD_CODE ||
+    swapped[1]?.reason !==
       `signature is too old: created 3600s ago, older than maxSignatureAgeSec=${CANDIDATE_KEYS_MAX_AGE_BY_LABEL_MERCHANT_WINDOW}`
   )
     throw new Error(
@@ -12302,12 +12302,12 @@ function benchmarkVerifyAllResponseLabelsReplayCacheByLabel(): number {
     });
     if (
       first.length !== 2 ||
-      first[0].label !== "merchant" ||
-      !first[0].ok ||
-      first[0].nonce !== RESPONSE_REPLAY_CACHE_BY_LABEL_NONCE ||
-      first[1].label !== "gateway" ||
-      !first[1].ok ||
-      first[1].nonce !== RESPONSE_REPLAY_CACHE_BY_LABEL_NONCE
+      first[0]?.label !== "merchant" ||
+      !first[0]?.ok ||
+      first[0]?.nonce !== RESPONSE_REPLAY_CACHE_BY_LABEL_NONCE ||
+      first[1]?.label !== "gateway" ||
+      !first[1]?.ok ||
+      first[1]?.nonce !== RESPONSE_REPLAY_CACHE_BY_LABEL_NONCE
     )
       throw new Error(
         `benchmark self-check failed: verifyAllResponseLabels with replayCacheByLabel (${where}, first presentation) gave ${JSON.stringify(first)}`,
@@ -12318,14 +12318,14 @@ function benchmarkVerifyAllResponseLabelsReplayCacheByLabel(): number {
     });
     if (
       second.length !== 2 ||
-      second[0].label !== "merchant" ||
-      second[0].ok ||
-      second[0].code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
-      second[0].reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON ||
-      second[1].label !== "gateway" ||
-      second[1].ok ||
-      second[1].code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
-      second[1].reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON
+      second[0]?.label !== "merchant" ||
+      second[0]?.ok ||
+      second[0]?.code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
+      second[0]?.reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON ||
+      second[1]?.label !== "gateway" ||
+      second[1]?.ok ||
+      second[1]?.code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
+      second[1]?.reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON
     )
       throw new Error(
         `benchmark self-check failed: verifyAllResponseLabels with replayCacheByLabel (${where}, second presentation) gave ${JSON.stringify(second)}`,
@@ -12354,10 +12354,10 @@ function benchmarkVerifyAllResponseLabelsReplayCacheByLabel(): number {
   });
   if (
     shared.length !== 2 ||
-    shared[0].label !== "merchant" ||
-    !shared[0].ok ||
-    shared[1].label !== "gateway" ||
-    !shared[1].ok
+    shared[0]?.label !== "merchant" ||
+    !shared[0]?.ok ||
+    shared[1]?.label !== "gateway" ||
+    !shared[1]?.ok
   )
     throw new Error(
       `benchmark self-check failed: shared-cache contrast gave ${JSON.stringify(shared)}`,
@@ -12368,14 +12368,14 @@ function benchmarkVerifyAllResponseLabelsReplayCacheByLabel(): number {
   });
   if (
     sharedSecond.length !== 2 ||
-    sharedSecond[0].label !== "merchant" ||
-    sharedSecond[0].ok ||
-    sharedSecond[0].code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
-    sharedSecond[0].reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON ||
-    sharedSecond[1].label !== "gateway" ||
-    sharedSecond[1].ok ||
-    sharedSecond[1].code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
-    sharedSecond[1].reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON
+    sharedSecond[0]?.label !== "merchant" ||
+    sharedSecond[0]?.ok ||
+    sharedSecond[0]?.code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
+    sharedSecond[0]?.reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON ||
+    sharedSecond[1]?.label !== "gateway" ||
+    sharedSecond[1]?.ok ||
+    sharedSecond[1]?.code !== RESPONSE_REPLAY_CACHE_BY_LABEL_CODE ||
+    sharedSecond[1]?.reason !== RESPONSE_REPLAY_CACHE_BY_LABEL_REASON
   )
     throw new Error(
       `benchmark self-check failed: shared-cache contrast second presentation gave ${JSON.stringify(sharedSecond)}`,
@@ -15996,7 +15996,7 @@ function buildMalformedCorpus(
 ): MalformedCase[] {
   const rand = mulberry32(MALFORMED_SEED);
   const int = (n: number): number => Math.floor(rand() * n);
-  const pick = <T,>(arr: readonly T[]): T => arr[int(arr.length)];
+  const pick = <T,>(arr: readonly T[]): T => arr[int(arr.length)]!;
   const NASTY = '";=()\\,\' \t\n<>[]{}|~!#$%&*+^`'.split("");
   const mutate = (s: string, edits: number): string => {
     let out = s;
@@ -16147,8 +16147,8 @@ function benchmarkMalformedReject(): { ops: number; corpusSize: number } {
     created: MALFORMED_CREATED,
   });
   const corpus = buildMalformedCorpus(
-    base.headers["signature-input"],
-    base.headers["signature"],
+    base.headers["signature-input"]!,
+    base.headers["signature"]!,
   );
   const requestFor = (c: MalformedCase): SignedHttpRequest => {
     const headers = { ...base.headers };
@@ -16196,7 +16196,7 @@ function benchmarkMalformedReject(): { ops: number; corpusSize: number } {
   let idx = 0;
   let rejected = 0;
   const ops = measure(() => {
-    const res = verifyRequest(requestFor(corpus[idx % corpus.length]), verifyOpts);
+    const res = verifyRequest(requestFor(corpus[idx % corpus.length]!), verifyOpts);
     idx++;
     if (res.ok || typeof res.code !== "string" || res.code.length === 0)
       throw new Error(
@@ -17187,12 +17187,12 @@ async function benchmarkFromNodeResponseVerifyAllLabels(): Promise<number> {
       );
       if (
         results.length !== 2 ||
-        results[0].label !== "merchant" ||
-        !results[0].ok ||
-        results[0].keyId !== DUAL_RESP_MERCHANT_KID ||
-        results[1].label !== "gateway" ||
-        !results[1].ok ||
-        results[1].keyId !== DUAL_RESP_GATEWAY_KID
+        results[0]?.label !== "merchant" ||
+        !results[0]?.ok ||
+        results[0]?.keyId !== DUAL_RESP_MERCHANT_KID ||
+        results[1]?.label !== "gateway" ||
+        !results[1]?.ok ||
+        results[1]?.keyId !== DUAL_RESP_GATEWAY_KID
       )
         throw new Error(
           `benchmark self-check failed: fromNodeResponse x verifyAllLabels (${where}) gave ${JSON.stringify(results)}`,
@@ -17247,11 +17247,11 @@ async function benchmarkFromNodeResponseVerifyAllLabels(): Promise<number> {
     });
     if (
       divergentResults.length !== 2 ||
-      divergentResults[0].label !== "merchant" ||
-      !divergentResults[0].ok ||
-      divergentResults[1].label !== "gateway" ||
-      divergentResults[1].ok ||
-      divergentResults[1].code !== "SIGNATURE_MISMATCH"
+      divergentResults[0]?.label !== "merchant" ||
+      !divergentResults[0]?.ok ||
+      divergentResults[1]?.label !== "gateway" ||
+      divergentResults[1]?.ok ||
+      divergentResults[1]?.code !== "SIGNATURE_MISMATCH"
     )
       throw new Error(
         `benchmark self-check failed: divergent dual response gave ${JSON.stringify(divergentResults)} (expected gateway-only SIGNATURE_MISMATCH)`,
@@ -17269,12 +17269,12 @@ async function benchmarkFromNodeResponseVerifyAllLabels(): Promise<number> {
       });
       if (
         results.length !== 2 ||
-        results[0].label !== "merchant" ||
-        !results[0].ok ||
-        results[0].keyId !== DUAL_RESP_MERCHANT_KID ||
-        results[1].label !== "gateway" ||
-        !results[1].ok ||
-        results[1].keyId !== DUAL_RESP_GATEWAY_KID
+        results[0]?.label !== "merchant" ||
+        !results[0]?.ok ||
+        results[0]?.keyId !== DUAL_RESP_MERCHANT_KID ||
+        results[1]?.label !== "gateway" ||
+        !results[1]?.ok ||
+        results[1]?.keyId !== DUAL_RESP_GATEWAY_KID
       )
         throw new Error(
           `benchmark self-check failed: fromNodeResponse x verifyAllLabels (timed) gave ${JSON.stringify(results)}`,
@@ -17397,12 +17397,12 @@ async function benchmarkFromNodeRequestVerifyAllLabels(): Promise<number> {
       });
       if (
         results.length !== 2 ||
-        results[0].label !== "merchant" ||
-        !results[0].ok ||
-        results[0].keyId !== DUAL_REQ_MERCHANT_KID ||
-        results[1].label !== "gateway" ||
-        !results[1].ok ||
-        results[1].keyId !== DUAL_REQ_GATEWAY_KID
+        results[0]?.label !== "merchant" ||
+        !results[0]?.ok ||
+        results[0]?.keyId !== DUAL_REQ_MERCHANT_KID ||
+        results[1]?.label !== "gateway" ||
+        !results[1]?.ok ||
+        results[1]?.keyId !== DUAL_REQ_GATEWAY_KID
       )
         throw new Error(
           `benchmark self-check failed: fromNodeRequest x verifyAllLabels (${where}) gave ${JSON.stringify(results)}`,
@@ -17431,9 +17431,9 @@ async function benchmarkFromNodeRequestVerifyAllLabels(): Promise<number> {
     );
     if (
       tamperedResults.length !== 2 ||
-      !tamperedResults[0].ok ||
-      tamperedResults[1].ok ||
-      tamperedResults[1].code !== "SIGNATURE_MISMATCH"
+      !tamperedResults[0]?.ok ||
+      tamperedResults[1]?.ok ||
+      tamperedResults[1]?.code !== "SIGNATURE_MISMATCH"
     )
       throw new Error(
         `benchmark self-check failed: tampered dual request gave ${JSON.stringify(tamperedResults)} (expected gateway-only SIGNATURE_MISMATCH)`,
@@ -17580,14 +17580,14 @@ async function benchmarkFromNodeRequestVerifyAllLabelsTrailers(): Promise<number
       const results = verifyAllLabels(adapted, { keys, now: DUAL_TR_NOW });
       if (
         results.length !== 2 ||
-        results[0].label !== "trailer" ||
-        !results[0].ok ||
-        results[0].keyId !== DUAL_TR_TRAILER_KID ||
-        !results[0].coveredComponents?.includes("x-checksum;tr") ||
-        results[1].label !== "plain" ||
-        !results[1].ok ||
-        results[1].keyId !== DUAL_TR_PLAIN_KID ||
-        results[1].coveredComponents?.includes("x-checksum;tr")
+        results[0]?.label !== "trailer" ||
+        !results[0]?.ok ||
+        results[0]?.keyId !== DUAL_TR_TRAILER_KID ||
+        !results[0]?.coveredComponents?.includes("x-checksum;tr") ||
+        results[1]?.label !== "plain" ||
+        !results[1]?.ok ||
+        results[1]?.keyId !== DUAL_TR_PLAIN_KID ||
+        results[1]?.coveredComponents?.includes("x-checksum;tr")
       )
         throw new Error(
           `benchmark self-check failed: fromNodeRequest x verifyAllLabels x trailers (${where}) gave ${JSON.stringify(results)}`,
@@ -17612,9 +17612,9 @@ async function benchmarkFromNodeRequestVerifyAllLabelsTrailers(): Promise<number
     );
     if (
       forgedResults.length !== 2 ||
-      forgedResults[0].ok ||
-      forgedResults[0].code !== "SIGNATURE_MISMATCH" ||
-      !forgedResults[1].ok
+      forgedResults[0]?.ok ||
+      forgedResults[0]?.code !== "SIGNATURE_MISMATCH" ||
+      !forgedResults[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: forged trailer gave ${JSON.stringify(forgedResults)} (expected trailer-only SIGNATURE_MISMATCH)`,
@@ -17625,9 +17625,9 @@ async function benchmarkFromNodeRequestVerifyAllLabelsTrailers(): Promise<number
     );
     if (
       droppedResults.length !== 2 ||
-      droppedResults[0].ok ||
-      droppedResults[0].code !== "SIGNATURE_BASE_BUILD_FAILED" ||
-      !droppedResults[1].ok
+      droppedResults[0]?.ok ||
+      droppedResults[0]?.code !== "SIGNATURE_BASE_BUILD_FAILED" ||
+      !droppedResults[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: dropped trailer gave ${JSON.stringify(droppedResults)} (expected trailer-only SIGNATURE_BASE_BUILD_FAILED)`,
@@ -17762,14 +17762,14 @@ async function benchmarkFromNodeResponseVerifyAllLabelsTrailers(): Promise<numbe
       });
       if (
         results.length !== 2 ||
-        results[0].label !== "trailer" ||
-        !results[0].ok ||
-        results[0].keyId !== DUAL_RESP_TR_TRAILER_KID ||
-        !results[0].coveredComponents?.includes("x-checksum;tr") ||
-        results[1].label !== "plain" ||
-        !results[1].ok ||
-        results[1].keyId !== DUAL_RESP_TR_PLAIN_KID ||
-        results[1].coveredComponents?.includes("x-checksum;tr")
+        results[0]?.label !== "trailer" ||
+        !results[0]?.ok ||
+        results[0]?.keyId !== DUAL_RESP_TR_TRAILER_KID ||
+        !results[0]?.coveredComponents?.includes("x-checksum;tr") ||
+        results[1]?.label !== "plain" ||
+        !results[1]?.ok ||
+        results[1]?.keyId !== DUAL_RESP_TR_PLAIN_KID ||
+        results[1]?.coveredComponents?.includes("x-checksum;tr")
       )
         throw new Error(
           `benchmark self-check failed: fromNodeResponse x verifyAllLabels x trailers (${where}) gave ${JSON.stringify(results)}`,
@@ -17793,9 +17793,9 @@ async function benchmarkFromNodeResponseVerifyAllLabelsTrailers(): Promise<numbe
     );
     if (
       forgedResults.length !== 2 ||
-      forgedResults[0].ok ||
-      forgedResults[0].code !== "SIGNATURE_MISMATCH" ||
-      !forgedResults[1].ok
+      forgedResults[0]?.ok ||
+      forgedResults[0]?.code !== "SIGNATURE_MISMATCH" ||
+      !forgedResults[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: forged trailer gave ${JSON.stringify(forgedResults)} (expected trailer-only SIGNATURE_MISMATCH)`,
@@ -17806,9 +17806,9 @@ async function benchmarkFromNodeResponseVerifyAllLabelsTrailers(): Promise<numbe
     );
     if (
       droppedResults.length !== 2 ||
-      droppedResults[0].ok ||
-      droppedResults[0].code !== "SIGNATURE_BASE_BUILD_FAILED" ||
-      !droppedResults[1].ok
+      droppedResults[0]?.ok ||
+      droppedResults[0]?.code !== "SIGNATURE_BASE_BUILD_FAILED" ||
+      !droppedResults[1]?.ok
     )
       throw new Error(
         `benchmark self-check failed: dropped trailer gave ${JSON.stringify(droppedResults)} (expected trailer-only SIGNATURE_BASE_BUILD_FAILED)`,
@@ -20507,7 +20507,7 @@ function checkSignedShape(signed: SignedHttpRequest, label: string): void {
       `benchmark self-check failed (${label}): content-digest diverged from the pinned fixture digest`,
     );
   const m = /^sig1=:([A-Za-z0-9+/=]+):$/.exec(signature);
-  if (m === null || Buffer.from(m[1], "base64").length !== 64)
+  if (m === null || Buffer.from(m[1]!, "base64").length !== 64)
     throw new Error(
       `benchmark self-check failed (${label}): signature is not a single 64-byte ed25519 member`,
     );
@@ -21630,12 +21630,12 @@ function buildOrThrowFixture(): {
     key: privateKey,
     created: ORTHROW_CREATED,
   });
-  const sigHeader = valid.headers["signature"];
+  const sigHeader = valid.headers["signature"]!;
   const tamperedSig = sigHeader.replace(
     /:([A-Za-z0-9+/=]+):/,
     (_m, b64: string) => {
       const buf = Buffer.from(b64, "base64");
-      buf[0] ^= 0xff;
+      buf[0]! ^= 0xff;
       return `:${buf.toString("base64")}:`;
     },
   );
@@ -22659,8 +22659,8 @@ function assertSigInputCorpus(label: string): void {
  */
 function benchmarkSignatureInputValue(): number {
   assertSigInputCorpus("outside timing");
-  const golden = SIG_INPUT_FIXTURE[1];
-  const merchant = SIG_INPUT_FIXTURE[2];
+  const golden = SIG_INPUT_FIXTURE[1]!;
+  const merchant = SIG_INPUT_FIXTURE[2]!;
   const joined =
     signatureInputValue(golden.label, golden.componentIds, golden.params) +
     ", " +

@@ -652,7 +652,7 @@ test("RFC 9421 B.2.1: published signature is 256 octets and verifies under RSASS
   assert.equal(ok, true);
   // Flipping one signature octet breaks even this independent check.
   const mutated = Buffer.from(sigBytes);
-  mutated[0] ^= 0x01;
+  mutated[0]! ^= 0x01;
   const bad = createVerify("sha512")
     .update(B21_SIGNATURE_BASE, "utf8")
     .verify(pss, mutated);
@@ -816,7 +816,7 @@ test("RFC 9421 B.2.2: published signature is 256 octets and verifies under RSASS
   assert.equal(ok, true);
   // Flipping one signature octet breaks even this independent check.
   const mutated = Buffer.from(sigBytes);
-  mutated[10] ^= 0x01;
+  mutated[10]! ^= 0x01;
   const bad = createVerify("sha512")
     .update(B22_SIGNATURE_BASE, "utf8")
     .verify(pss, mutated);

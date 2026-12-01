@@ -84,7 +84,7 @@ test("signResponse covering @status still signs and verifies", () => {
     { status: 200, headers: {} },
     { ...signOpts(keys), coveredComponents: ["@status"] },
   );
-  assert.match(signed.headers["signature-input"], /"@status"/);
+  assert.match(signed.headers["signature-input"]!, /"@status"/);
   const result = verifyResponse(signed, { key: keys.publicKey, now: NOW });
   assert.equal(result.ok, true);
 });
@@ -163,7 +163,7 @@ test("request paths that do not cover @status are unchanged", () => {
     { method: "POST", url: URL, headers: {}, body: JSON.stringify({ amount: 100 }) },
     { ...signOpts(keys) },
   );
-  assert.doesNotMatch(signed.headers["signature-input"], /"@status"/);
+  assert.doesNotMatch(signed.headers["signature-input"]!, /"@status"/);
   const result = verifyRequest(signed, { key: keys.publicKey, now: NOW });
   assert.equal(result.ok, true);
 });
@@ -172,7 +172,7 @@ test("a status carried on a request is still passed through when @status is not 
   const keys = generateEd25519KeyPair();
   const signed = signRequest(response(201), { ...signOpts(keys) });
   assert.equal(signed.status, 201);
-  assert.doesNotMatch(signed.headers["signature-input"], /"@status"/);
+  assert.doesNotMatch(signed.headers["signature-input"]!, /"@status"/);
 });
 
 test("the rejection names signResponse as the way to sign a response", () => {

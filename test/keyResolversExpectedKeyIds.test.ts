@@ -113,10 +113,10 @@ test("keyResolvers x expectedKeyIds: consistent per-label resolver + pin both pa
   });
   assert.equal(results.length, 2);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-1");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-7");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-7");
 });
 
 test("keyResolvers x expectedKeyIds: resolver follows a rotation to an unpinned keyid, pin rejects KEYID_MISMATCH, other label unaffected", () => {
@@ -136,10 +136,10 @@ test("keyResolvers x expectedKeyIds: resolver follows a rotation to an unpinned 
     expectedKeyIds: PINS,
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEYID_MISMATCH");
-  assert.equal(by["merchant"].keyId, "merchant-key-2");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEYID_MISMATCH");
+  assert.equal(by["merchant"]?.keyId, "merchant-key-2");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x expectedKeyIds: resolver maps a pinned keyid to the wrong public key, result is SIGNATURE_MISMATCH not KEYID_MISMATCH", () => {
@@ -161,9 +161,9 @@ test("keyResolvers x expectedKeyIds: resolver maps a pinned keyid to the wrong p
     expectedKeyIds: PINS,
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x expectedKeyIds: unknown keyid fails KEY_RESOLUTION_FAILED before any pin check, other label unaffected", () => {
@@ -183,10 +183,10 @@ test("keyResolvers x expectedKeyIds: unknown keyid fails KEY_RESOLUTION_FAILED b
     expectedKeyIds: PINS,
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(by["merchant"].keyId, "merchant-key-1");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(by["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x expectedKeyIds: label unmapped in keyResolvers falls back to the global keyResolver while its pin still holds", () => {
@@ -203,9 +203,9 @@ test("keyResolvers x expectedKeyIds: label unmapped in keyResolvers falls back t
     expectedKeyIds: PINS,
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-7");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-7");
 });
 
 test("keyResolvers x expectedKeyIds: label unmapped in expectedKeyIds has no pin check, resolved key alone passes", () => {
@@ -226,6 +226,6 @@ test("keyResolvers x expectedKeyIds: label unmapped in expectedKeyIds has no pin
     expectedKeyIds: { merchant: "merchant-key-1" },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });

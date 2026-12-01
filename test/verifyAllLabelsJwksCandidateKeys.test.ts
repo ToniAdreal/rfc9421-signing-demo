@@ -103,13 +103,13 @@ test("verifyAllLabels: merchant via JWKS resolver + gateway via candidateKeys bo
   });
 
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "hmac-sha256");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "hmac-sha256");
 });
 
 test("verifyAllLabels: gateway still verifies with the old secret while merchant resolves via JWKS", () => {
@@ -125,8 +125,8 @@ test("verifyAllLabels: gateway still verifies with the old secret while merchant
     candidateKeysByLabel: { gateway: [gatewayOld, gatewayNew] },
   });
 
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("verifyAllLabels: merchant kid rotated out fails alone, gateway candidate list still verifies", async () => {
@@ -165,12 +165,12 @@ test("verifyAllLabels: merchant kid rotated out fails alone, gateway candidate l
   // label only, never a silent fallback to the rotated key, and the
   // gateway label is untouched by the merchant's rotation.
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("verifyAllLabels: same label with both a resolver and candidateKeys throws the mutual-exclusion error", () => {

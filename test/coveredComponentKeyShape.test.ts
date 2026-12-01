@@ -150,8 +150,8 @@ test("signRequest still signs normally with legal covered components", () => {
     created: CREATED,
     coveredComponents: ["@method", "@authority", "@path"],
   });
-  assert.match(signed.headers["signature-input"], /sig1=/);
-  assert.match(signed.headers["signature-input"], /"@method"/);
+  assert.match(signed.headers["signature-input"]!, /sig1=/);
+  assert.match(signed.headers["signature-input"]!, /"@method"/);
   assert.deepEqual(signed.coveredComponents, [
     "@method",
     "@authority",

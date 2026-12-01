@@ -130,15 +130,15 @@ test("verifyAllLabels x fromNodeRequest x trailers: a dual-signed request verifi
     results.map((r) => r.label),
     ["trailer", "plain"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[0].keyId, "trailer-key");
-  assert.ok(results[0].coveredComponents?.includes("@method"));
-  assert.ok(results[0].coveredComponents?.includes("x-checksum;tr"));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.equal(results[1].keyId, "plain-key");
-  assert.ok(results[1].coveredComponents?.includes("@method"));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[0]?.keyId, "trailer-key");
+  assert.ok(results[0]?.coveredComponents?.includes("@method"));
+  assert.ok(results[0]?.coveredComponents?.includes("x-checksum;tr"));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.equal(results[1]?.keyId, "plain-key");
+  assert.ok(results[1]?.coveredComponents?.includes("@method"));
   assert.equal(
-    results[1].coveredComponents?.includes("x-checksum;tr"),
+    results[1]?.coveredComponents?.includes("x-checksum;tr"),
     false,
     "the plain label must not claim trailer coverage",
   );
@@ -151,11 +151,11 @@ test("verifyAllLabels x fromNodeRequest x trailers: a tampered trailer fails onl
   });
   const results = verifyAllLabels(req, { now: NOW, keys: keysFor(dual) });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "trailer");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "plain");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "trailer");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "plain");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeRequest x trailers: a missing trailer fails only the trailer label", () => {
@@ -164,11 +164,11 @@ test("verifyAllLabels x fromNodeRequest x trailers: a missing trailer fails only
   assert.equal("trailers" in req, false);
   const results = verifyAllLabels(req, { now: NOW, keys: keysFor(dual) });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "trailer");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_BASE_BUILD_FAILED");
-  assert.equal(results[1].label, "plain");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "trailer");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[1]?.label, "plain");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeRequest x trailers: rawTrailers verify both labels end to end", () => {
@@ -197,9 +197,9 @@ test("verifyAllLabels x fromNodeRequest x trailers: each label is checked agains
     now: NOW,
     keys: { trailer: stranger.publicKey, plain: dual.plainPublicKey },
   });
-  assert.equal(results[0].label, "trailer");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "plain");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "trailer");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "plain");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });

@@ -106,15 +106,15 @@ test("clockSkew x requiredComponents: future created and missing @path reports t
     OPTIONS,
   );
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
   // The merchant violates both dimensions (120s ahead against a 5s
   // tolerance, and no @path coverage), yet the component gate runs
   // first: the policy failure is reported, not the clock failure.
-  assert.equal(results[0].code, "MISSING_REQUIRED_COMPONENT");
-  assert.match(results[0].reason ?? "", /@path/);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.code, "MISSING_REQUIRED_COMPONENT");
+  assert.match(results[0]?.reason ?? "", /@path/);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("clockSkew x requiredComponents: future created with components complete reports the clock code", () => {
@@ -122,15 +122,15 @@ test("clockSkew x requiredComponents: future created with components complete re
     dual(["@method", "@path"], ["@method", "@path", "content-digest"]),
     OPTIONS,
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "CREATED_IN_FUTURE");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "CREATED_IN_FUTURE");
   assert.equal(
-    results[0].reason,
+    results[0]?.reason,
     "signature created in the future (clock skew)",
   );
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("clockSkew x requiredComponents: each label reports its own dimension, with no cross-label masking", () => {
@@ -141,13 +141,13 @@ test("clockSkew x requiredComponents: each label reports its own dimension, with
     dual(["@method", "@path"], ["@method", "@path"]),
     OPTIONS,
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "CREATED_IN_FUTURE");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MISSING_REQUIRED_COMPONENT");
-  assert.match(results[1].reason ?? "", /content-digest/);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "CREATED_IN_FUTURE");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MISSING_REQUIRED_COMPONENT");
+  assert.match(results[1]?.reason ?? "", /content-digest/);
 });
 
 test("clockSkew x requiredComponents: a missing component beats a bad signature, so the component gate precedes cryptography", () => {
@@ -161,12 +161,12 @@ test("clockSkew x requiredComponents: a missing component beats a bad signature,
       keys: { merchant: stranger.publicKey, gateway: gateway.publicKey },
     },
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "MISSING_REQUIRED_COMPONENT");
-  assert.match(results[0].reason ?? "", /@path/);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "MISSING_REQUIRED_COMPONENT");
+  assert.match(results[0]?.reason ?? "", /@path/);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("clockSkew x requiredComponents: a bad signature beats the clock code, so the clock window is evaluated after cryptography", () => {
@@ -181,9 +181,9 @@ test("clockSkew x requiredComponents: a bad signature beats the clock code, so t
       keys: { merchant: stranger.publicKey, gateway: gateway.publicKey },
     },
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });

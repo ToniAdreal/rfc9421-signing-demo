@@ -1374,7 +1374,7 @@ function dryRunLabelForVerifyAll(
     | Omit<VerifyAllOptionsAsync, "label">,
 ): string {
   if (allOpts.requiredLabels !== undefined && allOpts.requiredLabels.length > 0)
-    return allOpts.requiredLabels[0];
+    return allOpts.requiredLabels[0]!;
   for (const map of [
     allOpts.keys,
     allOpts.keyResolvers,
@@ -2157,9 +2157,12 @@ function wrapResponseForSigning(
       // failing — a covered header the handler never set, a label
       // repeated despite the creation-time check — aborts the whole
       // flush below with 500 and no signature headers.
+      const firstSignOpts = signOptsList[0];
+      if (firstSignOpts === undefined)
+        throw new Error("unreachable: signResponses must not be empty");
       signed = signResponse(
         { status: res.statusCode, headers, body },
-        { ...signOptsList[0], request: requestLike },
+        { ...firstSignOpts, request: requestLike },
       );
       for (const extra of signOptsList.slice(1)) {
         signed = addResponseSignature(signed, {
@@ -2439,9 +2442,12 @@ async function signFetchResponse(
   const headers = normalizeFetchHeaders(response.headers);
   const rawBody = Buffer.from(await response.arrayBuffer());
   const body = rawBody.length > 0 ? rawBody : undefined;
+  const firstSignOpts = signOptsList[0];
+  if (firstSignOpts === undefined)
+    throw new Error("unreachable: signResponses must not be empty");
   let signed = signResponse(
     { status: response.status, headers, body },
-    { ...signOptsList[0], request: requestLike },
+    { ...firstSignOpts, request: requestLike },
   );
   for (const extra of signOptsList.slice(1)) {
     signed = addResponseSignature(signed, {

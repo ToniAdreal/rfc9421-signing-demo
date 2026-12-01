@@ -136,12 +136,12 @@ test("keyResolvers x requireTagByLabel: pinned dual passes, each label through i
   const results = verifyAllLabels(dual, pinnedOpts());
   assert.equal(results.length, 2);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-1");
-  assert.equal(by["merchant"].tag, MERCHANT_TAG);
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-1");
-  assert.equal(by["gateway"].tag, GATEWAY_TAG);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(by["merchant"]?.tag, MERCHANT_TAG);
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-1");
+  assert.equal(by["gateway"]?.tag, GATEWAY_TAG);
 });
 
 test("keyResolvers x requireTagByLabel: merchant replaying the gateway tag fails TAG_MISMATCH, gateway unaffected", () => {
@@ -155,10 +155,10 @@ test("keyResolvers x requireTagByLabel: merchant replaying the gateway tag fails
   );
   const results = verifyAllLabels(dual, pinnedOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "TAG_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].tag, GATEWAY_TAG);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "TAG_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.tag, GATEWAY_TAG);
 });
 
 test("keyResolvers x requireTagByLabel: gateway replaying the merchant tag fails TAG_MISMATCH, merchant unaffected", () => {
@@ -168,9 +168,9 @@ test("keyResolvers x requireTagByLabel: gateway replaying the merchant tag fails
   );
   const results = verifyAllLabels(dual, pinnedOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "TAG_MISMATCH");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "TAG_MISMATCH");
 });
 
 test("keyResolvers x requireTagByLabel (presence-only): tag-less merchant fails MISSING_TAG, gateway unaffected", () => {
@@ -188,9 +188,9 @@ test("keyResolvers x requireTagByLabel (presence-only): tag-less merchant fails 
     requireTagByLabel: { merchant: true, gateway: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x requireTagByLabel: gateway key rotated out fails KEY_RESOLUTION_FAILED, merchant unaffected", () => {
@@ -208,10 +208,10 @@ test("keyResolvers x requireTagByLabel: gateway key rotated out fails KEY_RESOLU
     }),
   );
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].tag, MERCHANT_TAG);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "KEY_RESOLUTION_FAILED");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.tag, MERCHANT_TAG);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "KEY_RESOLUTION_FAILED");
 });
 
 test("keyResolvers x requireTagByLabel: merchant key rotated out fails KEY_RESOLUTION_FAILED, gateway unaffected", () => {
@@ -229,10 +229,10 @@ test("keyResolvers x requireTagByLabel: merchant key rotated out fails KEY_RESOL
     }),
   );
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].tag, GATEWAY_TAG);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.tag, GATEWAY_TAG);
 });
 
 test("keyResolvers x requireTagByLabel: unmapped label falls back to the global keyResolver with no tag requirement", () => {
@@ -256,11 +256,11 @@ test("keyResolvers x requireTagByLabel: unmapped label falls back to the global 
   });
   assert.equal(results.length, 3);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["auditor"].ok, true);
-  assert.equal(by["auditor"].keyId, "auditor-key-1");
-  assert.equal(by["auditor"].tag, undefined);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["auditor"]?.ok, true);
+  assert.equal(by["auditor"]?.keyId, "auditor-key-1");
+  assert.equal(by["auditor"]?.tag, undefined);
 });
 
 test("keyResolvers x requireTagByLabel: unresolved key reports KEY_RESOLUTION_FAILED, not a tag error, when both fail", () => {
@@ -281,7 +281,7 @@ test("keyResolvers x requireTagByLabel: unresolved key reports KEY_RESOLUTION_FA
     }),
   );
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(by["gateway"]?.ok, true);
 });

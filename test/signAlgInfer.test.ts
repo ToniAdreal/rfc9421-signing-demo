@@ -43,10 +43,10 @@ function demoRequest(): RequestLike {
 
 /** The `alg="..."` value carried in a signed message's signature-input. */
 function wireAlg(signed: { headers: Record<string, string> }): string {
-  const input = signed.headers["signature-input"];
+  const input = signed.headers["signature-input"]!;
   const match = /;alg="([^"]+)"/.exec(input);
   assert.ok(match, `signature-input carries no alg: ${input}`);
-  return match[1];
+  return match[1]!;
 }
 
 test('ed25519 key + alg "infer" signs as ed25519 and verifies', () => {
@@ -251,8 +251,8 @@ test('addSignature with alg "infer" appends a second label with the inferred alg
     now: CREATED + 60,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[1].alg, "hmac-sha256");
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[1]?.alg, "hmac-sha256");
   assert.ok(results.every((r) => r.ok));
 });
 

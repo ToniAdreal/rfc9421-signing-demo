@@ -60,8 +60,8 @@ test("golden: ;req line serializes as \"@method\";req in base and signature-para
 
 test("sign→verify round-trip: response signature bound to its request via ;req", () => {
   const { publicKey, signed } = signResp();
-  assert.match(signed.headers["signature-input"], /"@method";req/);
-  assert.match(signed.headers["signature-input"], /"@authority";req/);
+  assert.match(signed.headers["signature-input"]!, /"@method";req/);
+  assert.match(signed.headers["signature-input"]!, /"@authority";req/);
   // The associated request travels via the `request` option, so
   // verification needs it passed back explicitly.
   const res = verifyResponse(signed, {
@@ -74,7 +74,7 @@ test("sign→verify round-trip: response signature bound to its request via ;req
 
 test("parse: parseSignatureInput preserves the ;req suffix (does not swallow it)", () => {
   const { signed } = signResp();
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, [
     "@status",
     "@method;req",
@@ -161,7 +161,7 @@ test("verify with ;req covered but no associated request returns SIGNATURE_BASE_
 
 test("header field with ;req resolves from the associated request and verifies", () => {
   const { publicKey, signed } = signResp(["@status", "x-charge-id;req"]);
-  assert.match(signed.headers["signature-input"], /"x-charge-id";req/);
+  assert.match(signed.headers["signature-input"]!, /"x-charge-id";req/);
   const res = verifyResponse(signed, {
     key: publicKey,
     now: CREATED + 60,
@@ -194,7 +194,7 @@ test("component id and ;req parameter are case-insensitive: '@METHOD;REQ' works"
       coveredComponents: ["@STATUS", "@METHOD;REQ"],
     },
   );
-  assert.match(signed.headers["signature-input"], /"@method";req/);
+  assert.match(signed.headers["signature-input"]!, /"@method";req/);
   const res = verifyResponse(signed, {
     key: publicKey,
     now: CREATED + 60,

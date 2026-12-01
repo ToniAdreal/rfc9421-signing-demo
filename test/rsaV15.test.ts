@@ -49,7 +49,7 @@ test("rsa-v1_5-sha256 round-trip with body; alg serialized verbatim", () => {
     'sig1=("@method" "@authority" "@path" "content-digest");created=1700000000;keyid="test-rsa-v15";alg="rsa-v1_5-sha256"',
   );
   // 2048-bit RSA signature → 256 raw bytes, base64-wrapped per §4.2.
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -109,7 +109,7 @@ test("golden base: v1.5 and PSS share every base line except the alg parameter; 
   });
 
   const baseOf = (signed: typeof v15) => {
-    const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+    const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
     return buildSignatureBase(
       parsed.componentIds,
       { method: signed.method, url: signed.url, headers: signed.headers },
@@ -128,7 +128,7 @@ test("golden base: v1.5 and PSS share every base line except the alg parameter; 
   // Independent check with raw node:crypto (no library verify path):
   // the v1.5 signature must verify over the hand-built base under
   // RSASSA-PKCS1-v1_5 + SHA-256, and must not verify under PSS.
-  const sigBytes = parseSignatureField(v15.headers["signature"], "sig1");
+  const sigBytes = parseSignatureField(v15.headers["signature"]!, "sig1");
   assert.equal(
     createVerify("sha256")
       .update(baseOf(v15), "utf8")
@@ -177,7 +177,7 @@ test("padding confusion at the same base: PSS bytes never verify as v1.5, v1.5 b
     },
   });
   const baseOf = (signed: ReturnType<typeof signRequest>) => {
-    const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+    const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
     return buildSignatureBase(
       parsed.componentIds,
       { method: signed.method, url: signed.url, headers: signed.headers },
@@ -232,7 +232,7 @@ test("relabeling the declared alg flips verification to failure in both directio
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         `alg="${from}"`,
         `alg="${to}"`,
       ),
@@ -369,8 +369,8 @@ test("verifyAllLabels verifies a mixed rsa-v1_5 + ed25519 request", () => {
     now: CREATED + 60,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].alg, "rsa-v1_5-sha256");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "ed25519");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.alg, "rsa-v1_5-sha256");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "ed25519");
 });

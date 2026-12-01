@@ -149,7 +149,7 @@ test("a qp label stripped of its ;name fails closed without throwing, plain labe
     ...merged,
     headers: {
       ...merged.headers,
-      "signature-input": merged.headers["signature-input"].replace(
+      "signature-input": merged.headers["signature-input"]!.replace(
         '"@query-param";name="amount"',
         '"@query-param"',
       ),

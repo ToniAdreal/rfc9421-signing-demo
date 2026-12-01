@@ -264,11 +264,11 @@ test("verifyAllLabels: per-label registry gates ;key for that label only", () =>
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_BASE_BUILD_FAILED");
   // The gateway label has no per-label registry, so it falls back to
   // the (unset) global registry and verifies normally.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });

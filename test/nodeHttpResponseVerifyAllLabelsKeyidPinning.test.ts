@@ -125,12 +125,12 @@ test("verifyAllLabels x fromNodeResponse x keyid pinning: a dual-signed response
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.ok(results[0].coveredComponents?.includes("@status"));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.equal(results[1].keyId, "gateway-key-1");
-  assert.ok(results[1].coveredComponents?.includes("@status"));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.ok(results[0]?.coveredComponents?.includes("@status"));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.equal(results[1]?.keyId, "gateway-key-1");
+  assert.ok(results[1]?.coveredComponents?.includes("@status"));
 });
 
 test("verifyAllLabels x fromNodeResponse x keyid pinning: a label re-signed under a rotated kid fails only that label with KEYID_MISMATCH", () => {
@@ -142,11 +142,11 @@ test("verifyAllLabels x fromNodeResponse x keyid pinning: a label re-signed unde
       expectedKeyIds: { merchant: "merchant-key-1", gateway: "gateway-key-1" },
     }),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "KEYID_MISMATCH");
-  assert.equal(results["merchant"].keyId, "merchant-key-2");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
-  assert.equal(results["gateway"].keyId, "gateway-key-1");
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "KEYID_MISMATCH");
+  assert.equal(results["merchant"]?.keyId, "merchant-key-2");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["gateway"]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x fromNodeResponse x keyid pinning: a wrong pin on one label fails it with KEYID_MISMATCH, the other unaffected", () => {
@@ -155,10 +155,10 @@ test("verifyAllLabels x fromNodeResponse x keyid pinning: a wrong pin on one lab
       expectedKeyIds: { merchant: "merchant-key-1", gateway: "gateway-key-OTHER" },
     }),
   );
-  assert.equal(results["merchant"].ok, true, JSON.stringify(results["merchant"]));
-  assert.equal(results["gateway"].ok, false);
-  assert.equal(results["gateway"].code, "KEYID_MISMATCH");
-  assert.equal(results["gateway"].keyId, "gateway-key-1");
+  assert.equal(results["merchant"]?.ok, true, JSON.stringify(results["merchant"]));
+  assert.equal(results["gateway"]?.ok, false);
+  assert.equal(results["gateway"]?.code, "KEYID_MISMATCH");
+  assert.equal(results["gateway"]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x fromNodeResponse x keyid pinning: a label missing from the pin map is unchecked on both the adapter and the direct path, even after its kid rotates", () => {
@@ -168,9 +168,9 @@ test("verifyAllLabels x fromNodeResponse x keyid pinning: a label missing from t
   const opts = { expectedKeyIds: { merchant: "merchant-key-1" } };
   const signed = dualSigned("merchant-key-1", "gateway-key-9");
   const adaptedResults = byLabel(verify(adapted(signed), opts));
-  assert.equal(adaptedResults["merchant"].ok, true, JSON.stringify(adaptedResults["merchant"]));
-  assert.equal(adaptedResults["gateway"].ok, true, JSON.stringify(adaptedResults["gateway"]));
-  assert.equal(adaptedResults["gateway"].keyId, "gateway-key-9");
+  assert.equal(adaptedResults["merchant"]?.ok, true, JSON.stringify(adaptedResults["merchant"]));
+  assert.equal(adaptedResults["gateway"]?.ok, true, JSON.stringify(adaptedResults["gateway"]));
+  assert.equal(adaptedResults["gateway"]?.keyId, "gateway-key-9");
   // Direct path: the signed response re-assembled as the RequestLike
   // `verifyAllLabels` takes (`SignedHttpResponse` carries no
   // method/url of its own).
@@ -193,8 +193,8 @@ test("verifyAllLabels x fromNodeResponse x keyid pinning: the global expectedKey
       expectedKeyIds: { gateway: "gateway-key-1" },
     }),
   );
-  assert.equal(passing["merchant"].ok, true, JSON.stringify(passing["merchant"]));
-  assert.equal(passing["gateway"].ok, true, JSON.stringify(passing["gateway"]));
+  assert.equal(passing["merchant"]?.ok, true, JSON.stringify(passing["merchant"]));
+  assert.equal(passing["gateway"]?.ok, true, JSON.stringify(passing["gateway"]));
   // The same global pin, with an empty map, must fail the gateway
   // label through the adapter exactly as on the direct path.
   const failing = byLabel(
@@ -203,7 +203,7 @@ test("verifyAllLabels x fromNodeResponse x keyid pinning: the global expectedKey
       expectedKeyIds: {},
     }),
   );
-  assert.equal(failing["merchant"].ok, true, JSON.stringify(failing["merchant"]));
-  assert.equal(failing["gateway"].ok, false);
-  assert.equal(failing["gateway"].code, "KEYID_MISMATCH");
+  assert.equal(failing["merchant"]?.ok, true, JSON.stringify(failing["merchant"]));
+  assert.equal(failing["gateway"]?.ok, false);
+  assert.equal(failing["gateway"]?.code, "KEYID_MISMATCH");
 });

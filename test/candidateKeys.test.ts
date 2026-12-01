@@ -251,13 +251,13 @@ test("candidateKeys: verifyAllLabels walks candidates independently per label", 
   });
   assert.equal(results.length, 2);
   // merchant: NEW_SECRET mismatches, OLD_SECRET hits.
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].keyId, "old");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.keyId, "old");
   // gateway: NEW_SECRET hits on the first candidate.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].keyId, "new");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.keyId, "new");
 });
 
 test("candidateKeys: ed25519 key rotation, new key wins when listed second", () => {

@@ -175,8 +175,8 @@ test("verifyAllLabels x fromNodeResponse x ;key: a dual-signed response verifies
     results.map((r) => r.label),
     ["dict", "plain"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeResponse x ;key: tampering the selected member fails only the ;key label", () => {
@@ -197,11 +197,11 @@ test("verifyAllLabels x fromNodeResponse x ;key: tampering the selected member f
     keys: { dict: dict.publicKey, plain: plain.publicKey },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "dict");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "plain");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "dict");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "plain");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("fromNodeResponse x ;tr;key: a dictionary trailer member verifies through the adapter", () => {

@@ -86,12 +86,12 @@ test("expiredToleranceSecByLabel: 60s-expired signature rejected for the 0s merc
     expiredToleranceSecByLabel: { merchant: 0, gateway: 120 },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "EXPIRED");
-  assert.equal(results[0].reason, "signature expired");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "EXPIRED");
+  assert.equal(results[0]?.reason, "signature expired");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("expiredToleranceSecByLabel: expiry exactly at the tolerance still passes (strict-greater comparison)", () => {
@@ -127,9 +127,9 @@ test("expiredToleranceSecByLabel: unmapped label falls back to the global tolera
     expiredToleranceSec: 120,
     expiredToleranceSecByLabel: { merchant: 0 },
   });
-  assert.equal(merchantOnly[0].ok, false);
-  assert.equal(merchantOnly[0].code, "EXPIRED");
-  assert.equal(merchantOnly[1].ok, true);
+  assert.equal(merchantOnly[0]?.ok, false);
+  assert.equal(merchantOnly[0]?.code, "EXPIRED");
+  assert.equal(merchantOnly[1]?.ok, true);
 
   // Only the gateway is pinned (120s); the merchant falls back to
   // the global 0s and fails.
@@ -139,9 +139,9 @@ test("expiredToleranceSecByLabel: unmapped label falls back to the global tolera
     expiredToleranceSec: 0,
     expiredToleranceSecByLabel: { gateway: 120 },
   });
-  assert.equal(gatewayOnly[0].ok, false);
-  assert.equal(gatewayOnly[0].code, "EXPIRED");
-  assert.equal(gatewayOnly[1].ok, true);
+  assert.equal(gatewayOnly[0]?.ok, false);
+  assert.equal(gatewayOnly[0]?.code, "EXPIRED");
+  assert.equal(gatewayOnly[1]?.ok, true);
 });
 
 test("expiredToleranceSecByLabel: without the map the global tolerance (or its 0s default) applies to both labels", () => {

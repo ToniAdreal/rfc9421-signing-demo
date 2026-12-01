@@ -83,10 +83,10 @@ test("requiredLabels: both labels present, no synthetic entries", () => {
     requiredLabels: ["merchant", "gateway"],
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
   assert.equal(results.every((r) => r.ok), true);
 });
 
@@ -97,12 +97,12 @@ test("requiredLabels: stripped gateway label is a synthetic MISSING_REQUIRED_LAB
     requiredLabels: ["merchant", "gateway"],
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MISSING_REQUIRED_LABEL");
-  assert.match(results[1].reason ?? "", /gateway/);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MISSING_REQUIRED_LABEL");
+  assert.match(results[1]?.reason ?? "", /gateway/);
   assert.equal(results.every((r) => r.ok), false);
 });
 
@@ -113,9 +113,9 @@ test("requiredLabels: unsigned request returns failure entries, not []", () => {
     requiredLabels: ["gateway"],
   });
   assert.equal(results.length, 1);
-  assert.equal(results[0].label, "gateway");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "MISSING_REQUIRED_LABEL");
+  assert.equal(results[0]?.label, "gateway");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "MISSING_REQUIRED_LABEL");
   assert.equal(results.every((r) => r.ok), false);
 });
 
@@ -199,10 +199,10 @@ test("requiredLabels: a present-but-failing label gets its real failure, no synt
     requiredLabels: ["merchant", "gateway"],
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("requiredLabels: synthetic entries follow requiredLabels order after wire-order results", () => {
@@ -214,10 +214,10 @@ test("requiredLabels: synthetic entries follow requiredLabels order after wire-o
   assert.equal(results.length, 2);
   // Wire-order result first, synthetic entries after, in
   // requiredLabels order (gateway is the only missing one).
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].code, "MISSING_REQUIRED_LABEL");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.code, "MISSING_REQUIRED_LABEL");
 });
 
 test("requiredLabels: the single-label verifyRequest path is unaffected", () => {

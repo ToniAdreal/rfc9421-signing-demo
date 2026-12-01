@@ -103,7 +103,7 @@ test("unsupported alg in signature-input is rejected", () => {
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         'alg="ed25519"',
         'alg="ed448"',
       ),

@@ -385,7 +385,7 @@ test("registry is caller configuration, never wire data", () => {
     { "x-quota": "dictionary" },
   );
   assert.doesNotMatch(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /structuredFieldTypes|dictionary/,
   );
 });

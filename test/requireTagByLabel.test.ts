@@ -134,10 +134,10 @@ test("requireTagByLabel: merchant required, gateway not — independent per-labe
     requireTagByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].tag, TAG);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.tag, TAG);
 });
 
 test("requireTagByLabel: a mapped true overrides a global false", () => {
@@ -158,9 +158,9 @@ test("requireTagByLabel: a mapped true overrides a global false", () => {
     requireTagByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("requireTagByLabel: a mapped false relaxes a global true for that label only", () => {
@@ -181,9 +181,9 @@ test("requireTagByLabel: a mapped false relaxes a global true for that label onl
     requireTagByLabel: { merchant: false },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_TAG");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_TAG");
 });
 
 test("requireTagByLabel: an empty-string tag counts as missing for the mapped label", () => {
@@ -203,9 +203,9 @@ test("requireTagByLabel: an empty-string tag counts as missing for the mapped la
     requireTagByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("requireTagByLabel: a mapped-true label carrying a tag passes and echoes it", () => {
@@ -221,9 +221,9 @@ test("requireTagByLabel: a mapped-true label carrying a tag passes and echoes it
     requireTagByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].tag, TAG);
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.tag, TAG);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 // ---------- fallback to the global flag ----------
@@ -245,8 +245,8 @@ test("map absent entirely: the global flag decides every label", () => {
     requireTag: true,
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].code, "MISSING_TAG");
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.code, "MISSING_TAG");
 });
 
 // ---------- validation ----------
@@ -314,9 +314,9 @@ test("requireTagByLabel: a forgery is reported as SIGNATURE_MISMATCH, not MISSIN
     requireTagByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("verifyRequestOrThrow: the global requirement still throws VerifyError with a stable code", () => {
@@ -353,8 +353,8 @@ test("map entries for labels absent from the request are ignored", () => {
     requireTagByLabel: { unknown: true },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 // ---------- orthogonality with requireNonceByLabel (#581) ----------
@@ -375,8 +375,8 @@ test("requireTagByLabel and requireNonceByLabel are orthogonal: each map drives 
     requireNonceByLabel: { gateway: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_NONCE");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_NONCE");
 });

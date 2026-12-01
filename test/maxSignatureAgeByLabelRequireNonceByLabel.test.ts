@@ -110,9 +110,9 @@ test("maxSignatureAge x requireNonce by label: fresh nonce-less merchant fails M
   const results = verifyAllLabels(dual, options(FRESH_NOW));
   const by = byLabel(results);
   assert.equal(results.length, 2);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("maxSignatureAge x requireNonce by label: old nonce-carrying merchant fails SIGNATURE_TOO_OLD, gateway inside its window passes", () => {
@@ -125,10 +125,10 @@ test("maxSignatureAge x requireNonce by label: old nonce-carrying merchant fails
   );
   const results = verifyAllLabels(dual, options(OLD_NOW));
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(by["merchant"].nonce, "merchant-nonce-1");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(by["merchant"]?.nonce, "merchant-nonce-1");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("maxSignatureAge x requireNonce by label: old AND nonce-less merchant fails SIGNATURE_TOO_OLD, not MISSING_NONCE", () => {
@@ -140,9 +140,9 @@ test("maxSignatureAge x requireNonce by label: old AND nonce-less merchant fails
   const dual = mergeSignatures(signMerchant({}), signGateway());
   const results = verifyAllLabels(dual, options(OLD_NOW));
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("maxSignatureAge x requireNonce by label: fresh nonce-carrying merchant and gateway both pass, nonce echoed", () => {
@@ -152,12 +152,12 @@ test("maxSignatureAge x requireNonce by label: fresh nonce-carrying merchant and
   );
   const results = verifyAllLabels(dual, options(FRESH_NOW));
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].nonce, "merchant-nonce-1");
-  assert.equal(by["merchant"].keyId, "merchant-key-1");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].nonce, "gateway-nonce-1");
-  assert.equal(by["gateway"].keyId, "gateway-key-7");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.nonce, "merchant-nonce-1");
+  assert.equal(by["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.nonce, "gateway-nonce-1");
+  assert.equal(by["gateway"]?.keyId, "gateway-key-7");
 });
 
 test("maxSignatureAge x requireNonce by label: a forgery still reports SIGNATURE_MISMATCH, not an age or nonce code", () => {
@@ -178,7 +178,7 @@ test("maxSignatureAge x requireNonce by label: a forgery still reports SIGNATURE
   };
   const results = verifyAllLabels(forged, options(OLD_NOW));
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });

@@ -35,7 +35,7 @@ function baseRequest() {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -143,14 +143,14 @@ test("verifyAllLabels x JwksKeyStore: each label resolves through its own restor
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].keyId, "gateway-key-1");
-  assert.equal(results[1].alg, "ed25519");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.keyId, "gateway-key-1");
+  assert.equal(results[1]?.alg, "ed25519");
 });
 
 test("verifyAllLabels x JwksKeyStore: after a rotation refresh retires a kid, that label fails KEY_RESOLUTION_FAILED and the other still passes", async () => {
@@ -190,12 +190,12 @@ test("verifyAllLabels x JwksKeyStore: after a rotation refresh retires a kid, th
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("verifyAllLabels x JwksKeyStore: a stale snapshot still resolves (stale-but-serving), with no fetch attempted", () => {
@@ -216,9 +216,9 @@ test("verifyAllLabels x JwksKeyStore: a stale snapshot still resolves (stale-but
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x JwksKeyStore: a label absent from the map falls back to the global keyResolver", () => {
@@ -241,11 +241,11 @@ test("verifyAllLabels x JwksKeyStore: a label absent from the map falls back to 
     },
   });
   assert.equal(results.length, 3);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[2].label, "auditor");
-  assert.equal(results[2].ok, true);
-  assert.equal(results[2].keyId, "auditor-key-1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[2]?.label, "auditor");
+  assert.equal(results[2]?.ok, true);
+  assert.equal(results[2]?.keyId, "auditor-key-1");
 });

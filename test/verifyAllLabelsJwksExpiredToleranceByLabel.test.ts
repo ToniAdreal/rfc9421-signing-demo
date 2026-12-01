@@ -41,7 +41,7 @@ function baseRequest() {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -153,14 +153,14 @@ test("verifyAllLabels x JwksKeyStore x expiredToleranceSecByLabel: 60s-expired m
     gateway: 120,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "EXPIRED");
-  assert.equal(results[0].reason, "signature expired");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "EXPIRED");
+  assert.equal(results[0]?.reason, "signature expired");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x JwksKeyStore x expiredToleranceSecByLabel: expiry exactly at the per-label tolerance still passes through JWKS resolvers", () => {
@@ -282,10 +282,10 @@ test("verifyAllLabels x JwksKeyStore x expiredToleranceSecByLabel: retiring a ki
     gateway: 120,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });

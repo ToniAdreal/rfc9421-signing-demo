@@ -96,8 +96,8 @@ test("jwks fetchTimeoutMs: a hung default fetch throws a descriptive timeout err
     );
     // The default fetch really was invoked with an AbortSignal.
     assert.equal(stub.seen.length, 1);
-    assert.ok(stub.seen[0].init?.signal instanceof AbortSignal);
-    assert.equal(stub.seen[0].url, URL);
+    assert.ok(stub.seen[0]?.init?.signal instanceof AbortSignal);
+    assert.equal(stub.seen[0]?.url, URL);
   } finally {
     stub.restore();
   }
@@ -187,7 +187,7 @@ test("jwks fetchTimeoutMs: without the option the default fetch receives no sign
     const store = new JwksKeyStore(URL);
     await store.refresh();
     assert.equal(stub.seen.length, 1);
-    assert.equal(stub.seen[0].init, undefined);
+    assert.equal(stub.seen[0]?.init, undefined);
     assert.equal(store.size, 1);
   } finally {
     stub.restore();

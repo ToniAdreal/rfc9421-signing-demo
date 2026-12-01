@@ -263,7 +263,7 @@ test("verifyAllLabels: requirements apply per label; one bad label does not bloc
   });
   assert.equal(results.length, 2);
   const byLabel = Object.fromEntries(results.map((r) => [r.label, r]));
-  assert.equal(byLabel["gw"].ok, true);
-  assert.equal(byLabel["merchant"].ok, false);
-  assert.equal(byLabel["merchant"].code, "MISSING_CREATED");
+  assert.equal(byLabel["gw"]?.ok, true);
+  assert.equal(byLabel["merchant"]?.ok, false);
+  assert.equal(byLabel["merchant"]?.code, "MISSING_CREATED");
 });

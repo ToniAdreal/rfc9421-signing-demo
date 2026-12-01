@@ -80,11 +80,11 @@ test("keyResolvers: each label resolves through its own keystore", () => {
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "hmac-sha256");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "hmac-sha256");
 });
 
 test("keyResolvers: label missing from the map falls back to the global keyResolver", () => {
@@ -101,8 +101,8 @@ test("keyResolvers: label missing from the map falls back to the global keyResol
     keyResolvers: { merchant: (id) => merchantStore.get(id) },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("keyResolvers: unknown keyid fails with KEY_RESOLUTION_FAILED, other label unaffected", () => {
@@ -120,10 +120,10 @@ test("keyResolvers: unknown keyid fails with KEY_RESOLUTION_FAILED, other label 
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[1].label, "gateway");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[1]?.label, "gateway");
   void gatewaySecret;
 });
 
@@ -168,10 +168,10 @@ test("keyResolvers: a throwing resolver converges to VERIFICATION_ERROR without 
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "VERIFICATION_ERROR");
-  assert.match(results[0].reason ?? "", /merchant keystore is down/);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "VERIFICATION_ERROR");
+  assert.match(results[0]?.reason ?? "", /merchant keystore is down/);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("keyResolvers: a non-function value throws a configuration error", () => {

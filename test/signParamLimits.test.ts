@@ -98,7 +98,7 @@ test("over-long keyId is rejected and the input request is untouched", () => {
 test("a 256-character tag signs and verifies (at the limit)", () => {
   const tag = "t".repeat(MAX_TAG_LENGTH);
   const { publicKey, signed } = signEd({ tag });
-  assert.match(signed.headers["signature-input"], new RegExp(`;tag="${tag}"`));
+  assert.match(signed.headers["signature-input"]!, new RegExp(`;tag="${tag}"`));
   const res = verifyRequest(signed, { key: publicKey, now: NOW });
   assert.equal(res.ok, true);
   assert.equal(res.tag, tag);

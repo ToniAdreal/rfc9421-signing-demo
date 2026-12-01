@@ -73,8 +73,8 @@ test("canonicalizeStructuredFieldValue: decimal, list, byte-sequence and boolean
 
 test("sign→verify round-trip: dictionary header verifies under ;sf", () => {
   const { publicKey, signed } = signSf();
-  assert.match(signed.headers["signature-input"], /"x-quota";sf/);
-  const parsed = parseSignatureInput(signed.headers["signature-input"], "sig1");
+  assert.match(signed.headers["signature-input"]!, /"x-quota";sf/);
+  const parsed = parseSignatureInput(signed.headers["signature-input"]!, "sig1");
   assert.deepEqual(parsed.componentIds, ["@method", "x-quota;sf"]);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -132,7 +132,7 @@ test('";sf" on a derived component fails closed (not throws) on the verify side'
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace('"@method"', '"@method";sf'),
+      "signature-input": signed.headers["signature-input"]!.replace('"@method"', '"@method";sf'),
     },
   };
   const res = verifyRequest(forged, { key: publicKey, now: CREATED + 60 });
@@ -156,7 +156,7 @@ test(";sf combines with ;req: the associated request's field is strictly seriali
       coveredComponents: ["@status", "x-quota;sf;req"],
     },
   );
-  assert.match(signed.headers["signature-input"], /"x-quota";req;sf/);
+  assert.match(signed.headers["signature-input"]!, /"x-quota";req;sf/);
   assert.equal(verifyResponse(signed, { key: keys.publicKey, now: CREATED + 60, request: associated }).ok, true);
   // Re-spacing the associated request's field still verifies…
   const respacedReq = { ...associated, headers: { "x-quota": "limit=1500, remaining=99" } };
@@ -182,7 +182,7 @@ test(";bs and ;sf together are rejected on the sign side and fail closed on veri
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace('"x-quota";sf', '"x-quota";bs;sf'),
+      "signature-input": signed.headers["signature-input"]!.replace('"x-quota";sf', '"x-quota";bs;sf'),
     },
   };
   let res;
@@ -249,7 +249,7 @@ test("malformed/unsupported ;sf forms never throw out of verifyRequest (fuzz-sty
       ...signed,
       headers: {
         ...signed.headers,
-        "signature-input": signed.headers["signature-input"].replace('"x-quota";sf', bad),
+        "signature-input": signed.headers["signature-input"]!.replace('"x-quota";sf', bad),
       },
     };
     let res;

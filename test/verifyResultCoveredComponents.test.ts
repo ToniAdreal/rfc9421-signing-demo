@@ -101,7 +101,7 @@ test("tampered signature: SIGNATURE_MISMATCH result still reports the original c
     ...signed,
     headers: {
       ...signed.headers,
-      signature: signed.headers["signature"].replace(/:([^:]+):$/, ":AAAA:"),
+      signature: signed.headers["signature"]!.replace(/:([^:]+):$/, ":AAAA:"),
     },
   };
   const res = verifyRequest(tampered, { key: publicKey, now: NOW });
@@ -224,10 +224,10 @@ test("verifyAllLabels reports each label's own component list, in wire order", (
     now: NOW,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.deepEqual(results[0].coveredComponents, ["@method", "@path"]);
-  assert.equal(results[1].ok, true);
-  assert.deepEqual(results[1].coveredComponents, ["@method"]);
+  assert.equal(results[0]?.ok, true);
+  assert.deepEqual(results[0]?.coveredComponents, ["@method", "@path"]);
+  assert.equal(results[1]?.ok, true);
+  assert.deepEqual(results[1]?.coveredComponents, ["@method"]);
 });
 
 test("candidateKeys rotation success carries the covered-component list", () => {

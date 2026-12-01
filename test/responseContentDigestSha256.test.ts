@@ -89,7 +89,7 @@ test("signResponse with contentDigestAlg sha-256 emits the sha-256 wire shape", 
     { status: 200, headers: {}, body: BODY },
     signOpts({ contentDigestAlg: "sha-256" }),
   );
-  const header = signed.headers["content-digest"];
+  const header = signed.headers["content-digest"]!;
   assert.match(header, /^sha-256=:[A-Za-z0-9+/]{43}=:$/);
   assert.equal(header, digestOf(BODY, "sha-256"));
   assert.notEqual(header, digestOf(BODY, "sha-512"));

@@ -82,7 +82,7 @@ function signWithAssoc(covered: string[]): {
 
 test("requiredComponents: \"content-digest\";bs satisfies [\"content-digest\"]", () => {
   const { signed, publicKey } = signBody(["@method", "content-digest;bs"]);
-  assert.match(signed.headers["signature-input"], /"content-digest";bs/);
+  assert.match(signed.headers["signature-input"]!, /"content-digest";bs/);
   const res = verifyRequest(signed, {
     key: publicKey,
     requiredComponents: ["content-digest"],
@@ -92,7 +92,7 @@ test("requiredComponents: \"content-digest\";bs satisfies [\"content-digest\"]",
 
 test("requiredComponents: \"content-digest\";sf satisfies [\"content-digest\"]", () => {
   const { signed, publicKey } = signBody(["@method", "content-digest;sf"]);
-  assert.match(signed.headers["signature-input"], /"content-digest";sf/);
+  assert.match(signed.headers["signature-input"]!, /"content-digest";sf/);
   const res = verifyRequest(signed, {
     key: publicKey,
     requiredComponents: ["content-digest"],
@@ -106,7 +106,7 @@ test("requiredComponents: \"content-digest\";key=\"sha-512\" satisfies [\"conten
     'content-digest;key="sha-512"',
   ]);
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /"content-digest";key="sha-512"/,
   );
   const res = verifyRequest(signed, {
@@ -133,7 +133,7 @@ test("requiredComponents: \"x-a\";tr satisfies [\"x-a\"]", () => {
       coveredComponents: ["@method", "x-a;tr"],
     },
   );
-  assert.match(signed.headers["signature-input"], /"x-a";tr/);
+  assert.match(signed.headers["signature-input"]!, /"x-a";tr/);
   const res = verifyRequest(signed, {
     key: publicKey,
     requiredComponents: ["x-a"],
@@ -148,7 +148,7 @@ test("requiredComponents: \"content-digest\";req does NOT satisfy [\"content-dig
     "@method",
     "content-digest;req",
   ]);
-  assert.match(signed.headers["signature-input"], /"content-digest";req/);
+  assert.match(signed.headers["signature-input"]!, /"content-digest";req/);
   const res = verifyRequest(signed, {
     key: publicKey,
     requiredComponents: ["content-digest"],
@@ -186,7 +186,7 @@ test("requiredComponents: \"content-digest\";req;bs satisfies [\"content-digest;
     "@method",
     "content-digest;req;bs",
   ]);
-  assert.match(signed.headers["signature-input"], /"content-digest";req;bs/);
+  assert.match(signed.headers["signature-input"]!, /"content-digest";req;bs/);
   const viaReq = verifyRequest(signed, {
     key: publicKey,
     requiredComponents: ["content-digest;req"],
@@ -204,7 +204,7 @@ test("requiredComponents: \"content-digest\";req;bs satisfies [\"content-digest;
 
 test("requiredComponents: \"Content-Digest\";BS matches [\"Content-Digest\"]", () => {
   const { signed, publicKey } = signBody(["@method", "Content-Digest;BS"]);
-  assert.match(signed.headers["signature-input"], /"content-digest";bs/);
+  assert.match(signed.headers["signature-input"]!, /"content-digest";bs/);
   const res = verifyRequest(signed, {
     key: publicKey,
     requiredComponents: ["Content-Digest"],

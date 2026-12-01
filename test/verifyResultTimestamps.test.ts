@@ -161,7 +161,7 @@ test("tampered created: SIGNATURE_MISMATCH result still reports the tampered wir
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         `created=${CREATED}`,
         `created=${CREATED + 30}`,
       ),
@@ -186,7 +186,7 @@ test("tampered expires: SIGNATURE_MISMATCH result still reports the tampered wir
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         `expires=${EXPIRES}`,
         `expires=${EXPIRES + 300}`,
       ),
@@ -245,7 +245,7 @@ test("verifyRequestOrThrow failure carries created and expires on the VerifyErro
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         `created=${CREATED}`,
         `created=${CREATED + 30}`,
       ),
@@ -288,12 +288,12 @@ test("verifyAllLabels reports each label's own created and expires, in wire orde
     now: NOW,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].created, CREATED);
-  assert.equal(results[0].expires, EXPIRES);
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].created, CREATED + 100);
-  assert.equal(results[1].expires, EXPIRES + 100);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.created, CREATED);
+  assert.equal(results[0]?.expires, EXPIRES);
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.created, CREATED + 100);
+  assert.equal(results[1]?.expires, EXPIRES + 100);
 });
 
 test("candidateKeys rotation success carries created and expires", () => {

@@ -118,9 +118,9 @@ test("tampered status fails the @status-covering second label but not the first 
     now: NOW,
     keys: { gateway: gateway.publicKey },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("tampered status fails both labels when both cover @status", () => {
@@ -149,10 +149,10 @@ test("tampered status fails both labels when both cover @status", () => {
     { ...dual, status: 500 },
     { key: merchant.publicKey, now: NOW, keys: { gateway: gatewaySecret } },
   );
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("ordinary request without status is unchanged: no status field, addSignature still works", () => {
@@ -222,7 +222,7 @@ test("status passthrough does not affect the base when @status is not covered", 
     label: "merchant",
   });
   assert.equal(signed.status, 200);
-  assert.doesNotMatch(signed.headers["signature-input"], /"@status"/);
+  assert.doesNotMatch(signed.headers["signature-input"]!, /"@status"/);
   const base = buildSignatureBase(
     ["@method", "@authority", "@path"],
     response(200),

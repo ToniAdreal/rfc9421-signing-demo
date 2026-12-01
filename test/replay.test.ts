@@ -317,8 +317,8 @@ test("verifyAllLabels: a replayed label does not block the other label", () => {
       ["gateway", false, "NONCE_REPLAY"],
     ],
   );
-  assert.equal(second[0].nonce, "multi-nonce-a");
-  assert.equal(second[1].nonce, "multi-nonce-b");
+  assert.equal(second[0]?.nonce, "multi-nonce-a");
+  assert.equal(second[1]?.nonce, "multi-nonce-b");
 });
 
 test("verifyAllLabels: a shared nonce across labels — scoped by keyid (backlog #1412, pinned)", () => {
@@ -390,7 +390,7 @@ test("verifyAllLabels: a shared nonce across labels — scoped by keyid (backlog
       ["gateway", true, undefined],
     ],
   );
-  assert.equal(first[1].nonce, "shared-nonce-1");
+  assert.equal(first[1]?.nonce, "shared-nonce-1");
   // Two scoped entries, not one bare-nonce entry.
   assert.equal(cache.size, 2);
 
@@ -437,7 +437,7 @@ test("verifyAllLabels: a shared nonce across labels — scoped by keyid (backlog
       ["gateway", false, "NONCE_REPLAY"],
     ],
   );
-  assert.equal(replayed[1].nonce, "shared-nonce-3");
+  assert.equal(replayed[1]?.nonce, "shared-nonce-3");
   // The rejected replay does not consume another store entry.
   assert.equal(cacheSameKey.size, 1);
 

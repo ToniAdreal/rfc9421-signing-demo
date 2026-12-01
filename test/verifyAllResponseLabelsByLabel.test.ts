@@ -227,11 +227,11 @@ test("verifyAllResponseLabels x ByLabel: dual-signed response verifies both labe
       ["gateway", true, "gateway-key-9", "hmac-sha256"],
     ],
   );
-  assert.deepEqual(results[0].coveredComponents, [
+  assert.deepEqual(results[0]?.coveredComponents, [
     "@status",
     "content-digest",
   ]);
-  assert.deepEqual(results[1].coveredComponents, [
+  assert.deepEqual(results[1]?.coveredComponents, [
     "@status",
     "content-digest",
   ]);
@@ -250,10 +250,10 @@ test("verifyAllResponseLabels x requireTagByLabel: merchant required, gateway no
       },
     ),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "MISSING_TAG");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
-  assert.equal(results["gateway"].tag, "settlement-webhook-v1");
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "MISSING_TAG");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["gateway"]?.tag, "settlement-webhook-v1");
 });
 
 // ---------- requireNonceByLabel ----------
@@ -269,10 +269,10 @@ test("verifyAllResponseLabels x requireNonceByLabel: merchant required, gateway 
       },
     ),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "MISSING_NONCE");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
-  assert.equal(results["gateway"].nonce, "gw-nonce-1");
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["gateway"]?.nonce, "gw-nonce-1");
 });
 
 // ---------- requiredComponentsByLabel ----------
@@ -294,10 +294,10 @@ test("verifyAllResponseLabels x requiredComponentsByLabel: merchant missing cont
       },
     ),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "MISSING_REQUIRED_COMPONENT");
-  assert.match(results["merchant"].reason ?? "", /content-digest/);
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "MISSING_REQUIRED_COMPONENT");
+  assert.match(results["merchant"]?.reason ?? "", /content-digest/);
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
 });
 
 // ---------- maxSignatureLengthByLabel ----------
@@ -313,15 +313,15 @@ test("verifyAllResponseLabels x maxSignatureLengthByLabel: a tight per-label lim
       maxSignatureLengthByLabel: { merchant: 50 },
     }),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "SIGNATURE_TOO_LARGE");
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "SIGNATURE_TOO_LARGE");
   // The reason names the per-label limit and the shared header length
   // it was measured against — the limit is on the shared `signature`
   // header, not one label's base64 value (same reading as the
   // request-side twin in `test/maxSignatureLengthByLabel.test.ts`).
-  assert.match(results["merchant"].reason ?? "", /maxSignatureLength=50/);
-  assert.match(results["merchant"].reason ?? "", new RegExp(`${sigBytes} bytes`));
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.match(results["merchant"]?.reason ?? "", /maxSignatureLength=50/);
+  assert.match(results["merchant"]?.reason ?? "", new RegExp(`${sigBytes} bytes`));
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
 });
 
 // ---------- maxSignatureInputLengthByLabel ----------
@@ -337,11 +337,11 @@ test("verifyAllResponseLabels x maxSignatureInputLengthByLabel: a tight per-labe
       maxSignatureInputLengthByLabel: { gateway: 50 },
     }),
   );
-  assert.equal(results["merchant"].ok, true, JSON.stringify(results["merchant"]));
-  assert.equal(results["gateway"].ok, false);
-  assert.equal(results["gateway"].code, "SIGNATURE_INPUT_TOO_LARGE");
-  assert.match(results["gateway"].reason ?? "", /maxSignatureInputLength=50/);
-  assert.match(results["gateway"].reason ?? "", new RegExp(`${inputBytes} bytes`));
+  assert.equal(results["merchant"]?.ok, true, JSON.stringify(results["merchant"]));
+  assert.equal(results["gateway"]?.ok, false);
+  assert.equal(results["gateway"]?.code, "SIGNATURE_INPUT_TOO_LARGE");
+  assert.match(results["gateway"]?.reason ?? "", /maxSignatureInputLength=50/);
+  assert.match(results["gateway"]?.reason ?? "", new RegExp(`${inputBytes} bytes`));
 });
 
 // ---------- clockSkewToleranceSecByLabel ----------
@@ -360,9 +360,9 @@ test("verifyAllResponseLabels x clockSkewToleranceSecByLabel: 120s skew rejected
       },
     ),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "CREATED_IN_FUTURE");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "CREATED_IN_FUTURE");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
 });
 
 // ---------- expiredToleranceSecByLabel ----------
@@ -385,9 +385,9 @@ test("verifyAllResponseLabels x expiredToleranceSecByLabel: 30s past expiry reje
       },
     ),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "EXPIRED");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "EXPIRED");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
 });
 
 // ---------- algFallbackByLabel ----------
@@ -403,10 +403,10 @@ test("verifyAllResponseLabels x algFallbackByLabel: merchant infer verifies the 
       algFallbackByLabel: { merchant: "infer" },
     }),
   );
-  assert.equal(results["merchant"].ok, true, JSON.stringify(results["merchant"]));
-  assert.equal(results["merchant"].alg, "ecdsa-p256-sha256");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
-  assert.equal(results["gateway"].alg, "hmac-sha256");
+  assert.equal(results["merchant"]?.ok, true, JSON.stringify(results["merchant"]));
+  assert.equal(results["merchant"]?.alg, "ecdsa-p256-sha256");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["gateway"]?.alg, "hmac-sha256");
 });
 
 test("verifyAllResponseLabels x algFallbackByLabel: without the map the alg-less merchant fails while the gateway still verifies", () => {
@@ -426,9 +426,9 @@ test("verifyAllResponseLabels x algFallbackByLabel: without the map the alg-less
   // P-256 merchant is SIGNATURE_MISMATCH, the secret-key gateway is
   // VERIFICATION_ERROR, because ed25519-verify against a secret key
   // throws a shape error instead of returning false).
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
 });
 
 // ---------- candidateKeysByLabel ----------
@@ -443,8 +443,8 @@ test("verifyAllResponseLabels x candidateKeysByLabel: merchant and gateway each 
       },
     }),
   );
-  assert.equal(results["merchant"].ok, true, JSON.stringify(results["merchant"]));
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["merchant"]?.ok, true, JSON.stringify(results["merchant"]));
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
 });
 
 test("verifyAllResponseLabels x candidateKeysByLabel: gateway still verifies with the old secret during rotation, a wrong secret fails only the gateway", () => {
@@ -457,8 +457,8 @@ test("verifyAllResponseLabels x candidateKeysByLabel: gateway still verifies wit
       },
     }),
   );
-  assert.equal(rotated["merchant"].ok, true, JSON.stringify(rotated["merchant"]));
-  assert.equal(rotated["gateway"].ok, true, JSON.stringify(rotated["gateway"]));
+  assert.equal(rotated["merchant"]?.ok, true, JSON.stringify(rotated["merchant"]));
+  assert.equal(rotated["gateway"]?.ok, true, JSON.stringify(rotated["gateway"]));
 
   const wrong = byLabel(
     verifyAllResponseLabels(dualSigned({ gatewaySecret: WRONG }), {
@@ -469,9 +469,9 @@ test("verifyAllResponseLabels x candidateKeysByLabel: gateway still verifies wit
       },
     }),
   );
-  assert.equal(wrong["merchant"].ok, true, JSON.stringify(wrong["merchant"]));
-  assert.equal(wrong["gateway"].ok, false);
-  assert.equal(wrong["gateway"].code, "SIGNATURE_MISMATCH");
+  assert.equal(wrong["merchant"]?.ok, true, JSON.stringify(wrong["merchant"]));
+  assert.equal(wrong["gateway"]?.ok, false);
+  assert.equal(wrong["gateway"]?.code, "SIGNATURE_MISMATCH");
 });
 
 // ---------- allowedAlgsByLabel ----------
@@ -487,10 +487,10 @@ test("verifyAllResponseLabels x allowedAlgsByLabel: merchant outside its whiteli
       },
     }),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "ALG_NOT_ALLOWED");
-  assert.equal(results["merchant"].alg, "ed25519");
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "ALG_NOT_ALLOWED");
+  assert.equal(results["merchant"]?.alg, "ed25519");
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
 });
 
 test("verifyAllResponseLabels x allowedAlgsByLabel: matching per-label whitelists verify both labels", () => {

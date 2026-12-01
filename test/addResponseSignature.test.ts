@@ -147,8 +147,8 @@ test("verifyAllLabels x fromNodeResponse: a dual-signed response verifies both l
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(r.coveredComponents?.includes("@status"));
   }
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].keyId, "gateway-key-7");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.keyId, "gateway-key-7");
 });
 
 test("verifyAllLabels x fromNodeResponse: a real loopback server dual-signs a response; http.get client verifies both labels", async () => {
@@ -331,7 +331,7 @@ test("a tampered gateway signature does not affect the merchant label", () => {
     ...dual,
     headers: {
       ...dual.headers,
-      signature: dual.headers["signature"].replace(
+      signature: dual.headers["signature"]!.replace(
         /((?:^|,)\s*gateway\s*=:)([A-Za-z0-9+/])/,
         (_m, prefix: string, p1: string) =>
           `${prefix}${p1 === "A" ? "B" : "A"}`,
@@ -343,9 +343,9 @@ test("a tampered gateway signature does not affect the merchant label", () => {
     keys: keys(),
     requiredComponents: ["@status"],
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("@status-covered double signing round-trips without a body; tampering the status fails both labels", () => {
@@ -408,7 +408,7 @@ test("the input response is not mutated", () => {
 
 test("wire shape: labels in order, content-digest stable", () => {
   const { dual, merchantSigned } = merchantThenGateway();
-  assert.deepEqual(listSignatureLabels(dual.headers["signature-input"]), [
+  assert.deepEqual(listSignatureLabels(dual.headers["signature-input"]!), [
     "merchant",
     "gateway",
   ]);

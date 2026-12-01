@@ -132,12 +132,12 @@ test("keyResolvers x requireNonceByLabel: nonce-carrying merchant through the ro
   const results = verifyAllLabels(dual, dualOpts());
   assert.equal(results.length, 2);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-2");
-  assert.equal(by["merchant"].nonce, "merchant-nonce-1");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].keyId, "gateway-key-1");
-  assert.equal(by["gateway"].nonce, undefined);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-2");
+  assert.equal(by["merchant"]?.nonce, "merchant-nonce-1");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.keyId, "gateway-key-1");
+  assert.equal(by["gateway"]?.nonce, undefined);
 });
 
 test("keyResolvers x requireNonceByLabel: merchant signed with the old rotation key still passes when it carries a nonce", () => {
@@ -150,10 +150,10 @@ test("keyResolvers x requireNonceByLabel: merchant signed with the old rotation 
   );
   const results = verifyAllLabels(dual, dualOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-1");
-  assert.equal(by["merchant"].nonce, "merchant-nonce-2");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-1");
+  assert.equal(by["merchant"]?.nonce, "merchant-nonce-2");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x requireNonceByLabel: nonce-less merchant fails MISSING_NONCE, gateway unaffected", () => {
@@ -165,9 +165,9 @@ test("keyResolvers x requireNonceByLabel: nonce-less merchant fails MISSING_NONC
   );
   const results = verifyAllLabels(dual, dualOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x requireNonceByLabel: merchant key rotated out fails KEY_RESOLUTION_FAILED, gateway unaffected", () => {
@@ -180,9 +180,9 @@ test("keyResolvers x requireNonceByLabel: merchant key rotated out fails KEY_RES
   );
   const results = verifyAllLabels(dual, dualOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x requireNonceByLabel: unresolvable AND nonce-less merchant reports KEY_RESOLUTION_FAILED, not MISSING_NONCE", () => {
@@ -194,9 +194,9 @@ test("keyResolvers x requireNonceByLabel: unresolvable AND nonce-less merchant r
   );
   const results = verifyAllLabels(dual, dualOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x requireNonceByLabel: forged nonce-less merchant reports SIGNATURE_MISMATCH, not MISSING_NONCE", () => {
@@ -218,9 +218,9 @@ test("keyResolvers x requireNonceByLabel: forged nonce-less merchant reports SIG
   };
   const results = verifyAllLabels(forged, dualOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("keyResolvers x requireNonceByLabel: a nonce on the gateway is tolerated, not rejected, when it is not required", () => {
@@ -232,9 +232,9 @@ test("keyResolvers x requireNonceByLabel: a nonce on the gateway is tolerated, n
   );
   const results = verifyAllLabels(dual, dualOpts());
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].nonce, "gateway-nonce-1");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.nonce, "gateway-nonce-1");
 });
 
 test("keyResolvers x requireNonceByLabel: a non-function resolver entry throws a configuration error naming the label", () => {

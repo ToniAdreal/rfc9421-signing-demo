@@ -156,7 +156,7 @@ test("flipping one byte in a Uint8Array body fails with BODY_DIGEST_MISMATCH", (
   const u8 = new TextEncoder().encode(BODY);
   const signed = sign(u8);
   const tampered = new Uint8Array(u8);
-  tampered[2] ^= 0x01;
+  tampered[2]! ^= 0x01;
   const res = verify({ ...signed, body: tampered });
   assert.equal(res.ok, false);
   assert.equal(res.code, "BODY_DIGEST_MISMATCH");
@@ -235,7 +235,7 @@ test("legacy Digest binding verifies a Uint8Array body and rejects a tampered on
   const signed = signedWithLegacyDigestHeader(u8, digest(u8, "sha-256"));
   assert.equal(verify(signed).ok, true, JSON.stringify(verify(signed)));
   const tampered = new Uint8Array(u8);
-  tampered[0] ^= 0x01;
+  tampered[0]! ^= 0x01;
   const res = verify({ ...signed, body: tampered });
   assert.equal(res.ok, false);
   assert.equal(res.code, "BODY_DIGEST_MISMATCH");

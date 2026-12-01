@@ -118,10 +118,10 @@ test("requireNonceByLabel: merchant required, gateway not — independent per-la
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].nonce, "gateway-nonce-1");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.nonce, "gateway-nonce-1");
 });
 
 test("requireNonceByLabel: a mapped true overrides a global false", () => {
@@ -142,9 +142,9 @@ test("requireNonceByLabel: a mapped true overrides a global false", () => {
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("requireNonceByLabel: a mapped false relaxes a global true for that label only", () => {
@@ -165,9 +165,9 @@ test("requireNonceByLabel: a mapped false relaxes a global true for that label o
     requireNonceByLabel: { merchant: false },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_NONCE");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_NONCE");
 });
 
 test("requireNonceByLabel: an empty-string nonce counts as missing for the mapped label", () => {
@@ -187,9 +187,9 @@ test("requireNonceByLabel: an empty-string nonce counts as missing for the mappe
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("requireNonceByLabel: a mapped-true label carrying a nonce passes", () => {
@@ -205,9 +205,9 @@ test("requireNonceByLabel: a mapped-true label carrying a nonce passes", () => {
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].nonce, "merchant-nonce-1");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.nonce, "merchant-nonce-1");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 // ---------- fallback to the global flag ----------
@@ -229,8 +229,8 @@ test("map absent entirely: the global flag decides every label", () => {
     requireNonce: true,
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].code, "MISSING_NONCE");
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.code, "MISSING_NONCE");
 });
 
 // ---------- validation ----------
@@ -298,9 +298,9 @@ test("requireNonceByLabel: a forgery is reported as SIGNATURE_MISMATCH, not MISS
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("verifyRequestOrThrow: the global requirement still throws VerifyError with a stable code", () => {
@@ -337,8 +337,8 @@ test("map entries for labels absent from the request are ignored", () => {
     requireNonceByLabel: { unknown: true },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 // ---------- replay-cache orthogonality (cf. #532) ----------
@@ -362,8 +362,8 @@ test("existence and replay stay separate: a MISSING_NONCE label never reaches th
     requireNonceByLabel: { merchant: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
   // Only the gateway nonce was recorded: the missing-nonce failure
   // happened before the cache query, so it polluted nothing.
   assert.equal(cache.stats().size, 1);
@@ -390,8 +390,8 @@ test("existence and replay stay separate: a shared nonce under different keyids 
   // since backlog #1412 scopes replay entries by keyid, the shared
   // nonce string no longer makes the gateway label replay: the two
   // signers ("merchant" / "gateway" keyids) record separate entries.
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, true);
   assert.equal(cache.stats().size, 2);
 });
 
@@ -426,11 +426,11 @@ test("existence and replay stay separate: a shared nonce under the SAME keyid st
     requireNonceByLabel: { merchant: true, gateway: true },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
   // The existence requirement passed for the gateway label too (it
   // carries a nonce); the shared keyid scope is what rejects it, not
   // the existence map.
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "NONCE_REPLAY");
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "NONCE_REPLAY");
   assert.equal(cache.stats().size, 1);
 });

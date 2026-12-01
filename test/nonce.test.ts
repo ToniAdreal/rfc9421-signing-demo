@@ -22,7 +22,7 @@ test("ed25519 nonce round-trip returns the nonce", () => {
       nonce: "replay-id-1",
     },
   );
-  assert.match(signed.headers["signature-input"], /;nonce="replay-id-1"/);
+  assert.match(signed.headers["signature-input"]!, /;nonce="replay-id-1"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.nonce, "replay-id-1");
@@ -51,7 +51,7 @@ test("missing nonce verifies fine and result.nonce is undefined", () => {
     { method: "GET", url: "https://api.example.com/v1/status", headers: {} },
     { keyId: "k", alg: "ed25519", key: privateKey, created: CREATED },
   );
-  assert.ok(!/nonce=/.test(signed.headers["signature-input"]));
+  assert.ok(!/nonce=/.test(signed.headers["signature-input"]!));
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.nonce, undefined);
@@ -73,7 +73,7 @@ test("tampered nonce fails with SIGNATURE_MISMATCH (nonce is signed)", () => {
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         'nonce="original"',
         'nonce="forged"',
       ),
@@ -99,7 +99,7 @@ test("nonce survives quoting round-trip", () => {
       nonce: tricky,
     },
   );
-  assert.match(signed.headers["signature-input"], /;nonce="a\\"b\\\\c d"/);
+  assert.match(signed.headers["signature-input"]!, /;nonce="a\\"b\\\\c d"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.nonce, tricky);
@@ -137,7 +137,7 @@ test("VerifyError carries nonce on failure", () => {
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         'nonce="err-nonce"',
         'nonce="evil"',
       ),
@@ -182,7 +182,7 @@ test("normal nonce path is unaffected by the empty-string guard", () => {
       nonce: "guard-regression",
     },
   );
-  assert.match(signed.headers["signature-input"], /;nonce="guard-regression"/);
+  assert.match(signed.headers["signature-input"]!, /;nonce="guard-regression"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.nonce, "guard-regression");
@@ -194,7 +194,7 @@ test("nonce-less path is unaffected by the empty-string guard", () => {
     { method: "GET", url: "https://api.example.com/v1/status", headers: {} },
     { keyId: "k", alg: "ed25519", key: privateKey, created: CREATED },
   );
-  assert.ok(!/nonce=/.test(signed.headers["signature-input"]));
+  assert.ok(!/nonce=/.test(signed.headers["signature-input"]!));
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.nonce, undefined);

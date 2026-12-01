@@ -23,11 +23,11 @@ test("ed25519 round-trip with body", () => {
   );
 
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^sig1=\("@method" "@authority" "@path" "content-digest"\);created=1700000000;keyid="test-ed25519";alg="ed25519"$/,
   );
-  assert.ok(signed.headers["content-digest"].startsWith("sha-512=:"));
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.ok(signed.headers["content-digest"]!.startsWith("sha-512=:"));
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -47,7 +47,7 @@ test("hmac-sha256 round-trip without body", () => {
   );
 
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^sig1=\("@method" "@authority" "@path"\);created=1700000000;keyid="test-hmac";alg="hmac-sha256"$/,
   );
   assert.ok(!("content-digest" in signed.headers));
@@ -68,7 +68,7 @@ test("expires parameter is enforced on the wire", () => {
       expires: CREATED + 300,
     },
   );
-  assert.match(signed.headers["signature-input"], /;expires=1700000300/);
+  assert.match(signed.headers["signature-input"]!, /;expires=1700000300/);
   assert.equal(
     verifyRequest(signed, { key: publicKey, now: CREATED + 60 }).ok,
     true,

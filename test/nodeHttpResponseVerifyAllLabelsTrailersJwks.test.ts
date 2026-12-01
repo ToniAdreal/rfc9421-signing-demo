@@ -179,15 +179,15 @@ test("verifyAllLabels x fromNodeResponse x trailers x JwksKeyStore: a dual-signe
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.ok(results[0].coveredComponents?.includes("@status"));
-  assert.ok(results[0].coveredComponents?.includes("x-checksum;tr"));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.equal(results[1].keyId, "gateway-key-1");
-  assert.ok(results[1].coveredComponents?.includes("@status"));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.ok(results[0]?.coveredComponents?.includes("@status"));
+  assert.ok(results[0]?.coveredComponents?.includes("x-checksum;tr"));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.equal(results[1]?.keyId, "gateway-key-1");
+  assert.ok(results[1]?.coveredComponents?.includes("@status"));
   assert.equal(
-    results[1].coveredComponents?.includes("x-checksum;tr"),
+    results[1]?.coveredComponents?.includes("x-checksum;tr"),
     false,
     "the gateway label must not claim trailer coverage",
   );
@@ -203,11 +203,11 @@ test("verifyAllLabels x fromNodeResponse x trailers x JwksKeyStore: a tampered t
     keyResolvers: resolvers({ merchantStore, gatewayStore }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeResponse x trailers x JwksKeyStore: after a rotation retires a kid, only that label fails and the other still verifies through the adapter", async () => {
@@ -247,12 +247,12 @@ test("verifyAllLabels x fromNodeResponse x trailers x JwksKeyStore: after a rota
     keyResolvers: resolvers({ merchantStore, gatewayStore }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeResponse x trailers x JwksKeyStore: rawTrailers verify both labels end to end", () => {

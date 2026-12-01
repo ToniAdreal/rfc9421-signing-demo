@@ -32,7 +32,7 @@ function baseRequest() {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -67,10 +67,10 @@ function tamperLabel(signed: SignedHttpRequest, label: string): SignedHttpReques
   const parts = field.split(", ");
   const idx = parts.findIndex((p) => p.startsWith(`${label}=:`));
   assert.notEqual(idx, -1, `label ${label} present`);
-  const match = new RegExp(`^${label}=:([A-Za-z0-9+/=]+):$`).exec(parts[idx]);
+  const match = new RegExp(`^${label}=:([A-Za-z0-9+/=]+):$`).exec(parts[idx]!);
   assert.ok(match, "signature part shape");
-  const bytes = Buffer.from(match[1], "base64");
-  bytes[bytes.length - 1] ^= 0xff;
+  const bytes = Buffer.from(match[1]!, "base64");
+  bytes[bytes.length - 1]! ^= 0xff;
   parts[idx] = `${label}=:${bytes.toString("base64")}:`;
   return {
     ...signed,
@@ -97,10 +97,10 @@ test("verifyAllLabelsAsync: dual label round-trip through one global async resol
     now: NOW,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].label, "gateway");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
 });
 
 test("verifyAllLabelsAsync: per-label async resolvers resolve independently", async () => {
@@ -148,13 +148,13 @@ test("verifyAllLabelsAsync: one label's resolver throwing fails only that label,
     },
     now: NOW,
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "VERIFICATION_ERROR");
-  assert.equal(results[0].label, "merchant");
-  assert.ok(!results[0].reason?.includes("merchant-vault-down"));
-  assert.ok(!results[0].reason?.includes("bearer xyz"));
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].label, "gateway");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "VERIFICATION_ERROR");
+  assert.equal(results[0]?.label, "merchant");
+  assert.ok(!results[0]?.reason?.includes("merchant-vault-down"));
+  assert.ok(!results[0]?.reason?.includes("bearer xyz"));
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
 });
 
 test("verifyAllLabelsAsync: unknown keyid on one label fails only that label", async () => {
@@ -171,9 +171,9 @@ test("verifyAllLabelsAsync: unknown keyid on one label fails only that label", a
     },
     now: NOW,
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("verifyAllLabelsAsync: one tampered label fails with SIGNATURE_MISMATCH, the other still verifies", async () => {
@@ -194,9 +194,9 @@ test("verifyAllLabelsAsync: one tampered label fails with SIGNATURE_MISMATCH, th
     },
     now: NOW,
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabelsAsync: synchronous resolvers still work (assignable to the async slots)", async () => {
@@ -249,11 +249,11 @@ test("verifyAllLabelsAsync: requiredLabels appends a synthetic failure for a str
     now: NOW,
   });
   assert.equal(results.length, 3);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
-  assert.equal(results[2].ok, false);
-  assert.equal(results[2].code, "MISSING_REQUIRED_LABEL");
-  assert.equal(results[2].label, "auditor");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[2]?.ok, false);
+  assert.equal(results[2]?.code, "MISSING_REQUIRED_LABEL");
+  assert.equal(results[2]?.label, "auditor");
 });
 
 test("verifyAllLabelsAsync: unsigned request with requiredLabels reports synthetic failures", async () => {
@@ -299,9 +299,9 @@ test("verifyAllLabelsAsync: per-label replay stores partition the same nonce; a 
     maxSignatureAgeSec: 60,
     now: NOW,
   });
-  assert.equal(shared[0].ok, true);
-  assert.equal(shared[1].ok, false);
-  assert.equal(shared[1].code, "NONCE_REPLAY");
+  assert.equal(shared[0]?.ok, true);
+  assert.equal(shared[1]?.ok, false);
+  assert.equal(shared[1]?.code, "NONCE_REPLAY");
 });
 
 test("verifyAllLabelsAsync: sync/async parity — identical per-label verdicts for the same request", async () => {
@@ -387,11 +387,11 @@ test("verifyAllLabelsOrThrowAsync: one tampered label throws the first failure w
       // The bad gateway signature never hides the merchant label
       // that verified: the full per-label array rides on the error.
       assert.equal(err.verifyResults?.length, 2);
-      assert.equal(err.verifyResults?.[0].label, "merchant");
-      assert.equal(err.verifyResults?.[0].ok, true);
-      assert.equal(err.verifyResults?.[1].label, "gateway");
-      assert.equal(err.verifyResults?.[1].ok, false);
-      assert.equal(err.verifyResults?.[1].code, "SIGNATURE_MISMATCH");
+      assert.equal(err.verifyResults?.[0]?.label, "merchant");
+      assert.equal(err.verifyResults?.[0]?.ok, true);
+      assert.equal(err.verifyResults?.[1]?.label, "gateway");
+      assert.equal(err.verifyResults?.[1]?.ok, false);
+      assert.equal(err.verifyResults?.[1]?.code, "SIGNATURE_MISMATCH");
       return true;
     },
   );
@@ -409,8 +409,8 @@ test("verifyAllLabelsOrThrowAsync: one tampered label throws the first failure w
   attached.push({ label: "forged", ok: true });
   const fresh = await verifyAllLabelsAsync(tampered, opts);
   assert.equal(fresh.length, 2);
-  assert.equal(fresh[0].ok, true);
-  assert.equal(fresh[1].ok, false);
+  assert.equal(fresh[0]?.ok, true);
+  assert.equal(fresh[1]?.ok, false);
 });
 
 test("verifyAllLabelsOrThrowAsync: missing required label throws MISSING_REQUIRED_LABEL", async () => {

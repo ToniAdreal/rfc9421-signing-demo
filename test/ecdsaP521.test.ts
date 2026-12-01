@@ -47,11 +47,11 @@ test("ecdsa-p521-sha512 round-trip with body", () => {
   const { publicKey, signed } = signP521(BODY);
 
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /;alg="ecdsa-p521-sha512"$/,
   );
-  assert.ok(signed.headers["content-digest"].startsWith("sha-512=:"));
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.ok(signed.headers["content-digest"]!.startsWith("sha-512=:"));
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -62,7 +62,7 @@ test("ecdsa-p521-sha512 round-trip with body", () => {
 test("signature-input serializes the alg parameter verbatim", () => {
   const { signed } = signP521(BODY);
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^sig1=\("@method" "@authority" "@path" "content-digest"\);created=1700000000;keyid="test-p521";alg="ecdsa-p521-sha512"$/,
   );
 });
@@ -70,7 +70,7 @@ test("signature-input serializes the alg parameter verbatim", () => {
 test("new ecdsa-p521-sha512 signatures are the 132-octet raw r||s form of RFC 9421 §3.3.6", () => {
   const { publicKey, signed } = signP521(BODY);
   const raw = Buffer.from(
-    signed.headers["signature"].slice("sig1=:".length, -1),
+    signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   // §3.3.6: r and s each padded to 66 octets — never a DER value, whose
@@ -154,7 +154,7 @@ test("a P-384 signature re-labelled as ecdsa-p521-sha512 fails with SIGNATURE_MI
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         'alg="ecdsa-p384-sha384"',
         'alg="ecdsa-p521-sha512"',
       ),
@@ -351,8 +351,8 @@ test("verifyAllLabels verifies a mixed p521 + ed25519 request per label", () => 
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].alg, "ecdsa-p521-sha512");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "ed25519");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.alg, "ecdsa-p521-sha512");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "ed25519");
 });

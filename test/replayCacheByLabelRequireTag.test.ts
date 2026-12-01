@@ -135,14 +135,14 @@ test("replayCacheByLabel x requireTagByLabel: tagged first-seen nonce passes bot
   const req = dual("shared-nonce-1", "shared-nonce-1", TAG);
 
   const first = byLabel(verifyAllLabels(req, opts));
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["merchant"].nonce, "shared-nonce-1");
-  assert.equal(first["merchant"].tag, TAG);
-  assert.equal(first["gateway"].ok, true);
-  assert.equal(first["gateway"].nonce, "shared-nonce-1");
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["merchant"]?.nonce, "shared-nonce-1");
+  assert.equal(first["merchant"]?.tag, TAG);
+  assert.equal(first["gateway"]?.ok, true);
+  assert.equal(first["gateway"]?.nonce, "shared-nonce-1");
   // The gateway label carries no tag and no store, so it echoes no
   // tag and records nothing; only the merchant nonce is warehoused.
-  assert.equal(first["gateway"].tag, undefined);
+  assert.equal(first["gateway"]?.tag, undefined);
   assert.equal(merchantCache.size, 1);
 
   for (let i = 0; i < 2; i++) {
@@ -150,16 +150,16 @@ test("replayCacheByLabel x requireTagByLabel: tagged first-seen nonce passes bot
     // The replayed merchant signature still carries its tag, so the
     // tag-existence check passes and the verdict comes from the
     // cache — a complete tag does not rescue a seen nonce.
-    assert.equal(again["merchant"].ok, false);
-    assert.equal(again["merchant"].code, "NONCE_REPLAY");
+    assert.equal(again["merchant"]?.ok, false);
+    assert.equal(again["merchant"]?.code, "NONCE_REPLAY");
     assert.equal(
-      again["merchant"].reason,
+      again["merchant"]?.reason,
       'nonce replay detected: "shared-nonce-1" was already seen',
     );
     // The gateway label is neither required to carry a tag nor
     // replay-checked, so repeating the same nonce is not a failure
     // for it — the merchant's requirement and store do not leak.
-    assert.equal(again["gateway"].ok, true);
+    assert.equal(again["gateway"]?.ok, true);
   }
   assert.equal(merchantCache.size, 1);
 });
@@ -173,13 +173,13 @@ test("replayCacheByLabel x requireTagByLabel: a tag-less merchant reports MISSIN
   // cached by nobody — passes.
   for (let i = 0; i < 2; i++) {
     const results = byLabel(verifyAllLabels(dual("fresh-nonce-1", "fresh-nonce-1"), opts));
-    assert.equal(results["merchant"].ok, false);
-    assert.equal(results["merchant"].code, "MISSING_TAG");
+    assert.equal(results["merchant"]?.ok, false);
+    assert.equal(results["merchant"]?.code, "MISSING_TAG");
     assert.equal(
-      results["merchant"].reason,
+      results["merchant"]?.reason,
       "signature carries no `tag` but requireTag is set",
     );
-    assert.equal(results["gateway"].ok, true);
+    assert.equal(results["gateway"]?.ok, true);
   }
   // The existence failure happened before the cache query, so the
   // store is still empty: a missing tag is not a recorded nonce,
@@ -191,17 +191,17 @@ test("replayCacheByLabel x requireTagByLabel: a tag-less merchant reports MISSIN
   // The same nonce, now carrying its tag, passes: the earlier
   // tag failures consumed nothing and blocked nothing.
   const valid = byLabel(verifyAllLabels(dual("fresh-nonce-1", "fresh-nonce-1", TAG), opts));
-  assert.equal(valid["merchant"].ok, true);
-  assert.equal(valid["merchant"].tag, TAG);
-  assert.equal(valid["gateway"].ok, true);
+  assert.equal(valid["merchant"]?.ok, true);
+  assert.equal(valid["merchant"]?.tag, TAG);
+  assert.equal(valid["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 
   // And only now does the merchant replay: the gateway's repeated
   // tag-less presentations still pass alongside it.
   const replay = byLabel(verifyAllLabels(dual("fresh-nonce-1", "fresh-nonce-1", TAG), opts));
-  assert.equal(replay["merchant"].ok, false);
-  assert.equal(replay["merchant"].code, "NONCE_REPLAY");
-  assert.equal(replay["gateway"].ok, true);
+  assert.equal(replay["merchant"]?.ok, false);
+  assert.equal(replay["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(replay["gateway"]?.ok, true);
 });
 
 test("replayCacheByLabel x requireTagByLabel: an empty-string tag counts as missing, not as a replay, and leaves no cache trace", () => {
@@ -213,16 +213,16 @@ test("replayCacheByLabel x requireTagByLabel: an empty-string tag counts as miss
     signLabel("gateway", gateway, "gateway-nonce-1"),
   );
   const results = byLabel(verifyAllLabels(merged, opts));
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "MISSING_TAG");
-  assert.equal(results["gateway"].ok, true);
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "MISSING_TAG");
+  assert.equal(results["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
 
   // The empty tag left no trace: the same nonce with a real tag
   // afterwards passes.
   const valid = byLabel(verifyAllLabels(dual("after-empty-1", "gateway-nonce-1", TAG), opts));
-  assert.equal(valid["merchant"].ok, true);
-  assert.equal(valid["gateway"].ok, true);
+  assert.equal(valid["merchant"]?.ok, true);
+  assert.equal(valid["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 });
 
@@ -233,8 +233,8 @@ test("replayCacheByLabel x requireTagByLabel: the gateway reusing the merchant's
   // The merchant records "shared-nonce-1" with its tag; the gateway
   // presents the same nonce tag-less in the same request and passes.
   const first = byLabel(verifyAllLabels(dual("shared-nonce-1", "shared-nonce-1", TAG), opts));
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 
   // The gateway keeps presenting that nonce, tag-less, request
@@ -245,8 +245,8 @@ test("replayCacheByLabel x requireTagByLabel: the gateway reusing the merchant's
     const results = byLabel(
       verifyAllLabels(dual(merchantNonce, "shared-nonce-1", TAG), opts),
     );
-    assert.equal(results["merchant"].ok, true);
-    assert.equal(results["gateway"].ok, true);
+    assert.equal(results["merchant"]?.ok, true);
+    assert.equal(results["gateway"]?.ok, true);
   }
   // Only merchant presentations entered the merchant store: the
   // initial nonce plus the two fresh ones.
@@ -255,9 +255,9 @@ test("replayCacheByLabel x requireTagByLabel: the gateway reusing the merchant's
   const merchantReplay = byLabel(
     verifyAllLabels(dual("shared-nonce-1", "shared-nonce-1", TAG), opts),
   );
-  assert.equal(merchantReplay["merchant"].ok, false);
-  assert.equal(merchantReplay["merchant"].code, "NONCE_REPLAY");
-  assert.equal(merchantReplay["gateway"].ok, true);
+  assert.equal(merchantReplay["merchant"]?.ok, false);
+  assert.equal(merchantReplay["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(merchantReplay["gateway"]?.ok, true);
 });
 
 test("replayCacheByLabel x requireTagByLabel: the gateway's nonce reuse never pollutes the merchant store", () => {
@@ -269,8 +269,8 @@ test("replayCacheByLabel x requireTagByLabel: the gateway's nonce reuse never po
   const first = byLabel(
     verifyAllLabels(dual("merchant-first-1", "gateway-shared-1", TAG), opts),
   );
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 
   // Now the merchant presents "gateway-shared-1" for the first time,
@@ -281,16 +281,16 @@ test("replayCacheByLabel x requireTagByLabel: the gateway's nonce reuse never po
   const second = byLabel(
     verifyAllLabels(dual("gateway-shared-1", "gateway-shared-1", TAG), opts),
   );
-  assert.equal(second["merchant"].ok, true);
-  assert.equal(second["gateway"].ok, true);
+  assert.equal(second["merchant"]?.ok, true);
+  assert.equal(second["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 2);
 
   const third = byLabel(
     verifyAllLabels(dual("gateway-shared-1", "gateway-shared-1", TAG), opts),
   );
-  assert.equal(third["merchant"].ok, false);
-  assert.equal(third["merchant"].code, "NONCE_REPLAY");
-  assert.equal(third["gateway"].ok, true);
+  assert.equal(third["merchant"]?.ok, false);
+  assert.equal(third["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(third["gateway"]?.ok, true);
 });
 
 test("replayCacheByLabel x requireTagByLabel: a forgery beats both checks and pollutes neither outcome", () => {
@@ -307,9 +307,9 @@ test("replayCacheByLabel x requireTagByLabel: a forgery beats both checks and po
     signLabel("gateway", gateway, "forgery-nonce-1"),
   );
   const forgedResults = byLabel(verifyAllLabels(forged, opts));
-  assert.equal(forgedResults["merchant"].ok, false);
-  assert.equal(forgedResults["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(forgedResults["gateway"].ok, true);
+  assert.equal(forgedResults["merchant"]?.ok, false);
+  assert.equal(forgedResults["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(forgedResults["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
 
   // Forged merchant signature carrying a nonce but no tag at all:
@@ -320,9 +320,9 @@ test("replayCacheByLabel x requireTagByLabel: a forgery beats both checks and po
     signLabel("gateway", gateway, "forgery-nonce-1"),
   );
   const forgedNoTagResults = byLabel(verifyAllLabels(forgedNoTag, opts));
-  assert.equal(forgedNoTagResults["merchant"].ok, false);
-  assert.equal(forgedNoTagResults["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(forgedNoTagResults["gateway"].ok, true);
+  assert.equal(forgedNoTagResults["merchant"]?.ok, false);
+  assert.equal(forgedNoTagResults["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(forgedNoTagResults["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
 
   // The correctly signed merchant nonce passes afterwards: neither
@@ -330,7 +330,7 @@ test("replayCacheByLabel x requireTagByLabel: a forgery beats both checks and po
   const genuine = byLabel(
     verifyAllLabels(dual("forgery-nonce-1", "forgery-nonce-1", TAG), opts),
   );
-  assert.equal(genuine["merchant"].ok, true);
-  assert.equal(genuine["gateway"].ok, true);
+  assert.equal(genuine["merchant"]?.ok, true);
+  assert.equal(genuine["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 });

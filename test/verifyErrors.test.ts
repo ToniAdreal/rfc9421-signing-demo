@@ -48,12 +48,12 @@ function strip(signed: SignedHttpRequest, header: string): SignedHttpRequest {
 
 /** Flip a byte in the signature value so the cryptography genuinely fails. */
 function tamperSignature(signed: SignedHttpRequest): SignedHttpRequest {
-  const sigHeader = signed.headers["signature"];
+  const sigHeader = signed.headers["signature"]!;
   const tamperedSig = sigHeader.replace(
     /:([A-Za-z0-9+/=]+):/,
     (_m, b64: string) => {
       const buf = Buffer.from(b64, "base64");
-      buf[0] ^= 0xff;
+      buf[0]! ^= 0xff;
       return `:${buf.toString("base64")}:`;
     },
   );
@@ -140,7 +140,7 @@ const cases: Array<{
           ...signed,
           headers: {
             ...signed.headers,
-            "signature-input": signed.headers["signature-input"].replace(
+            "signature-input": signed.headers["signature-input"]!.replace(
               'alg="ed25519"',
               'alg="ed448"',
             ),

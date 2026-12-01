@@ -186,15 +186,15 @@ test("verifyAllLabels x fromNodeRequest x JwksKeyStore: a dual-signed request ve
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.ok(results[0].coveredComponents?.includes("@method"));
-  assert.ok(results[0].coveredComponents?.includes("x-event-type"));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.equal(results[1].keyId, "gateway-key-1");
-  assert.ok(results[1].coveredComponents?.includes("@method"));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.ok(results[0]?.coveredComponents?.includes("@method"));
+  assert.ok(results[0]?.coveredComponents?.includes("x-event-type"));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.equal(results[1]?.keyId, "gateway-key-1");
+  assert.ok(results[1]?.coveredComponents?.includes("@method"));
   assert.equal(
-    results[1].coveredComponents?.includes("x-event-type"),
+    results[1]?.coveredComponents?.includes("x-event-type"),
     false,
     "the gateway label must not claim business-header coverage",
   );
@@ -234,12 +234,12 @@ test("verifyAllLabels x fromNodeRequest x JwksKeyStore: after a rotation retires
     keyResolvers: resolvers({ merchantStore, gatewayStore }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeRequest x JwksKeyStore: a mismatched store key fails only that label, the other still verifies", () => {
@@ -262,11 +262,11 @@ test("verifyAllLabels x fromNodeRequest x JwksKeyStore: a mismatched store key f
     }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeRequest x JwksKeyStore: a tampered covered business header fails only the covering label", () => {
@@ -279,9 +279,9 @@ test("verifyAllLabels x fromNodeRequest x JwksKeyStore: a tampered covered busin
     keyResolvers: resolvers({ merchantStore, gatewayStore }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_MISMATCH");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });

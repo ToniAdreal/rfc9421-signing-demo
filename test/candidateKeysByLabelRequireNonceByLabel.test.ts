@@ -102,11 +102,11 @@ test("candidateKeysByLabel x requireNonceByLabel: rotated merchant key with a no
   const results = verifyAllLabels(dual, OPTS);
   assert.equal(results.length, 2);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].nonce, NONCE);
-  assert.equal(by["merchant"].keyId, "merchant-key-new");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].nonce, undefined);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.nonce, NONCE);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-new");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.nonce, undefined);
 });
 
 test("candidateKeysByLabel x requireNonceByLabel: nonce-less merchant with a valid rotated key fails MISSING_NONCE, not a key error", () => {
@@ -120,9 +120,9 @@ test("candidateKeysByLabel x requireNonceByLabel: nonce-less merchant with a val
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireNonceByLabel: merchant old key with a nonce still verifies inside the rotation window", () => {
@@ -132,10 +132,10 @@ test("candidateKeysByLabel x requireNonceByLabel: merchant old key with a nonce 
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-old");
-  assert.equal(by["merchant"].nonce, NONCE);
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-old");
+  assert.equal(by["merchant"]?.nonce, NONCE);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireNonceByLabel: a key removed from the rotation list reports SIGNATURE_MISMATCH even with a nonce present", () => {
@@ -152,9 +152,9 @@ test("candidateKeysByLabel x requireNonceByLabel: a key removed from the rotatio
     candidateKeysByLabel: { merchant: [merchantNew.publicKey] },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireNonceByLabel: a forged nonce-less merchant signature reports SIGNATURE_MISMATCH, not MISSING_NONCE", () => {
@@ -169,9 +169,9 @@ test("candidateKeysByLabel x requireNonceByLabel: a forged nonce-less merchant s
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireNonceByLabel: global true plus a mapped-false gateway leaves only the merchant checked", () => {
@@ -194,7 +194,7 @@ test("candidateKeysByLabel x requireNonceByLabel: global true plus a mapped-fals
     requireNonceByLabel: { merchant: true, gateway: false },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_NONCE");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(by["gateway"]?.ok, true);
 });

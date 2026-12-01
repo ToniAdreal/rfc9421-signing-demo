@@ -224,7 +224,7 @@ test("verifyAllLabels: contradictory label fails with INVALID_TIME_WINDOW, good 
   });
   assert.equal(results.length, 2);
   const byLabel = Object.fromEntries(results.map((r) => [r.label, r]));
-  assert.equal(byLabel["gw"].ok, true);
-  assert.equal(byLabel["merchant"].ok, false);
-  assert.equal(byLabel["merchant"].code, "INVALID_TIME_WINDOW");
+  assert.equal(byLabel["gw"]?.ok, true);
+  assert.equal(byLabel["merchant"]?.ok, false);
+  assert.equal(byLabel["merchant"]?.code, "INVALID_TIME_WINDOW");
 });

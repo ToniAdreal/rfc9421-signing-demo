@@ -43,7 +43,7 @@ function mergeSignatures(
 /** Flip the first base64 character of one label's signature bytes. */
 function tamperLabel(req: SignedHttpRequest, label: string): SignedHttpRequest {
   const pattern = new RegExp(`((?:^|,)\\s*${label}\\s*=:)([A-Za-z0-9+/])`);
-  const signature = req.headers["signature"].replace(
+  const signature = req.headers["signature"]!.replace(
     pattern,
     (_m, prefix: string, p1: string) => `${prefix}${p1 === "A" ? "B" : "A"}`,
   );
@@ -80,11 +80,11 @@ test("both labels verify: returns per-label success results in wire order", () =
     ["merchant", "gateway"],
   );
   for (const r of results) assert.equal(r.ok, true);
-  assert.equal(results[0].keyId, "merchant-key");
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[0].created, CREATED);
-  assert.equal(results[1].keyId, "gateway-key");
-  assert.deepEqual(results[0].coveredComponents, ["@method", "@authority", "@path", "content-digest"]);
+  assert.equal(results[0]?.keyId, "merchant-key");
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[0]?.created, CREATED);
+  assert.equal(results[1]?.keyId, "gateway-key");
+  assert.deepEqual(results[0]?.coveredComponents, ["@method", "@authority", "@path", "content-digest"]);
 });
 
 test("one bad label throws VerifyError with that label's code and label", () => {
@@ -156,8 +156,8 @@ test("replayed nonce throws VerifyError with code NONCE_REPLAY", () => {
     maxSignatureAgeSec: 3600,
   });
   assert.equal(first.length, 1);
-  assert.equal(first[0].ok, true);
-  assert.equal(first[0].nonce, "nonce-replay-1");
+  assert.equal(first[0]?.ok, true);
+  assert.equal(first[0]?.nonce, "nonce-replay-1");
   assert.throws(
     () =>
       verifyAllLabelsOrThrow(signed, {
@@ -252,13 +252,13 @@ test("single label success returns a one-element array with the success shape", 
   });
   const results = verifyAllLabelsOrThrow(signed, { key: publicKey, now: NOW });
   assert.equal(results.length, 1);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].label, "sig1");
-  assert.equal(results[0].keyId, "k");
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[0].nonce, "nonce-single");
-  assert.equal(results[0].created, CREATED);
-  assert.equal(results[0].expires, undefined);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.label, "sig1");
+  assert.equal(results[0]?.keyId, "k");
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[0]?.nonce, "nonce-single");
+  assert.equal(results[0]?.created, CREATED);
+  assert.equal(results[0]?.expires, undefined);
 });
 
 test("malformed signature-input throws VerifyError MALFORMED_SIGNATURE_INPUT", () => {

@@ -240,11 +240,11 @@ test("verifyAllLabels inherits the verdict per label and keeps the other label v
     now: NOW,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "sig1");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "ALG_NOT_ALLOWED");
-  assert.equal(results[1].label, "sig2");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "sig1");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "ALG_NOT_ALLOWED");
+  assert.equal(results[1]?.label, "sig2");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("verifyRequestOrThrow throws a VerifyError carrying ALG_NOT_ALLOWED", () => {

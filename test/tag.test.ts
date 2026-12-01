@@ -30,7 +30,7 @@ function signEd(tag?: string) {
 
 test("ed25519 tag round-trip returns the tag", () => {
   const { publicKey, signed } = signEd(TAG);
-  assert.match(signed.headers["signature-input"], /;tag="payment-webhook-v1"/);
+  assert.match(signed.headers["signature-input"]!, /;tag="payment-webhook-v1"/);
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.tag, TAG);
@@ -49,7 +49,7 @@ test("hmac-sha256 tag round-trip returns the tag", () => {
 
 test("missing tag verifies fine and result.tag is undefined (backwards compatible)", () => {
   const { publicKey, signed } = signEd(undefined);
-  assert.ok(!/;tag=/.test(signed.headers["signature-input"]));
+  assert.ok(!/;tag=/.test(signed.headers["signature-input"]!));
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
   assert.equal(res.tag, undefined);
@@ -61,7 +61,7 @@ test("tampered tag fails with SIGNATURE_MISMATCH (tag is signed)", () => {
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         'tag="payment-webhook-v1"',
         'tag="admin-api-v1"',
       ),
@@ -195,10 +195,10 @@ test("verifyAllLabels judges expectedTag per label", () => {
     expectedTag: TAG,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "sig1");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "TAG_MISMATCH");
-  assert.equal(results[1].label, "sig2");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].tag, TAG);
+  assert.equal(results[0]?.label, "sig1");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "TAG_MISMATCH");
+  assert.equal(results[1]?.label, "sig2");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.tag, TAG);
 });

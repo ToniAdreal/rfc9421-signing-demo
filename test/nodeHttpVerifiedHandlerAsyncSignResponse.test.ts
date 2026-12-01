@@ -344,14 +344,14 @@ test("loopback: a dual-label async handler response verifies via verifyAllRespon
       },
     );
     assert.equal(results.length, 2);
-    assert.equal(results[0].ok, true);
-    assert.equal(results[0].label, "merchant");
-    assert.equal(results[0].keyId, "merchant-key");
-    assert.equal(results[0].alg, "ed25519");
-    assert.equal(results[1].ok, true);
-    assert.equal(results[1].label, "gateway");
-    assert.equal(results[1].keyId, "gateway-key");
-    assert.equal(results[1].alg, "hmac-sha256");
+    assert.equal(results[0]?.ok, true);
+    assert.equal(results[0]?.label, "merchant");
+    assert.equal(results[0]?.keyId, "merchant-key");
+    assert.equal(results[0]?.alg, "ed25519");
+    assert.equal(results[1]?.ok, true);
+    assert.equal(results[1]?.label, "gateway");
+    assert.equal(results[1]?.keyId, "gateway-key");
+    assert.equal(results[1]?.alg, "hmac-sha256");
   } finally {
     await h.close();
   }

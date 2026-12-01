@@ -173,21 +173,21 @@ test("verifyAllLabels x trailers x replayCacheByLabel: a dual-signed response ve
     "x-checksum-b": TRAILER_B_VALUE,
   });
   const results = byLabel(verifyDual(dual, caches));
-  assert.equal(results["trailer-a"].ok, true, JSON.stringify(results["trailer-a"]));
-  assert.equal(results["trailer-b"].ok, true, JSON.stringify(results["trailer-b"]));
-  assert.equal(results["trailer-a"].nonce, "nonce-793-a");
-  assert.equal(results["trailer-b"].nonce, "nonce-793-b");
-  assert.ok(results["trailer-a"].coveredComponents?.includes("@status"));
-  assert.ok(results["trailer-a"].coveredComponents?.includes("x-checksum-a;tr"));
+  assert.equal(results["trailer-a"]?.ok, true, JSON.stringify(results["trailer-a"]));
+  assert.equal(results["trailer-b"]?.ok, true, JSON.stringify(results["trailer-b"]));
+  assert.equal(results["trailer-a"]?.nonce, "nonce-793-a");
+  assert.equal(results["trailer-b"]?.nonce, "nonce-793-b");
+  assert.ok(results["trailer-a"]?.coveredComponents?.includes("@status"));
+  assert.ok(results["trailer-a"]?.coveredComponents?.includes("x-checksum-a;tr"));
   assert.equal(
-    results["trailer-a"].coveredComponents?.includes("x-checksum-b;tr"),
+    results["trailer-a"]?.coveredComponents?.includes("x-checksum-b;tr"),
     false,
     "label trailer-a must not claim the other label's trailer",
   );
-  assert.ok(results["trailer-b"].coveredComponents?.includes("@status"));
-  assert.ok(results["trailer-b"].coveredComponents?.includes("x-checksum-b;tr"));
+  assert.ok(results["trailer-b"]?.coveredComponents?.includes("@status"));
+  assert.ok(results["trailer-b"]?.coveredComponents?.includes("x-checksum-b;tr"));
   assert.equal(
-    results["trailer-b"].coveredComponents?.includes("x-checksum-a;tr"),
+    results["trailer-b"]?.coveredComponents?.includes("x-checksum-a;tr"),
     false,
     "label trailer-b must not claim the other label's trailer",
   );
@@ -201,15 +201,15 @@ test("verifyAllLabels x trailers x replayCacheByLabel: re-presenting the same du
   const caches = freshCaches();
   const dual = dualSigned("nonce-793-a", "nonce-793-b");
   const first = byLabel(verifyDual(dual, caches));
-  assert.equal(first["trailer-a"].ok, true);
-  assert.equal(first["trailer-b"].ok, true);
+  assert.equal(first["trailer-a"]?.ok, true);
+  assert.equal(first["trailer-b"]?.ok, true);
   const second = byLabel(verifyDual(dual, caches));
-  assert.equal(second["trailer-a"].ok, false);
-  assert.equal(second["trailer-a"].code, "NONCE_REPLAY");
-  assert.ok(second["trailer-a"].reason?.includes("nonce-793-a"));
-  assert.equal(second["trailer-b"].ok, false);
-  assert.equal(second["trailer-b"].code, "NONCE_REPLAY");
-  assert.ok(second["trailer-b"].reason?.includes("nonce-793-b"));
+  assert.equal(second["trailer-a"]?.ok, false);
+  assert.equal(second["trailer-a"]?.code, "NONCE_REPLAY");
+  assert.ok(second["trailer-a"]?.reason?.includes("nonce-793-a"));
+  assert.equal(second["trailer-b"]?.ok, false);
+  assert.equal(second["trailer-b"]?.code, "NONCE_REPLAY");
+  assert.ok(second["trailer-b"]?.reason?.includes("nonce-793-b"));
   // A replay hit does not double-record: each store still holds one entry.
   assert.equal(caches.aCache.size, 1);
   assert.equal(caches.bCache.size, 1);
@@ -220,18 +220,18 @@ test("verifyAllLabels x trailers x replayCacheByLabel: reusing only one label's 
   const first = byLabel(
     verifyDual(dualSigned("reuse-793-a", "first-793-b"), caches),
   );
-  assert.equal(first["trailer-a"].ok, true);
-  assert.equal(first["trailer-b"].ok, true);
+  assert.equal(first["trailer-a"]?.ok, true);
+  assert.equal(first["trailer-b"]?.ok, true);
   // A second settlement response reuses label A's nonce but mints a
   // fresh label-B nonce: only label A is a replay.
   const second = byLabel(
     verifyDual(dualSigned("reuse-793-a", "fresh-793-b"), caches),
   );
-  assert.equal(second["trailer-a"].ok, false);
-  assert.equal(second["trailer-a"].code, "NONCE_REPLAY");
-  assert.equal(second["trailer-a"].nonce, "reuse-793-a");
-  assert.equal(second["trailer-b"].ok, true, JSON.stringify(second["trailer-b"]));
-  assert.equal(second["trailer-b"].nonce, "fresh-793-b");
+  assert.equal(second["trailer-a"]?.ok, false);
+  assert.equal(second["trailer-a"]?.code, "NONCE_REPLAY");
+  assert.equal(second["trailer-a"]?.nonce, "reuse-793-a");
+  assert.equal(second["trailer-b"]?.ok, true, JSON.stringify(second["trailer-b"]));
+  assert.equal(second["trailer-b"]?.nonce, "fresh-793-b");
   assert.equal(caches.aCache.size, 1);
   assert.equal(caches.bCache.size, 2);
 });
@@ -245,9 +245,9 @@ test("verifyAllLabels x trailers x replayCacheByLabel: tampering one trailer fai
       "x-checksum-b": TRAILER_B_VALUE,
     }),
   );
-  assert.equal(tampered["trailer-a"].ok, false);
-  assert.equal(tampered["trailer-a"].code, "SIGNATURE_MISMATCH");
-  assert.equal(tampered["trailer-b"].ok, true, JSON.stringify(tampered["trailer-b"]));
+  assert.equal(tampered["trailer-a"]?.ok, false);
+  assert.equal(tampered["trailer-a"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(tampered["trailer-b"]?.ok, true, JSON.stringify(tampered["trailer-b"]));
   // Failed verifications never pollute the store: label A's cache
   // is still empty, while label B's passed presentation is recorded.
   assert.equal(caches.aCache.size, 0);
@@ -256,9 +256,9 @@ test("verifyAllLabels x trailers x replayCacheByLabel: tampering one trailer fai
   // now passes label A (its nonce was never recorded) but replays
   // label B (its nonce was recorded during the tampered run).
   const corrected = byLabel(verifyDual(dual, caches));
-  assert.equal(corrected["trailer-a"].ok, true, JSON.stringify(corrected["trailer-a"]));
-  assert.equal(corrected["trailer-b"].ok, false);
-  assert.equal(corrected["trailer-b"].code, "NONCE_REPLAY");
+  assert.equal(corrected["trailer-a"]?.ok, true, JSON.stringify(corrected["trailer-a"]));
+  assert.equal(corrected["trailer-b"]?.ok, false);
+  assert.equal(corrected["trailer-b"]?.code, "NONCE_REPLAY");
   assert.equal(caches.aCache.size, 1);
   assert.equal(caches.bCache.size, 1);
 });
@@ -272,9 +272,9 @@ test("verifyAllLabels x trailers x replayCacheByLabel: tampering the other trail
       "x-checksum-b": "forged-value",
     }),
   );
-  assert.equal(tampered["trailer-a"].ok, true, JSON.stringify(tampered["trailer-a"]));
-  assert.equal(tampered["trailer-b"].ok, false);
-  assert.equal(tampered["trailer-b"].code, "SIGNATURE_MISMATCH");
+  assert.equal(tampered["trailer-a"]?.ok, true, JSON.stringify(tampered["trailer-a"]));
+  assert.equal(tampered["trailer-b"]?.ok, false);
+  assert.equal(tampered["trailer-b"]?.code, "SIGNATURE_MISMATCH");
   assert.equal(caches.aCache.size, 1);
   assert.equal(caches.bCache.size, 0);
 });

@@ -301,18 +301,18 @@ test("infer composes with verifyAllLabels: per-label inference in a multi-party 
     algFallback: "infer",
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "sig-a");
+  assert.equal(results[0]?.label, "sig-a");
   assert.equal(
-    results[0].ok,
+    results[0]?.ok,
     true,
     `sig-a failed: ${JSON.stringify(results[0])}`,
   );
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[1].label, "sig-b");
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[1]?.label, "sig-b");
   assert.equal(
-    results[1].ok,
+    results[1]?.ok,
     true,
     `sig-b failed: ${JSON.stringify(results[1])}`,
   );
-  assert.equal(results[1].alg, "hmac-sha256");
+  assert.equal(results[1]?.alg, "hmac-sha256");
 });

@@ -49,10 +49,10 @@ function tamperSignature(
   signedReq: ReturnType<typeof signRequest>,
 ) {
   const raw = Buffer.from(
-    signedReq.headers["signature"].slice("sig1=:".length, -1),
+    signedReq.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
-  raw[raw.length - 1] ^= 0x01;
+  raw[raw.length - 1]! ^= 0x01;
   return {
     ...signedReq,
     headers: {
@@ -161,7 +161,7 @@ test("a forged nonce on a failed attempt is not recorded either", () => {
     ...good,
     headers: {
       ...good.headers,
-      "signature-input": good.headers["signature-input"].replace(
+      "signature-input": good.headers["signature-input"]!.replace(
         'nonce="original"',
         'nonce="forged"',
       ),

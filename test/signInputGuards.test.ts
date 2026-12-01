@@ -42,7 +42,7 @@ test("expires earlier than created is rejected", () => {
 
 test("expires equal to created is allowed", () => {
   const { signed: s, publicKey } = signed({ expires: CREATED });
-  assert.match(s.headers["signature-input"], /;expires=1700000000;/);
+  assert.match(s.headers["signature-input"]!, /;expires=1700000000;/);
   // A zero-window signature verifies at exactly `created`, before `expires`.
   const res = verifyRequest(s, { key: publicKey, now: CREATED });
   assert.equal(res.ok, true);
@@ -90,7 +90,7 @@ test("NaN and Infinity timestamps are rejected", () => {
 test("single-component coverage still works (non-empty list is accepted)", () => {
   const { signed: s, publicKey } = signed({ coveredComponents: ["@method"] });
   assert.match(
-    s.headers["signature-input"],
+    s.headers["signature-input"]!,
     /^sig1=\("@method"\);created=1700000000;/,
   );
   const res = verifyRequest(s, { key: publicKey, now: CREATED + 60 });
@@ -99,7 +99,7 @@ test("single-component coverage still works (non-empty list is accepted)", () =>
 
 test("valid created+expires pair signs and verifies normally", () => {
   const { signed: s, publicKey } = signed({ expires: CREATED + 3600 });
-  assert.match(s.headers["signature-input"], /;expires=1700003600;/);
+  assert.match(s.headers["signature-input"]!, /;expires=1700003600;/);
   const res = verifyRequest(s, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });

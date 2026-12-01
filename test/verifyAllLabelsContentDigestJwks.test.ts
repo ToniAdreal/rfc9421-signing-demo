@@ -53,7 +53,7 @@ function baseRequest(body: string) {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -179,8 +179,8 @@ test("verifyAllLabels x content-digest x JwksKeyStore: dual labels each resolve 
       `${r.label} must cover content-digest`,
     );
   }
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x content-digest x JwksKeyStore: body swapped after signing fails both labels as BODY_DIGEST_MISMATCH, not a key failure", () => {
@@ -226,11 +226,11 @@ test("verifyAllLabels x content-digest x JwksKeyStore: a label signed over a dif
   );
   const results = verifyWithStores(divergent, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x content-digest x JwksKeyStore: rotated-out merchant key fails KEY_RESOLUTION_FAILED while the gateway digest label still verifies", async () => {
@@ -256,16 +256,16 @@ test("verifyAllLabels x content-digest x JwksKeyStore: rotated-out merchant key 
   assert.notEqual(merchantStore.resolve("merchant-key-2"), undefined);
   const results = verifyWithStores(merged, merchantStore, gatewayStore);
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
   // The gateway label's key still resolves and its digest still
   // binds the same wire body: a neighbour's key failure must not
   // turn into a digest or signature failure on this label.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.ok(results[1].coveredComponents?.includes("content-digest"));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.ok(results[1]?.coveredComponents?.includes("content-digest"));
 });
 
 test("verifyAllLabels x content-digest x JwksKeyStore: a stale gateway snapshot still resolves and its digest label still verifies, with no fetch attempted", () => {
@@ -280,7 +280,7 @@ test("verifyAllLabels x content-digest x JwksKeyStore: a stale gateway snapshot 
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(r.coveredComponents?.includes("content-digest"));
   }
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x content-digest x JwksKeyStore: sha-256-only dual via per-label stores verifies via the sha-256 fallback", () => {

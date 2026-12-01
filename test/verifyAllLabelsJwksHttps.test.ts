@@ -43,7 +43,7 @@ function baseRequest() {
 function mergeSignatures(
   ...signed: SignedHttpRequest[]
 ): SignedHttpRequest {
-  const first = signed[0];
+  const first = signed[0]!;
   return {
     ...first,
     headers: {
@@ -178,14 +178,14 @@ test("verifyAllLabels x requireHttps: dual label over two https JWKS endpoints v
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, `merchant failed: ${JSON.stringify(results[0])}`);
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, `gateway failed: ${JSON.stringify(results[1])}`);
-  assert.equal(results[1].keyId, "gateway-key-1");
-  assert.equal(results[1].alg, "ecdsa-p256-sha256");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, `merchant failed: ${JSON.stringify(results[0])}`);
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, `gateway failed: ${JSON.stringify(results[1])}`);
+  assert.equal(results[1]?.keyId, "gateway-key-1");
+  assert.equal(results[1]?.alg, "ecdsa-p256-sha256");
 });
 
 test("verifyAllLabels x requireHttps: a label whose kid is missing from its https JWKS doc fails alone, the other label still passes", async () => {
@@ -211,10 +211,10 @@ test("verifyAllLabels x requireHttps: a label whose kid is missing from its http
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });

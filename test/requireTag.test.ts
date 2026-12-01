@@ -79,7 +79,7 @@ test("requireTag: empty-string tag is treated as missing", () => {
     created: CREATED,
     tag: "",
   });
-  assert.match(signed.headers["signature-input"], /;tag=""/);
+  assert.match(signed.headers["signature-input"]!, /;tag=""/);
   const res = verifyRequest(signed, {
     key: publicKey,
     now: CREATED,
@@ -264,10 +264,10 @@ test("requireTag: verifyAllLabels reports a tag-less label independently of a ta
     requireTag: true,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "MISSING_TAG");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].tag, "settlement-webhook-v1");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "MISSING_TAG");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.tag, "settlement-webhook-v1");
 });

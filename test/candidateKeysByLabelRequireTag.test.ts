@@ -107,11 +107,11 @@ test("candidateKeysByLabel x requireTag: rotated merchant key with a tag verifie
   const results = verifyAllLabels(dual, OPTS);
   assert.equal(results.length, 2);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].tag, TAG);
-  assert.equal(by["merchant"].keyId, "merchant-key-new");
-  assert.equal(by["gateway"].ok, true);
-  assert.equal(by["gateway"].tag, undefined);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.tag, TAG);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-new");
+  assert.equal(by["gateway"]?.ok, true);
+  assert.equal(by["gateway"]?.tag, undefined);
 });
 
 test("candidateKeysByLabel x requireTag: tag-less merchant with a valid rotated key fails MISSING_TAG, not a key error", () => {
@@ -124,9 +124,9 @@ test("candidateKeysByLabel x requireTag: tag-less merchant with a valid rotated 
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_TAG");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_TAG");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireTag: merchant old key still verifies inside the rotation window", () => {
@@ -136,9 +136,9 @@ test("candidateKeysByLabel x requireTag: merchant old key still verifies inside 
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["merchant"].keyId, "merchant-key-old");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["merchant"]?.keyId, "merchant-key-old");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireTag: a key removed from the rotation list no longer verifies", () => {
@@ -156,9 +156,9 @@ test("candidateKeysByLabel x requireTag: a key removed from the rotation list no
     candidateKeysByLabel: { merchant: [merchantNew.publicKey] },
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireTag: a forged tag-less merchant signature reports SIGNATURE_MISMATCH, not MISSING_TAG", () => {
@@ -171,9 +171,9 @@ test("candidateKeysByLabel x requireTag: a forged tag-less merchant signature re
   );
   const results = verifyAllLabels(dual, OPTS);
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("candidateKeysByLabel x requireTag: without the gateway opt-out, the global flag rejects the tag-less gateway too", () => {
@@ -195,7 +195,7 @@ test("candidateKeysByLabel x requireTag: without the gateway opt-out, the global
     requireTag: true,
   });
   const by = byLabel(results);
-  assert.equal(by["merchant"].ok, true);
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_TAG");
+  assert.equal(by["merchant"]?.ok, true);
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_TAG");
 });

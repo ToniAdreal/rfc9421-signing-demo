@@ -157,8 +157,8 @@ test("verifyAllLabels x fromNodeRequest: a dual-signed request verifies both lab
       `${r.label} must cover content-digest`,
     );
   }
-  assert.equal(results[0].keyId, "merchant-key");
-  assert.equal(results[1].keyId, "gateway-key");
+  assert.equal(results[0]?.keyId, "merchant-key");
+  assert.equal(results[1]?.keyId, "gateway-key");
 });
 
 test("verifyAllLabels x fromNodeRequest: a real loopback server receives a dual-signed request and verifies both labels", async () => {
@@ -260,11 +260,11 @@ test("verifyAllLabels x fromNodeRequest: a tampered label signature fails alone,
     { now: NOW, keys: keys() },
   );
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeRequest: a label signed over a different body fails alone, the other label still verifies", () => {
@@ -310,11 +310,11 @@ test("verifyAllLabels x fromNodeRequest: a label signed over a different body fa
     keys: keys(),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeRequest: each label is checked against its own key through the adapter", () => {
@@ -323,11 +323,11 @@ test("verifyAllLabels x fromNodeRequest: each label is checked against its own k
     now: NOW,
     keys: { merchant: merchant.publicKey, gateway: stranger.publicKey },
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeRequest: single-label verifyRequest control path is unchanged", () => {
@@ -350,6 +350,6 @@ test("verifyAllLabels x fromNodeRequest: single-label verifyRequest control path
   assert.equal(single.keyId, "webhook-key");
   const all = verifyAllLabels(reqLike, { key: publicKey, now: NOW });
   assert.equal(all.length, 1);
-  assert.equal(all[0].label, "sig1");
-  assert.equal(all[0].ok, true);
+  assert.equal(all[0]?.label, "sig1");
+  assert.equal(all[0]?.ok, true);
 });

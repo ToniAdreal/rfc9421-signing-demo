@@ -267,10 +267,10 @@ test("merchant gated on created, gateway ungated: merchant missing created fails
       requireCreatedByLabel: { merchant: true },
     }),
   );
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
   // Same missing field, unmapped label: no requirement, so it passes.
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("merchant gated on expires, gateway ungated: merchant missing expires fails, gateway passes", () => {
@@ -295,9 +295,9 @@ test("merchant gated on expires, gateway ungated: merchant missing expires fails
       requireExpiresByLabel: { merchant: true },
     }),
   );
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_EXPIRES");
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_EXPIRES");
+  assert.equal(by["gateway"]?.ok, true);
 });
 
 test("global requireCreated true plus map false: mapped label exempt, unmapped label still gated", () => {
@@ -324,10 +324,10 @@ test("global requireCreated true plus map false: mapped label exempt, unmapped l
     }),
   );
   // The map wins over the global: merchant is explicitly exempt.
-  assert.equal(by["merchant"].ok, true);
+  assert.equal(by["merchant"]?.ok, true);
   // Gateway is unmapped, so it falls back to the global requirement.
-  assert.equal(by["gateway"].ok, false);
-  assert.equal(by["gateway"].code, "MISSING_CREATED");
+  assert.equal(by["gateway"]?.ok, false);
+  assert.equal(by["gateway"]?.code, "MISSING_CREATED");
 });
 
 test("both maps on merchant, neither on gateway: merchant missing both fails on created, gateway passes", () => {
@@ -345,8 +345,8 @@ test("both maps on merchant, neither on gateway: merchant missing both fails on 
       requireExpiresByLabel: { merchant: true },
     }),
   );
-  assert.equal(by["merchant"].ok, false);
-  assert.equal(by["merchant"].code, "MISSING_CREATED");
+  assert.equal(by["merchant"]?.ok, false);
+  assert.equal(by["merchant"]?.code, "MISSING_CREATED");
   // Same missing fields, unmapped label: no requirement, so it passes.
-  assert.equal(by["gateway"].ok, true);
+  assert.equal(by["gateway"]?.ok, true);
 });

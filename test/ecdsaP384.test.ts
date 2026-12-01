@@ -45,11 +45,11 @@ test("ecdsa-p384-sha384 round-trip with body", () => {
   const { publicKey, signed } = signP384(BODY);
 
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /;alg="ecdsa-p384-sha384"$/,
   );
-  assert.ok(signed.headers["content-digest"].startsWith("sha-512=:"));
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.ok(signed.headers["content-digest"]!.startsWith("sha-512=:"));
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -60,7 +60,7 @@ test("ecdsa-p384-sha384 round-trip with body", () => {
 test("signature-input serializes the alg parameter verbatim", () => {
   const { signed } = signP384(BODY);
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /^sig1=\("@method" "@authority" "@path" "content-digest"\);created=1700000000;keyid="test-p384";alg="ecdsa-p384-sha384"$/,
   );
 });
@@ -68,7 +68,7 @@ test("signature-input serializes the alg parameter verbatim", () => {
 test("new ecdsa-p384-sha384 signatures are the 96-octet raw r||s form of RFC 9421 §3.3.5", () => {
   const { publicKey, signed } = signP384(BODY);
   const raw = Buffer.from(
-    signed.headers["signature"].slice("sig1=:".length, -1),
+    signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
   // §3.3.5: r and s each padded to 48 octets — never a DER value, whose
@@ -152,7 +152,7 @@ test("a P-256 signature re-labelled as ecdsa-p384-sha384 fails with SIGNATURE_MI
     ...signed,
     headers: {
       ...signed.headers,
-      "signature-input": signed.headers["signature-input"].replace(
+      "signature-input": signed.headers["signature-input"]!.replace(
         'alg="ecdsa-p256-sha256"',
         'alg="ecdsa-p384-sha384"',
       ),

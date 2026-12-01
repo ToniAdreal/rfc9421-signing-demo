@@ -64,12 +64,12 @@ test("merchant (ed25519) + gateway (hmac) double label both verify", () => {
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "hmac-sha256");
-  assert.equal(results[1].keyId, "gateway-key-7");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "hmac-sha256");
+  assert.equal(results[1]?.keyId, "gateway-key-7");
 });
 
 test("a tampered gateway signature does not affect the merchant label", () => {
@@ -78,7 +78,7 @@ test("a tampered gateway signature does not affect the merchant label", () => {
     ...dual,
     headers: {
       ...dual.headers,
-      signature: dual.headers["signature"].replace(
+      signature: dual.headers["signature"]!.replace(
         /((?:^|,)\s*gateway\s*=:)([A-Za-z0-9+/])/,
         (_m, prefix: string, p1: string) =>
           `${prefix}${p1 === "A" ? "B" : "A"}`,
@@ -90,9 +90,9 @@ test("a tampered gateway signature does not affect the merchant label", () => {
     now: NOW,
     keys: { gateway: gatewaySecret },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("appending to an unsigned request throws a clear error", () => {
@@ -182,7 +182,7 @@ test("wire shape: labels in order, content-digest stable", () => {
     created: CREATED,
     label: "gateway",
   });
-  assert.deepEqual(listSignatureLabels(dual.headers["signature-input"]), [
+  assert.deepEqual(listSignatureLabels(dual.headers["signature-input"]!), [
     "merchant",
     "gateway",
   ]);

@@ -221,7 +221,7 @@ test("jwks refresh({ signal }): aborting mid-fetch cancels the default fetch", a
       );
       // The default fetch really was invoked with an AbortSignal.
       assert.equal(hang.seen.length, 1);
-      assert.ok(hang.seen[0].init?.signal instanceof AbortSignal);
+      assert.ok(hang.seen[0]?.init?.signal instanceof AbortSignal);
       // Fail-closed: keys and the freshness timestamp are exactly as before.
       assert.equal(store.size, 1);
       assert.equal(store.lastRefreshedAt, refreshedAt);
@@ -404,7 +404,7 @@ test("jwks refresh({ signal }): a signal that never aborts changes nothing", asy
     assert.ok(store.resolve("ed-key-1"));
     // The default fetch received a signal even with no timeout set.
     assert.equal(stub.seen.length, 1);
-    assert.ok(stub.seen[0].init?.signal instanceof AbortSignal);
+    assert.ok(stub.seen[0]?.init?.signal instanceof AbortSignal);
     assert.deepEqual(store.stats(), {
       ...emptyStats(),
       refreshes: 1,

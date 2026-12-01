@@ -250,8 +250,8 @@ test("replay by-label: an expired label rejects the whole batch, the valid label
     ttlSec: 3600,
     now: () => 1500,
   });
-  assert.equal(both.merchant.size, 2);
-  assert.equal(both.gateway.size, 2);
+  assert.equal(both.merchant?.size, 2);
+  assert.equal(both.gateway?.size, 2);
 });
 
 // ---------------------------------------------------------------------------

@@ -77,7 +77,7 @@ test("JwksKeyStore: P-384 JWKS entry refresh→resolve→ecdsa-p384-sha384 verif
   const doc = {
     keys: [{ ...exportPublicKeyJwkP384(pair.publicKey), kid: "p384-key-1" }],
   };
-  assert.equal(doc.keys[0].crv, "P-384");
+  assert.equal(doc.keys[0]?.crv, "P-384");
   const store = new JwksKeyStore("https://gateway.example.com/jwks.json", {
     fetchImpl: stubFetch(doc),
   });
@@ -100,7 +100,7 @@ test("JwksKeyStore: P-521 JWKS entry refresh→resolve→ecdsa-p521-sha512 verif
   const doc = {
     keys: [{ ...exportPublicKeyJwkP521(pair.publicKey), kid: "p521-key-1" }],
   };
-  assert.equal(doc.keys[0].crv, "P-521");
+  assert.equal(doc.keys[0]?.crv, "P-521");
   const store = new JwksKeyStore("https://gateway.example.com/jwks.json", {
     fetchImpl: stubFetch(doc),
   });

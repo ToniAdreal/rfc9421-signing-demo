@@ -257,8 +257,8 @@ test("verifyAllLabels: per-label whitelists apply independently", () => {
     allowedAlgsByLabel: { sig1: ["ed25519"], sig2: ["hmac-sha256"] },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true, `sig1: ${JSON.stringify(results[0])}`);
-  assert.equal(results[1].ok, true, `sig2: ${JSON.stringify(results[1])}`);
+  assert.equal(results[0]?.ok, true, `sig1: ${JSON.stringify(results[0])}`);
+  assert.equal(results[1]?.ok, true, `sig2: ${JSON.stringify(results[1])}`);
 });
 
 test("verifyAllLabels: one label outside its whitelist does not affect the other", () => {
@@ -269,9 +269,9 @@ test("verifyAllLabels: one label outside its whitelist does not affect the other
     keys: { sig1: pair.publicKey, sig2: secret },
     allowedAlgsByLabel: { sig1: ["hmac-sha256"], sig2: ["hmac-sha256"] },
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "ALG_NOT_ALLOWED");
-  assert.equal(results[1].ok, true, `sig2: ${JSON.stringify(results[1])}`);
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "ALG_NOT_ALLOWED");
+  assert.equal(results[1]?.ok, true, `sig2: ${JSON.stringify(results[1])}`);
 });
 
 test("verifyAllLabels: unmapped labels fall back to the global whitelist", () => {
@@ -282,9 +282,9 @@ test("verifyAllLabels: unmapped labels fall back to the global whitelist", () =>
     keys: { sig1: pair.publicKey, sig2: secret },
     allowedAlgs: ["ed25519"],
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "ALG_NOT_ALLOWED");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "ALG_NOT_ALLOWED");
 });
 
 test("verifyAllLabels: a mapped list replaces the global list, it is not unioned", () => {
@@ -296,9 +296,9 @@ test("verifyAllLabels: a mapped list replaces the global list, it is not unioned
     allowedAlgs: ["ed25519", "hmac-sha256"],
     allowedAlgsByLabel: { sig2: ["ed25519"] },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "ALG_NOT_ALLOWED");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "ALG_NOT_ALLOWED");
 });
 
 test("verifyAllLabels: malformed per-label whitelist is a caller configuration error", () => {

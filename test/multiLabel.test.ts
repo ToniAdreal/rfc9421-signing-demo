@@ -65,8 +65,8 @@ test("two ed25519 labels both verify, in wire order", () => {
     ["merchant", "gateway"],
   );
   for (const r of results) assert.equal(r.ok, true);
-  assert.equal(results[0].keyId, "merchant-key");
-  assert.equal(results[1].keyId, "gateway-key");
+  assert.equal(results[0]?.keyId, "merchant-key");
+  assert.equal(results[1]?.keyId, "gateway-key");
 });
 
 test("mixed algorithms with per-label keys", () => {
@@ -95,10 +95,10 @@ test("mixed algorithms with per-label keys", () => {
     keys: { "sig-hmac": secret },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].alg, "ed25519");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "hmac-sha256");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.alg, "ed25519");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "hmac-sha256");
 });
 
 test("a bad label does not block the good label", () => {
@@ -123,7 +123,7 @@ test("a bad label does not block the good label", () => {
   const merged = mergeSignatures(a, b);
   merged.headers = {
     ...merged.headers,
-    signature: merged.headers["signature"].replace(
+    signature: merged.headers["signature"]!.replace(
       /((?:^|,)\s*bad\s*=:)([A-Za-z0-9+/])/,
       (_m, prefix: string, p1: string) => `${prefix}${p1 === "A" ? "B" : "A"}`,
     ),
@@ -136,11 +136,11 @@ test("a bad label does not block the good label", () => {
 
   const results = verifyAllLabels(merged, { key: publicKey, now: NOW });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "good");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "bad");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "good");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "bad");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("label missing from the signature header fails only that label", () => {
@@ -162,13 +162,13 @@ test("label missing from the signature header fails only that label", () => {
   });
   // signature-input lists both labels; signature header only has one.
   const merged = mergeSignatures(a, b);
-  merged.headers = { ...merged.headers, signature: a.headers["signature"] };
+  merged.headers = { ...merged.headers, signature: a.headers["signature"]! };
 
   const results = verifyAllLabels(merged, { key: publicKey, now: NOW });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MALFORMED_SIGNATURE");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MALFORMED_SIGNATURE");
 });
 
 test("missing signature-input returns an empty array", () => {
@@ -196,8 +196,8 @@ test("duplicate labels are verified once", () => {
   };
   const results = verifyAllLabels(doubled, { key: publicKey, now: NOW });
   assert.equal(results.length, 1);
-  assert.equal(results[0].label, "sig1");
-  assert.equal(results[0].ok, true);
+  assert.equal(results[0]?.label, "sig1");
+  assert.equal(results[0]?.ok, true);
 });
 
 test("nonce is surfaced per label", () => {
@@ -220,8 +220,8 @@ test("nonce is surfaced per label", () => {
   });
   const merged = mergeSignatures(a, b);
   const results = verifyAllLabels(merged, { key: publicKey, now: NOW });
-  assert.equal(results[0].nonce, "nonce-first");
-  assert.equal(results[1].nonce, "nonce-second");
+  assert.equal(results[0]?.nonce, "nonce-first");
+  assert.equal(results[1]?.nonce, "nonce-second");
 });
 
 test("listSignatureLabels ignores commas in quoted params and parens", () => {

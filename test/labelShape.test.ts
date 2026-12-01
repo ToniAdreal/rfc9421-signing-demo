@@ -49,7 +49,7 @@ test("legal label with -_. characters signs and verifies", () => {
     label,
   });
   assert.ok(
-    signed.headers["signature-input"].startsWith(`${label}=`),
+    signed.headers["signature-input"]!.startsWith(`${label}=`),
     `wire label mismatch: ${signed.headers["signature-input"]}`,
   );
   const res = verifyRequest(signed, {
@@ -72,8 +72,8 @@ test("legal label survives the verifyAllLabels multi-label path", () => {
   });
   const results = verifyAllLabels(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(results.length, 1);
-  assert.equal(results[0].label, label);
-  assert.equal(results[0].ok, true);
+  assert.equal(results[0]?.label, label);
+  assert.equal(results[0]?.ok, true);
 });
 
 test('default label "sig1" is unchanged', () => {
@@ -84,7 +84,7 @@ test('default label "sig1" is unchanged', () => {
     key: privateKey,
     created: CREATED,
   });
-  assert.ok(signed.headers["signature-input"].startsWith("sig1="));
+  assert.ok(signed.headers["signature-input"]!.startsWith("sig1="));
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
 });

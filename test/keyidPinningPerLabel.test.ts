@@ -93,10 +93,10 @@ test("per-label keyid pinning: both labels pinned, both pass", () => {
     expectedKeyIds: { merchant: "merchant-key-1", gateway: "gateway-key-7" },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("per-label keyid pinning: wrong pin on one label fails it, other unaffected", () => {
@@ -106,10 +106,10 @@ test("per-label keyid pinning: wrong pin on one label fails it, other unaffected
     keys: { merchant: merchant.publicKey, gateway: gateway.publicKey },
     expectedKeyIds: { merchant: "merchant-key-1", gateway: "gateway-key-OTHER" },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "KEYID_MISMATCH");
-  assert.equal(results[1].label, "gateway");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "KEYID_MISMATCH");
+  assert.equal(results[1]?.label, "gateway");
 });
 
 test("per-label keyid pinning: label missing from map falls back to global expectedKeyId", () => {
@@ -122,8 +122,8 @@ test("per-label keyid pinning: label missing from map falls back to global expec
   });
   // "merchant" is not pinned per-label, so the global expectedKeyId
   // applies and matches; "gateway" uses its own pin.
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("per-label keyid pinning: global fallback mismatch fails with KEYID_MISMATCH", () => {
@@ -134,9 +134,9 @@ test("per-label keyid pinning: global fallback mismatch fails with KEYID_MISMATC
     expectedKeyId: "merchant-key-1",
     expectedKeyIds: {},
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "KEYID_MISMATCH");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "KEYID_MISMATCH");
 });
 
 test("per-label keyid pinning: pinned label with no keyid on the wire fails", () => {
@@ -151,9 +151,9 @@ test("per-label keyid pinning: pinned label with no keyid on the wire fails", ()
     expectedKeyIds: { gateway: "gateway-key-7" },
   });
   assert.equal(results.length, 1);
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEYID_MISMATCH");
-  assert.equal(results[0].keyId, undefined);
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEYID_MISMATCH");
+  assert.equal(results[0]?.keyId, undefined);
 });
 
 test("per-label keyid pinning: no pinning configured keeps old behavior", () => {

@@ -82,7 +82,7 @@ test("signRequest hmac-sha256: rejects a short raw secret even when secretKey() 
     key: rawSecret(32),
     created: CREATED,
   });
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 });
 
 test("verifyRequest hmac-sha256: rejects a short raw secret (symmetric with the sign side)", () => {

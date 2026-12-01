@@ -107,12 +107,12 @@ test("expiredTolerance x maxAge: signature expired 60s ago is rejected for the 0
     OPTIONS,
   );
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "EXPIRED");
-  assert.equal(results[0].reason, "signature expired");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "EXPIRED");
+  assert.equal(results[0]?.reason, "signature expired");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("expiredTolerance x maxAge: signature too old but not yet expired is rejected for the 60s merchant, accepted for the 3600s gateway", () => {
@@ -123,15 +123,15 @@ test("expiredTolerance x maxAge: signature too old but not yet expired is reject
     dual(NOW - 300, NOW + 3600, NOW - 300, NOW + 3600),
     OPTIONS,
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
   assert.equal(
-    results[0].reason,
+    results[0]?.reason,
     "signature is too old: created 300s ago, older than maxSignatureAgeSec=60",
   );
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("expiredTolerance x maxAge: fresh, unexpired signatures pass both labels", () => {
@@ -154,12 +154,12 @@ test("expiredTolerance x maxAge: a gateway-only expiry failure does not mask a p
     dual(NOW - 30, NOW + 3600, NOW - 3600, NOW - 180),
     OPTIONS,
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "EXPIRED");
-  assert.equal(results[1].reason, "signature expired");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "EXPIRED");
+  assert.equal(results[1]?.reason, "signature expired");
 });
 
 test("expiredTolerance x maxAge: expiry exactly at the gateway tolerance still passes while the merchant is already dead", () => {
@@ -171,11 +171,11 @@ test("expiredTolerance x maxAge: expiry exactly at the gateway tolerance still p
     dual(NOW - 3600, NOW - 120, NOW - 3600, NOW - 120),
     OPTIONS,
   );
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "EXPIRED");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "EXPIRED");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("expiredTolerance x maxAge: age exactly at the merchant window still passes (strict-greater comparison)", () => {

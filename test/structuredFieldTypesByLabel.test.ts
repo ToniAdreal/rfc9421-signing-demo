@@ -101,11 +101,11 @@ test("structuredFieldTypesByLabel: same field, merchant dictionary passes while 
     },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_BASE_BUILD_FAILED");
 });
 
 test("structuredFieldTypesByLabel: reversed mapping reverses the outcomes", () => {
@@ -117,9 +117,9 @@ test("structuredFieldTypesByLabel: reversed mapping reverses the outcomes", () =
       gateway: { "x-quota": "dictionary" },
     },
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_BASE_BUILD_FAILED");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("structuredFieldTypesByLabel: each label verifies under its own registry and both pass", () => {
@@ -139,8 +139,8 @@ test("structuredFieldTypesByLabel: each label verifies under its own registry an
       gateway: { "x-quota": "list" },
     },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("structuredFieldTypesByLabel: unmapped label falls back to the global registry", () => {
@@ -152,9 +152,9 @@ test("structuredFieldTypesByLabel: unmapped label falls back to the global regis
       merchant: { "x-quota": "dictionary" },
     },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_BASE_BUILD_FAILED");
 });
 
 test("structuredFieldTypesByLabel: a mapped registry replaces the global one, it is not merged", () => {
@@ -183,11 +183,11 @@ test("structuredFieldTypesByLabel: a mapped registry replaces the global one, it
       merchant: { "x-quota": "dictionary" },
     },
   });
-  assert.equal(results[0].ok, true);
+  assert.equal(results[0]?.ok, true);
   // The unmapped gateway still gets the full global registry, so its
   // Dictionary-shaped x-quota fails the global List pin.
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_BASE_BUILD_FAILED");
 });
 
 test("structuredFieldTypesByLabel: mapping a label to an empty registry clears the global pins for it", () => {
@@ -199,9 +199,9 @@ test("structuredFieldTypesByLabel: mapping a label to an empty registry clears t
   });
   // Merchant: empty registry means the trial order, which parses
   // "a=1" as a Dictionary — the same base the signer produced.
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_BASE_BUILD_FAILED");
 });
 
 test("structuredFieldTypesByLabel: no map keeps the global registry for every label", () => {
@@ -210,8 +210,8 @@ test("structuredFieldTypesByLabel: no map keeps the global registry for every la
     keys: KEYS,
     structuredFieldTypes: { "x-quota": "dictionary" },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("structuredFieldTypesByLabel: a map entry for an absent label changes nothing", () => {
@@ -222,8 +222,8 @@ test("structuredFieldTypesByLabel: a map entry for an absent label changes nothi
       nonexistent: { "x-quota": "list" },
     },
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("structuredFieldTypesByLabel: field names match case-insensitively", () => {
@@ -236,9 +236,9 @@ test("structuredFieldTypesByLabel: field names match case-insensitively", () => 
       merchant: { "X-QUOTA": "list" },
     },
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_BASE_BUILD_FAILED");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_BASE_BUILD_FAILED");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("structuredFieldTypesByLabel: a malformed map throws a configuration error", () => {

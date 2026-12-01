@@ -90,10 +90,10 @@ test("candidateKeysByLabel x maxSignatureAgeSecByLabel: new key + in-window sign
     ...windows(300, 7200),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel x maxSignatureAgeSecByLabel: old key still passes inside the rotation window", () => {
@@ -102,8 +102,8 @@ test("candidateKeysByLabel x maxSignatureAgeSecByLabel: old key still passes ins
     candidateKeysByLabel: candidateKeysByLabel(),
     ...windows(300, 7200),
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel x maxSignatureAgeSecByLabel: merchant window rejects, gateway window passes the same-age signatures", () => {
@@ -112,11 +112,11 @@ test("candidateKeysByLabel x maxSignatureAgeSecByLabel: merchant window rejects,
     candidateKeysByLabel: candidateKeysByLabel(),
     ...windows(300, 7200),
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("candidateKeysByLabel x maxSignatureAgeSecByLabel: out-of-window signatures are rejected whichever rotation key signed them", () => {
@@ -126,10 +126,10 @@ test("candidateKeysByLabel x maxSignatureAgeSecByLabel: out-of-window signatures
       candidateKeysByLabel: candidateKeysByLabel(),
       ...windows(300, 300),
     });
-    assert.equal(results[0].ok, false);
-    assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
-    assert.equal(results[1].ok, false);
-    assert.equal(results[1].code, "SIGNATURE_TOO_OLD");
+    assert.equal(results[0]?.ok, false);
+    assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
+    assert.equal(results[1]?.ok, false);
+    assert.equal(results[1]?.code, "SIGNATURE_TOO_OLD");
   }
 });
 
@@ -142,12 +142,12 @@ test("candidateKeysByLabel x maxSignatureAgeSecByLabel: a retired key is rejecte
       ...windows(300, 7200),
     },
   );
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
   // No candidate matches, so the walk returns the last candidate's
   // mismatch — the age window never gets a chance to rescue it.
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("candidateKeysByLabel x maxSignatureAgeSecByLabel: the gateway window does not leak into the merchant label", () => {
@@ -158,9 +158,9 @@ test("candidateKeysByLabel x maxSignatureAgeSecByLabel: the gateway window does 
     candidateKeysByLabel: candidateKeysByLabel(),
     ...windows(7200, 300),
   });
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_TOO_OLD");
 });
 
 test("candidateKeysByLabel x maxSignatureAgeSecByLabel: illegal combination shapes throw a configuration error naming the label", () => {

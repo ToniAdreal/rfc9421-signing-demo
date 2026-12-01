@@ -201,8 +201,8 @@ test("verifyAllLabels x fromNodeResponse x JwksKeyStore: a dual-signed response 
       `${r.label} must cover @status`,
     );
   }
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].keyId, "gateway-key-1");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.keyId, "gateway-key-1");
 });
 
 test("verifyAllLabels x fromNodeResponse x JwksKeyStore: after a rotation retires a kid, only that label fails and the other still verifies through the adapter", async () => {
@@ -240,12 +240,12 @@ test("verifyAllLabels x fromNodeResponse x JwksKeyStore: after a rotation retire
     requiredComponents: ["@status"],
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "KEY_RESOLUTION_FAILED");
-  assert.equal(results[0].keyId, "merchant-key-1");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "KEY_RESOLUTION_FAILED");
+  assert.equal(results[0]?.keyId, "merchant-key-1");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
 });
 
 test("verifyAllLabels x fromNodeResponse x JwksKeyStore: a label minted over a different body fails alone, the other label still verifies", () => {
@@ -279,12 +279,12 @@ test("verifyAllLabels x fromNodeResponse x JwksKeyStore: a label minted over a d
     keyResolvers: resolvers({ merchantStore, gatewayStore }),
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.ok(results[0].coveredComponents?.includes("content-digest"));
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_MISMATCH");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.ok(results[0]?.coveredComponents?.includes("content-digest"));
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeResponse x JwksKeyStore: a post-signing body swap fails both content-digest labels as BODY_DIGEST_MISMATCH", () => {

@@ -137,26 +137,26 @@ test("replayCacheByLabel x requireNonceByLabel: same nonce passes both labels fi
   const req = dual("shared-nonce-1", "shared-nonce-1");
 
   const first = byLabel(verifyAllLabels(req, opts));
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["merchant"].nonce, "shared-nonce-1");
-  assert.equal(first["gateway"].ok, true);
-  assert.equal(first["gateway"].nonce, "shared-nonce-1");
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["merchant"]?.nonce, "shared-nonce-1");
+  assert.equal(first["gateway"]?.ok, true);
+  assert.equal(first["gateway"]?.nonce, "shared-nonce-1");
   // Only the merchant label recorded anything: the gateway label
   // has no store at all, so its nonce is not warehoused anywhere.
   assert.equal(merchantCache.size, 1);
 
   for (let i = 0; i < 2; i++) {
     const again = byLabel(verifyAllLabels(req, opts));
-    assert.equal(again["merchant"].ok, false);
-    assert.equal(again["merchant"].code, "NONCE_REPLAY");
+    assert.equal(again["merchant"]?.ok, false);
+    assert.equal(again["merchant"]?.code, "NONCE_REPLAY");
     assert.equal(
-      again["merchant"].reason,
+      again["merchant"]?.reason,
       'nonce replay detected: "shared-nonce-1" was already seen',
     );
     // The gateway label is neither required to carry a nonce nor
     // replay-checked, so repeating the same nonce is not a failure
     // for it — the merchant's requirement and store do not leak.
-    assert.equal(again["gateway"].ok, true);
+    assert.equal(again["gateway"]?.ok, true);
   }
   assert.equal(merchantCache.size, 1);
 });
@@ -170,8 +170,8 @@ test("replayCacheByLabel x requireNonceByLabel: the gateway's nonce reuse never 
   const first = byLabel(
     verifyAllLabels(dual("merchant-first-1", "gateway-shared-1"), opts),
   );
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 
   // Now the merchant presents "gateway-shared-1" for the first time.
@@ -181,16 +181,16 @@ test("replayCacheByLabel x requireNonceByLabel: the gateway's nonce reuse never 
   const second = byLabel(
     verifyAllLabels(dual("gateway-shared-1", "gateway-shared-1"), opts),
   );
-  assert.equal(second["merchant"].ok, true);
-  assert.equal(second["gateway"].ok, true);
+  assert.equal(second["merchant"]?.ok, true);
+  assert.equal(second["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 2);
 
   const third = byLabel(
     verifyAllLabels(dual("gateway-shared-1", "gateway-shared-1"), opts),
   );
-  assert.equal(third["merchant"].ok, false);
-  assert.equal(third["merchant"].code, "NONCE_REPLAY");
-  assert.equal(third["gateway"].ok, true);
+  assert.equal(third["merchant"]?.ok, false);
+  assert.equal(third["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(third["gateway"]?.ok, true);
 });
 
 test("replayCacheByLabel x requireNonceByLabel: a nonce-less merchant reports MISSING_NONCE, pollutes nothing, and the gateway still passes", () => {
@@ -201,9 +201,9 @@ test("replayCacheByLabel x requireNonceByLabel: a nonce-less merchant reports MI
   // gateway label — required by nobody, cached by nobody — passes.
   for (let i = 0; i < 2; i++) {
     const results = byLabel(verifyAllLabels(dual(undefined, undefined), opts));
-    assert.equal(results["merchant"].ok, false);
-    assert.equal(results["merchant"].code, "MISSING_NONCE");
-    assert.equal(results["gateway"].ok, true);
+    assert.equal(results["merchant"]?.ok, false);
+    assert.equal(results["merchant"]?.code, "MISSING_NONCE");
+    assert.equal(results["gateway"]?.ok, true);
   }
   // The existence failure happened before the cache query, so the
   // store is still empty: a missing nonce is not a recorded nonce.
@@ -214,8 +214,8 @@ test("replayCacheByLabel x requireNonceByLabel: a nonce-less merchant reports MI
   const valid = byLabel(
     verifyAllLabels(dual("fresh-after-missing-1", undefined), opts),
   );
-  assert.equal(valid["merchant"].ok, true);
-  assert.equal(valid["gateway"].ok, true);
+  assert.equal(valid["merchant"]?.ok, true);
+  assert.equal(valid["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 
   // And only now does the merchant replay: the gateway's repeated
@@ -223,9 +223,9 @@ test("replayCacheByLabel x requireNonceByLabel: a nonce-less merchant reports MI
   const replay = byLabel(
     verifyAllLabels(dual("fresh-after-missing-1", undefined), opts),
   );
-  assert.equal(replay["merchant"].ok, false);
-  assert.equal(replay["merchant"].code, "NONCE_REPLAY");
-  assert.equal(replay["gateway"].ok, true);
+  assert.equal(replay["merchant"]?.ok, false);
+  assert.equal(replay["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(replay["gateway"]?.ok, true);
 });
 
 test("replayCacheByLabel x requireNonceByLabel: a nonce-less merchant can never also be a replay", () => {
@@ -238,9 +238,9 @@ test("replayCacheByLabel x requireNonceByLabel: a nonce-less merchant can never 
   // it is re-presented, it never graduates to NONCE_REPLAY.
   for (let i = 0; i < 3; i++) {
     const results = byLabel(verifyAllLabels(dual(undefined, "gateway-nonce-1"), opts));
-    assert.equal(results["merchant"].ok, false);
-    assert.equal(results["merchant"].code, "MISSING_NONCE");
-    assert.equal(results["gateway"].ok, true);
+    assert.equal(results["merchant"]?.ok, false);
+    assert.equal(results["merchant"]?.code, "MISSING_NONCE");
+    assert.equal(results["gateway"]?.ok, true);
   }
   assert.equal(merchantCache.size, 0);
   assert.equal(merchantCache.stats().hits, 0);
@@ -271,17 +271,17 @@ test("replayCacheByLabel x requireNonceByLabel: an empty-string nonce counts as 
     ),
   );
   const results = byLabel(verifyAllLabels(merged, opts));
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "MISSING_NONCE");
-  assert.equal(results["gateway"].ok, true);
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(results["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
 
   // The empty nonce left no trace: a real nonce afterwards passes.
   const valid = byLabel(
     verifyAllLabels(dual("after-empty-1", "gateway-nonce-1"), opts),
   );
-  assert.equal(valid["merchant"].ok, true);
-  assert.equal(valid["gateway"].ok, true);
+  assert.equal(valid["merchant"]?.ok, true);
+  assert.equal(valid["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 });
 
@@ -298,9 +298,9 @@ test("replayCacheByLabel x requireNonceByLabel: a forgery beats both checks and 
     signLabel("gateway", gateway, "forgery-nonce-1"),
   );
   const forgedResults = byLabel(verifyAllLabels(forged, opts));
-  assert.equal(forgedResults["merchant"].ok, false);
-  assert.equal(forgedResults["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(forgedResults["gateway"].ok, true);
+  assert.equal(forgedResults["merchant"]?.ok, false);
+  assert.equal(forgedResults["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(forgedResults["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
 
   // Forged merchant signature carrying no nonce at all: still
@@ -311,16 +311,16 @@ test("replayCacheByLabel x requireNonceByLabel: a forgery beats both checks and 
     signLabel("gateway", gateway, "forgery-nonce-1"),
   );
   const forgedNoNonceResults = byLabel(verifyAllLabels(forgedNoNonce, opts));
-  assert.equal(forgedNoNonceResults["merchant"].ok, false);
-  assert.equal(forgedNoNonceResults["merchant"].code, "SIGNATURE_MISMATCH");
-  assert.equal(forgedNoNonceResults["gateway"].ok, true);
+  assert.equal(forgedNoNonceResults["merchant"]?.ok, false);
+  assert.equal(forgedNoNonceResults["merchant"]?.code, "SIGNATURE_MISMATCH");
+  assert.equal(forgedNoNonceResults["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
 
   // The correctly signed merchant nonce passes afterwards: neither
   // forgery recorded it, so the first genuine presentation is fresh.
   const genuine = byLabel(verifyAllLabels(dual("forgery-nonce-1", "forgery-nonce-1"), opts));
-  assert.equal(genuine["merchant"].ok, true);
-  assert.equal(genuine["gateway"].ok, true);
+  assert.equal(genuine["merchant"]?.ok, true);
+  assert.equal(genuine["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 });
 
@@ -340,19 +340,19 @@ test("replayCacheByLabel x requireNonceByLabel: a mapped false relaxes a global 
   };
 
   const noNonce = byLabel(verifyAllLabels(dual(undefined, undefined), opts));
-  assert.equal(noNonce["merchant"].ok, false);
-  assert.equal(noNonce["merchant"].code, "MISSING_NONCE");
-  assert.equal(noNonce["gateway"].ok, true);
+  assert.equal(noNonce["merchant"]?.ok, false);
+  assert.equal(noNonce["merchant"]?.code, "MISSING_NONCE");
+  assert.equal(noNonce["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
 
   const req = dual("relaxed-global-1", undefined);
   const first = byLabel(verifyAllLabels(req, opts));
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
 
   const second = byLabel(verifyAllLabels(req, opts));
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].ok, true);
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.ok, true);
 });

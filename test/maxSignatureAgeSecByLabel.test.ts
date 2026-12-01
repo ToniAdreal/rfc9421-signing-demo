@@ -119,11 +119,11 @@ test("maxSignatureAgeSecByLabel: merchant short window rejects, gateway long win
     maxSignatureAgeSecByLabel: { merchant: 300, gateway: 7200 },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("maxSignatureAgeSecByLabel: a label missing from the map falls back to the global window", () => {
@@ -133,11 +133,11 @@ test("maxSignatureAgeSecByLabel: a label missing from the map falls back to the 
     maxSignatureAgeSec: 7200,
     maxSignatureAgeSecByLabel: { merchant: 300 },
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("maxSignatureAgeSecByLabel: a mapped label's window overrides the global window", () => {
@@ -149,10 +149,10 @@ test("maxSignatureAgeSecByLabel: a mapped label's window overrides the global wi
     maxSignatureAgeSec: 7200,
     maxSignatureAgeSecByLabel: { merchant: 300, gateway: 300 },
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "SIGNATURE_TOO_OLD");
 });
 
 test("maxSignatureAgeSecByLabel: illegal per-label values throw a configuration error naming the label", () => {
@@ -199,11 +199,11 @@ test("maxSignatureAgeSecByLabel: zero is a legal per-label window", () => {
     keys: keys(),
     maxSignatureAgeSecByLabel: { merchant: 0 },
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
   // The gateway label has neither a map entry nor a global window, so
   // no age check applies to it.
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.ok, true);
 });
 
 test("maxSignatureAgeSecByLabel: no global window and no map entry means no age check", () => {
@@ -212,9 +212,9 @@ test("maxSignatureAgeSecByLabel: no global window and no map entry means no age 
     keys: keys(),
     maxSignatureAgeSecByLabel: { merchant: 300 },
   });
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("maxSignatureAgeSecByLabel: an undated label bypasses its per-label window", () => {
@@ -225,19 +225,19 @@ test("maxSignatureAgeSecByLabel: an undated label bypasses its per-label window"
     keys: { merchant: merchant.publicKey, gateway: publicKey },
     maxSignatureAgeSecByLabel: { merchant: 300, gateway: 300 },
   });
-  assert.equal(results[0].label, "merchant");
-  assert.equal(results[0].ok, false);
-  assert.equal(results[0].code, "SIGNATURE_TOO_OLD");
+  assert.equal(results[0]?.label, "merchant");
+  assert.equal(results[0]?.ok, false);
+  assert.equal(results[0]?.code, "SIGNATURE_TOO_OLD");
   // No `created` on the wire: the age check has nothing to compare, so
   // the label passes — orthogonal to `requireCreated`, which would
   // reject it with MISSING_CREATED instead.
-  assert.equal(results[1].label, "gateway");
-  assert.equal(results[1].ok, true);
+  assert.equal(results[1]?.label, "gateway");
+  assert.equal(results[1]?.ok, true);
 });
 
 test("maxSignatureAgeSecByLabel: without any window, old signatures still verify (backwards compatible)", () => {
   const results = verifyAllLabels(dual(), { now: NOW, keys: keys() });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
 });

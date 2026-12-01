@@ -353,7 +353,7 @@ test("signed snapshot: MAC-valid envelope with a malformed snapshot still fails 
   const badSnapshot = JSON.parse(JSON.stringify(good.snapshot)) as {
     keys: Array<Record<string, unknown>>;
   };
-  delete badSnapshot.keys[0]["kid"];
+  delete badSnapshot.keys[0]?.["kid"];
   const mac = createHmac("sha256", SECRET)
     .update(canonicalJson(badSnapshot), "utf8")
     .digest("hex");

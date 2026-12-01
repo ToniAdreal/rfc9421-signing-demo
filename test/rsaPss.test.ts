@@ -40,12 +40,12 @@ test("rsa-pss-sha512 round-trip with body", () => {
   const { publicKey, signed } = signRsaPss(BODY);
 
   assert.match(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     /;alg="rsa-pss-sha512"$/,
   );
-  assert.ok(signed.headers["content-digest"].startsWith("sha-512=:"));
+  assert.ok(signed.headers["content-digest"]!.startsWith("sha-512=:"));
   // 2048-bit RSA signature → 256 raw bytes, base64-wrapped per §4.2.
-  assert.match(signed.headers["signature"], /^sig1=:[A-Za-z0-9+/=]+:$/);
+  assert.match(signed.headers["signature"]!, /^sig1=:[A-Za-z0-9+/=]+:$/);
 
   const res = verifyRequest(signed, { key: publicKey, now: CREATED + 60 });
   assert.equal(res.ok, true);
@@ -132,10 +132,10 @@ test("tampered body fails with BODY_DIGEST_MISMATCH", () => {
 test("flipped signature byte fails with SIGNATURE_MISMATCH", () => {
   const { publicKey, signed } = signRsaPss(BODY);
   const raw = Buffer.from(
-    signed.headers["signature"].slice("sig1=:".length, -1),
+    signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
-  raw[0] ^= 0x01;
+  raw[0]! ^= 0x01;
   const tampered = {
     ...signed,
     headers: {
@@ -155,7 +155,7 @@ test("a PKCS#1 v1.5 signature never verifies as rsa-pss-sha512", () => {
   // the verifier pins PSS padding with a 64-byte salt (RFC 9421 §3.3.1).
   const { publicKey, privateKey, signed } = signRsaPss(BODY);
   const parsed = parseSignatureInput(
-    signed.headers["signature-input"],
+    signed.headers["signature-input"]!,
     "sig1",
   );
   const base = buildSignatureBase(
@@ -249,10 +249,10 @@ test("verifyAllLabels verifies a mixed rsa-pss + ed25519 request", () => {
     now: CREATED + 60,
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[0].alg, "rsa-pss-sha512");
-  assert.equal(results[1].ok, true);
-  assert.equal(results[1].alg, "ed25519");
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[0]?.alg, "rsa-pss-sha512");
+  assert.equal(results[1]?.ok, true);
+  assert.equal(results[1]?.alg, "ed25519");
 });
 
 test("generateRsaPssKeyPair produces an RSA pair that survives PEM export/import", () => {

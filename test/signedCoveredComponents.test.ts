@@ -183,10 +183,10 @@ test("verifyAllLabels per-label lists match the two sign-side echoes", () => {
     keys: { gateway: secret },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true);
-  assert.equal(results[1].ok, true);
-  assert.deepEqual(results[0].coveredComponents, merchant.coveredComponents);
-  assert.deepEqual(results[1].coveredComponents, dual.coveredComponents);
+  assert.equal(results[0]?.ok, true);
+  assert.equal(results[1]?.ok, true);
+  assert.deepEqual(results[0]?.coveredComponents, merchant.coveredComponents);
+  assert.deepEqual(results[1]?.coveredComponents, dual.coveredComponents);
 });
 
 test("@status response signature echoes its covered set", () => {

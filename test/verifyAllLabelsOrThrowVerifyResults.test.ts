@@ -17,7 +17,7 @@ function merge(a: SignedHttpRequest, b: SignedHttpRequest): SignedHttpRequest {
 }
 function tamper(req: SignedHttpRequest, label: string): SignedHttpRequest {
   const rx = new RegExp(`((?:^|,)\\s*${label}\\s*=:)([A-Za-z0-9+/])`);
-  const sig = req.headers["signature"].replace(rx, (_m, p, ch) => `${p}${ch === "A" ? "B" : "A"}`);
+  const sig = req.headers["signature"]!.replace(rx, (_m, p, ch) => `${p}${ch === "A" ? "B" : "A"}`);
   assert.notEqual(sig, req.headers["signature"]);
   return { ...req, headers: { ...req.headers, signature: sig } };
 }
@@ -34,8 +34,8 @@ test("req throw attaches verifyResults with both entries in wire order, bad labe
     assert.ok(e instanceof VerifyError); assert.ok(isVerifyError(e));
     assert.equal(e.label, "gateway"); assert.equal(e.code, "SIGNATURE_MISMATCH");
     assert.ok(Array.isArray(e.verifyResults)); assert.equal(e.verifyResults!.length, 2);
-    assert.equal(e.verifyResults![0].label, "merchant"); assert.equal(e.verifyResults![0].ok, true);
-    assert.equal(e.verifyResults![1].label, "gateway"); assert.equal(e.verifyResults![1].ok, false);
+    assert.equal(e.verifyResults![0]?.label, "merchant"); assert.equal(e.verifyResults![0]?.ok, true);
+    assert.equal(e.verifyResults![1]?.label, "gateway"); assert.equal(e.verifyResults![1]?.ok, false);
     return true;
   });
 });
@@ -55,8 +55,8 @@ test("attached array is a detached copy: mutating it does not affect a fresh ver
 test("success path returns results unchanged (no throw)", () => {
   const res = verifyAllLabelsOrThrow(dual, { key: publicKey, now: NOW });
   assert.equal(res.length, 2);
-  assert.equal(res[0].label, "merchant"); assert.equal(res[0].ok, true);
-  assert.equal(res[1].label, "gateway"); assert.equal(res[1].ok, true);
+  assert.equal(res[0]?.label, "merchant"); assert.equal(res[0]?.ok, true);
+  assert.equal(res[1]?.label, "gateway"); assert.equal(res[1]?.ok, true);
 });
 
 test("requiredLabels synthetic failure appears in thrown verifyResults", () => {
@@ -67,8 +67,8 @@ test("requiredLabels synthetic failure appears in thrown verifyResults", () => {
     assert.equal(e.code, "MISSING_REQUIRED_LABEL");
     const arr = (e as VerifyError).verifyResults!;
     assert.equal(arr.length, 2);
-    assert.equal(arr[0].label, "merchant"); assert.equal(arr[0].ok, true);
-    assert.equal(arr[1].label, "gateway"); assert.equal(arr[1].ok, false); assert.equal(arr[1].code, "MISSING_REQUIRED_LABEL");
+    assert.equal(arr[0]?.label, "merchant"); assert.equal(arr[0]?.ok, true);
+    assert.equal(arr[1]?.label, "gateway"); assert.equal(arr[1]?.ok, false); assert.equal(arr[1]?.code, "MISSING_REQUIRED_LABEL");
     return true;
   });
 });
@@ -84,7 +84,7 @@ test("single label failure carry verifyResults as single-entry array", () => {
     assert.ok(e instanceof VerifyError);
     const arr = (e as VerifyError).verifyResults!;
     assert.equal(arr.length, 1);
-    assert.equal(arr[0].label, "merchant"); assert.equal(arr[0].ok, false);
+    assert.equal(arr[0]?.label, "merchant"); assert.equal(arr[0]?.ok, false);
     return true;
   });
 });
@@ -99,8 +99,8 @@ test("first failing label wins with both failures in verifyResults order", () =>
     assert.equal(e.label, "merchant");
     const arr = (e as VerifyError).verifyResults!;
     assert.equal(arr.length, 2);
-    assert.equal(arr[0].code, "EXPIRED");
-    assert.equal(arr[1].code, "SIGNATURE_MISMATCH");
+    assert.equal(arr[0]?.code, "EXPIRED");
+    assert.equal(arr[1]?.code, "SIGNATURE_MISMATCH");
     return true;
   });
 });
@@ -114,8 +114,8 @@ test("mutating a verifyAllLabels return does not affect a later thrown verifyRes
     assert.ok(e instanceof VerifyError);
     const arr = (e as VerifyError).verifyResults!;
     assert.equal(arr.length, 2);
-    assert.equal(arr[0].label, "merchant");
-    assert.equal(arr[1].label, "gateway");
+    assert.equal(arr[0]?.label, "merchant");
+    assert.equal(arr[1]?.label, "gateway");
     return true;
   });
 });

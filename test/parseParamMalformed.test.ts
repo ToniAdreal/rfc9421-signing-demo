@@ -75,7 +75,7 @@ test("decimal created is rejected before crypto, not truncated", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `;created=${CREATED}`,
       `;created=${CREATED}.5`,
     ),
@@ -88,7 +88,7 @@ test("decimal expires is rejected before crypto", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `;expires=${EXPIRES}`,
       `;expires=${EXPIRES}.5`,
     ),
@@ -101,7 +101,7 @@ test("non-numeric created is rejected, not dropped", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `;created=${CREATED}`,
       ";created=abc",
     ),
@@ -114,7 +114,7 @@ test("quoted integer created is rejected, not parsed as a number", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `;created=${CREATED}`,
       `;created="${CREATED}"`,
     ),
@@ -127,7 +127,7 @@ test("unquoted keyid is rejected", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(';keyid="k"', ";keyid=123"),
+    signed.headers["signature-input"]!.replace(';keyid="k"', ";keyid=123"),
     /malformed signature-input parameter ";keyid"/,
   );
 });
@@ -137,7 +137,7 @@ test("unquoted alg is rejected", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       ';alg="ed25519"',
       ";alg=123",
     ),
@@ -150,7 +150,7 @@ test("unquoted nonce is rejected", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(';nonce="n-1"', ";nonce=123"),
+    signed.headers["signature-input"]!.replace(';nonce="n-1"', ";nonce=123"),
     /malformed signature-input parameter ";nonce"/,
   );
 });
@@ -170,7 +170,7 @@ test("trailing garbage after the last parameter is rejected", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `;created=${CREATED}`,
       `;created=${CREATED} garbage`,
     ),
@@ -183,7 +183,7 @@ test("created with a missing value is rejected", () => {
   assertMalformed(
     signed,
     publicKey,
-    signed.headers["signature-input"].replace(
+    signed.headers["signature-input"]!.replace(
       `;created=${CREATED}`,
       ";created=",
     ),
@@ -231,7 +231,7 @@ test("verifyAllLabels: malformed param in one label fails that label only", () =
   const tampered = withSignatureInput(
     dual,
     replaceLast(
-      dual.headers["signature-input"],
+      dual.headers["signature-input"]!,
       `;created=${CREATED}`,
       `;created=${CREATED}.5`,
     ),
@@ -242,11 +242,11 @@ test("verifyAllLabels: malformed param in one label fails that label only", () =
     keys: { gateway: gatewaySecret },
   });
   assert.equal(results.length, 2);
-  assert.equal(results[0].ok, true, "merchant label unaffected");
-  assert.equal(results[1].ok, false);
-  assert.equal(results[1].code, "MALFORMED_SIGNATURE_INPUT");
-  assert.equal(results[1].label, "gateway");
-  assert.match(results[1].reason ?? "", /malformed signature-input parameter/);
+  assert.equal(results[0]?.ok, true, "merchant label unaffected");
+  assert.equal(results[1]?.ok, false);
+  assert.equal(results[1]?.code, "MALFORMED_SIGNATURE_INPUT");
+  assert.equal(results[1]?.label, "gateway");
+  assert.match(results[1]?.reason ?? "", /malformed signature-input parameter/);
 });
 
 test("unknown parameters are still ignored per RFC 9421 §2.4", () => {

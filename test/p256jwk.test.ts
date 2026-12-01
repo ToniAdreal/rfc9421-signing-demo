@@ -163,10 +163,10 @@ test("flipped signature byte fails with SIGNATURE_MISMATCH under the imported P-
   );
   const signed = signP256(privateKey);
   const raw = Buffer.from(
-    signed.headers["signature"].slice("sig1=:".length, -1),
+    signed.headers["signature"]!.slice("sig1=:".length, -1),
     "base64",
   );
-  raw[raw.length - 1] ^= 0x01;
+  raw[raw.length - 1]! ^= 0x01;
   const tampered: SignedHttpRequest = {
     ...signed,
     headers: {

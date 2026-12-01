@@ -135,8 +135,8 @@ function setup() {
 test("replayCacheByLabel x maxAgeByLabel: fresh dual passes and each label records into its own store", () => {
   const { merchantCache, gatewayCache, verify } = setup();
   const results = verify(dual("shared-nonce-1", "shared-nonce-1"), CREATED + 30);
-  assert.equal(results["merchant"].ok, true);
-  assert.equal(results["gateway"].ok, true);
+  assert.equal(results["merchant"]?.ok, true);
+  assert.equal(results["gateway"]?.ok, true);
   // The same bare nonce string is tracked independently per label.
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 1);
@@ -158,13 +158,13 @@ test("replayCacheByLabel x maxAgeByLabel: re-verifying the fresh dual replays in
   const { merchantCache, gatewayCache, verify } = setup();
   const req = dual("shared-nonce-2", "shared-nonce-2");
   const first = verify(req, CREATED + 30);
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   const second = verify(req, CREATED + 30);
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
   assert.equal(merchantCache.stats().hits, 1);
   assert.equal(gatewayCache.stats().hits, 1);
 });
@@ -175,18 +175,18 @@ test("replayCacheByLabel x maxAgeByLabel: age beats replay for the tight-window 
   // First pass, well inside both windows: the nonce is recorded in
   // both stores.
   const first = verify(req, CREATED + 30);
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   // Second pass at +120s: past the merchant 60s window, inside the
   // gateway 3600s window, with a nonce seen in both stores. The
   // merchant label must report its true failure mode (age), not the
   // replay it would also match — `verify.ts` checks maximum age
   // before the replay cache.
   const second = verify(req, CREATED + 120);
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(second["gateway"].ok, false);
-  assert.equal(second["gateway"].code, "NONCE_REPLAY");
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(second["gateway"]?.ok, false);
+  assert.equal(second["gateway"]?.code, "NONCE_REPLAY");
   // The age failure never consulted the merchant store: its
   // counters are exactly as after the first pass.
   assert.deepEqual(merchantCache.stats(), {
@@ -209,15 +209,15 @@ test("replayCacheByLabel x maxAgeByLabel: window boundary is inclusive, and one 
   // Age exactly equal to the window passes: the check is
   // `now - created > maxAge`, strictly greater.
   const atBoundary = verify(dual("boundary-nonce", "boundary-nonce"), CREATED + 60);
-  assert.equal(atBoundary["merchant"].ok, true);
-  assert.equal(atBoundary["gateway"].ok, true);
+  assert.equal(atBoundary["merchant"]?.ok, true);
+  assert.equal(atBoundary["gateway"]?.ok, true);
   // One second past the merchant window, with a fresh nonce: only
   // the merchant label fails, the gateway label still verifies and
   // records — the tight window does not clamp the wide one.
   const pastBoundary = verify(dual("past-nonce", "past-nonce"), CREATED + 61);
-  assert.equal(pastBoundary["merchant"].ok, false);
-  assert.equal(pastBoundary["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(pastBoundary["gateway"].ok, true);
+  assert.equal(pastBoundary["merchant"]?.ok, false);
+  assert.equal(pastBoundary["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(pastBoundary["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 2);
   assert.equal(merchantCache.stats().misses, 1);
@@ -227,14 +227,14 @@ test("replayCacheByLabel x maxAgeByLabel: window boundary is inclusive, and one 
 test("replayCacheByLabel x maxAgeByLabel: a replay in one label does not fail the other label", () => {
   const { merchantCache, gatewayCache, verify } = setup();
   const first = verify(dual("merchant-nonce", "gateway-nonce"), CREATED + 30);
-  assert.equal(first["merchant"].ok, true);
-  assert.equal(first["gateway"].ok, true);
+  assert.equal(first["merchant"]?.ok, true);
+  assert.equal(first["gateway"]?.ok, true);
   // Same merchant nonce (replay), fresh gateway nonce, same time:
   // only the merchant label fails.
   const second = verify(dual("merchant-nonce", "gateway-nonce-2"), CREATED + 30);
-  assert.equal(second["merchant"].ok, false);
-  assert.equal(second["merchant"].code, "NONCE_REPLAY");
-  assert.equal(second["gateway"].ok, true);
+  assert.equal(second["merchant"]?.ok, false);
+  assert.equal(second["merchant"]?.code, "NONCE_REPLAY");
+  assert.equal(second["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 2);
 });
@@ -244,18 +244,18 @@ test("replayCacheByLabel x maxAgeByLabel: an age failure records nothing, so the
   // First attempt is already past the merchant window: merchant
   // fails on age, gateway passes and records the nonce.
   const old = verify(dual("later-nonce", "later-nonce"), CREATED + 120);
-  assert.equal(old["merchant"].ok, false);
-  assert.equal(old["merchant"].code, "SIGNATURE_TOO_OLD");
-  assert.equal(old["gateway"].ok, true);
+  assert.equal(old["merchant"]?.ok, false);
+  assert.equal(old["merchant"]?.code, "SIGNATURE_TOO_OLD");
+  assert.equal(old["gateway"]?.ok, true);
   assert.equal(merchantCache.size, 0);
   assert.equal(gatewayCache.size, 1);
   // Same nonce string, freshly created at the verification time:
   // the merchant label must pass — the age-failed attempt left no
   // record — while the gateway label replays its earlier record.
   const fresh = verify(dual("later-nonce", "later-nonce", CREATED + 120), CREATED + 120);
-  assert.equal(fresh["merchant"].ok, true);
-  assert.equal(fresh["gateway"].ok, false);
-  assert.equal(fresh["gateway"].code, "NONCE_REPLAY");
+  assert.equal(fresh["merchant"]?.ok, true);
+  assert.equal(fresh["gateway"]?.ok, false);
+  assert.equal(fresh["gateway"]?.code, "NONCE_REPLAY");
   assert.equal(merchantCache.size, 1);
   assert.equal(gatewayCache.size, 1);
 });

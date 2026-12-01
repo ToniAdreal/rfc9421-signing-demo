@@ -644,7 +644,11 @@ function resolveQueryParamValue(target: RequestLike, encodedName: string): strin
     throw new Error(
       `covered query parameter "${encodedName}" occurs ${matches.length} times in the request target's query string: a repeated parameter must not be covered with "@query-param" (RFC 9421 §2.2.8) — cover "@query" instead`,
     );
-  return percentEncodeAfterEncoding(matches[0][1]);
+  // Length is exactly 1 here: 0 and >1 both threw above, so the single
+  // match is present; the guard only satisfies noUncheckedIndexedAccess.
+  const only = matches[0];
+  if (only === undefined) throw new Error("unreachable");
+  return percentEncodeAfterEncoding(only[1]);
 }
 
 /**
@@ -1001,7 +1005,7 @@ function parseComponentIds(inner: string): string[] {
   const seen = new Set<string>();
   let i = 0;
   while (i < inner.length) {
-    while (i < inner.length && /\s/.test(inner[i])) i++;
+    while (i < inner.length && /\s/.test(inner[i] ?? "")) i++;
     if (i >= inner.length) break;
     if (inner[i] !== '"')
       throw new Error(
@@ -1037,7 +1041,7 @@ function parseComponentIds(inner: string): string[] {
         throw new Error(
           `malformed component parameter at offset ${j} in covered components`,
         );
-      suffix += `;${pm[1].toLowerCase()}${pm[2] !== undefined ? `=${pm[2]}` : ""}`;
+      suffix += `;${pm[1]!.toLowerCase()}${pm[2] !== undefined ? `=${pm[2]}` : ""}`;
       j += pm[0].length;
     }
     const id = raw.toLowerCase() + suffix;
@@ -1092,7 +1096,7 @@ function parseParamList(segment: string): SignatureParams {
   let i = 0;
   const n = segment.length;
   const skipWs = (): void => {
-    while (i < n && /\s/.test(segment[i])) i++;
+    while (i < n && /\s/.test(segment[i] ?? "")) i++;
   };
   while (true) {
     skipWs();
@@ -1149,7 +1153,7 @@ function parseParamList(segment: string): SignatureParams {
         throw new Error(
           `malformed signature-input parameter ";${key}": unterminated quoted string`,
         );
-      const s = unquoteString(strMatch[1]);
+      const s = unquoteString(strMatch[1]!);
       if (key === "keyid") params.keyid = s;
       else if (key === "alg") params.alg = s;
       else if (key === "nonce") params.nonce = s;
@@ -1252,7 +1256,7 @@ export function parseSignatureField(fieldValue: string, label: string): Buffer {
   );
   const m = re.exec(fieldValue);
   if (!m) throw new Error(`signature "${label}" not present in Signature field`);
-  return Buffer.from(m[1], "base64");
+  return Buffer.from(m[1]!, "base64");
 }
 
 /**
@@ -1299,7 +1303,7 @@ export function listSignatureLabels(fieldValue: string): string[] {
       /^\s*([A-Za-z][A-Za-z0-9!#$%&'*+\-.^_`|~]*)\s*=/.exec(member);
     if (!m)
       throw new Error(`malformed Signature-Input member: "${member.trim()}"`);
-    if (!labels.includes(m[1])) labels.push(m[1]);
+    if (!labels.includes(m[1]!)) labels.push(m[1]!);
   }
   return labels;
 }

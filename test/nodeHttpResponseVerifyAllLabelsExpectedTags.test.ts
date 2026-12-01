@@ -131,12 +131,12 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: a dual-signed response 
     results.map((r) => r.label),
     ["merchant", "gateway"],
   );
-  assert.equal(results[0].ok, true, JSON.stringify(results[0]));
-  assert.equal(results[0].tag, MERCHANT_TAG);
-  assert.ok(results[0].coveredComponents?.includes("@status"));
-  assert.equal(results[1].ok, true, JSON.stringify(results[1]));
-  assert.equal(results[1].tag, GATEWAY_TAG);
-  assert.ok(results[1].coveredComponents?.includes("@status"));
+  assert.equal(results[0]?.ok, true, JSON.stringify(results[0]));
+  assert.equal(results[0]?.tag, MERCHANT_TAG);
+  assert.ok(results[0]?.coveredComponents?.includes("@status"));
+  assert.equal(results[1]?.ok, true, JSON.stringify(results[1]));
+  assert.equal(results[1]?.tag, GATEWAY_TAG);
+  assert.ok(results[1]?.coveredComponents?.includes("@status"));
 });
 
 test("verifyAllLabels x fromNodeResponse x expectedTags: one label's tag mismatch fails only that label with TAG_MISMATCH, the other unaffected", () => {
@@ -145,10 +145,10 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: one label's tag mismatc
       expectedTags: { merchant: MERCHANT_TAG, gateway: GATEWAY_TAG },
     }),
   );
-  assert.equal(results["merchant"].ok, true, JSON.stringify(results["merchant"]));
-  assert.equal(results["gateway"].ok, false);
-  assert.equal(results["gateway"].code, "TAG_MISMATCH");
-  assert.equal(results["gateway"].tag, "other-protocol");
+  assert.equal(results["merchant"]?.ok, true, JSON.stringify(results["merchant"]));
+  assert.equal(results["gateway"]?.ok, false);
+  assert.equal(results["gateway"]?.code, "TAG_MISMATCH");
+  assert.equal(results["gateway"]?.tag, "other-protocol");
 });
 
 test("verifyAllLabels x fromNodeResponse x expectedTags: a label minted tagless fails only itself with TAG_MISMATCH when the map pins it, the other unaffected", () => {
@@ -157,11 +157,11 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: a label minted tagless 
       expectedTags: { merchant: MERCHANT_TAG, gateway: GATEWAY_TAG },
     }),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "TAG_MISMATCH");
-  assert.equal(results["merchant"].tag, undefined);
-  assert.equal(results["gateway"].ok, true, JSON.stringify(results["gateway"]));
-  assert.equal(results["gateway"].tag, GATEWAY_TAG);
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "TAG_MISMATCH");
+  assert.equal(results["merchant"]?.tag, undefined);
+  assert.equal(results["gateway"]?.ok, true, JSON.stringify(results["gateway"]));
+  assert.equal(results["gateway"]?.tag, GATEWAY_TAG);
 });
 
 test("verifyAllLabels x fromNodeResponse x expectedTags: tags swapped between labels fail both labels with TAG_MISMATCH (cross-protocol transplant rejected)", () => {
@@ -174,12 +174,12 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: tags swapped between la
       expectedTags: { merchant: MERCHANT_TAG, gateway: GATEWAY_TAG },
     }),
   );
-  assert.equal(results["merchant"].ok, false);
-  assert.equal(results["merchant"].code, "TAG_MISMATCH");
-  assert.equal(results["merchant"].tag, GATEWAY_TAG);
-  assert.equal(results["gateway"].ok, false);
-  assert.equal(results["gateway"].code, "TAG_MISMATCH");
-  assert.equal(results["gateway"].tag, MERCHANT_TAG);
+  assert.equal(results["merchant"]?.ok, false);
+  assert.equal(results["merchant"]?.code, "TAG_MISMATCH");
+  assert.equal(results["merchant"]?.tag, GATEWAY_TAG);
+  assert.equal(results["gateway"]?.ok, false);
+  assert.equal(results["gateway"]?.code, "TAG_MISMATCH");
+  assert.equal(results["gateway"]?.tag, MERCHANT_TAG);
 });
 
 test("verifyAllLabels x fromNodeResponse x expectedTags: adapter and direct paths agree on a mixed pass/fail pair", () => {
@@ -199,8 +199,8 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: adapter and direct path
     adaptedResults,
     "adapter and direct paths must agree on the tag check",
   );
-  assert.equal(adaptedResults["merchant"].ok, true);
-  assert.equal(adaptedResults["gateway"].code, "TAG_MISMATCH");
+  assert.equal(adaptedResults["merchant"]?.ok, true);
+  assert.equal(adaptedResults["gateway"]?.code, "TAG_MISMATCH");
 });
 
 test("verifyAllLabels x fromNodeResponse x expectedTags: a label absent from the map is unchecked through the adapter when no global expectedTag is set", () => {
@@ -210,9 +210,9 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: a label absent from the
   const opts = { expectedTags: { gateway: GATEWAY_TAG } };
   const signed = dualSigned(null, GATEWAY_TAG);
   const adaptedResults = byLabel(verify(adapted(signed), opts));
-  assert.equal(adaptedResults["merchant"].ok, true, JSON.stringify(adaptedResults["merchant"]));
-  assert.equal(adaptedResults["merchant"].tag, undefined);
-  assert.equal(adaptedResults["gateway"].ok, true, JSON.stringify(adaptedResults["gateway"]));
+  assert.equal(adaptedResults["merchant"]?.ok, true, JSON.stringify(adaptedResults["merchant"]));
+  assert.equal(adaptedResults["merchant"]?.tag, undefined);
+  assert.equal(adaptedResults["gateway"]?.ok, true, JSON.stringify(adaptedResults["gateway"]));
   // Direct path: the signed response re-assembled as the RequestLike
   // `verifyAllLabels` takes (`SignedHttpResponse` carries no
   // method/url of its own).
@@ -235,8 +235,8 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: the global expectedTag 
       expectedTags: { gateway: GATEWAY_TAG },
     }),
   );
-  assert.equal(passing["merchant"].ok, true, JSON.stringify(passing["merchant"]));
-  assert.equal(passing["gateway"].ok, true, JSON.stringify(passing["gateway"]));
+  assert.equal(passing["merchant"]?.ok, true, JSON.stringify(passing["merchant"]));
+  assert.equal(passing["gateway"]?.ok, true, JSON.stringify(passing["gateway"]));
   // The same global tag, with an empty map, must fail the
   // gateway label through the adapter exactly as on the direct
   // path.
@@ -246,7 +246,7 @@ test("verifyAllLabels x fromNodeResponse x expectedTags: the global expectedTag 
       expectedTags: {},
     }),
   );
-  assert.equal(failing["merchant"].ok, true, JSON.stringify(failing["merchant"]));
-  assert.equal(failing["gateway"].ok, false);
-  assert.equal(failing["gateway"].code, "TAG_MISMATCH");
+  assert.equal(failing["merchant"]?.ok, true, JSON.stringify(failing["merchant"]));
+  assert.equal(failing["gateway"]?.ok, false);
+  assert.equal(failing["gateway"]?.code, "TAG_MISMATCH");
 });
