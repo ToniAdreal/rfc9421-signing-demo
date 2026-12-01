@@ -567,6 +567,66 @@ test("a covered header the handler never sets answers 500, not an unsigned respo
   }
 });
 
+// Backlog #1523: the sync twin of the async fix in #1510 —
+// `createVerifiedHandlerAsync` gained a try/catch around the
+// business-handler dispatch, but the sync `createVerifiedHandler`
+// still let a throw escape the request as an uncaught exception
+// (under `node --test` the client never receives a response and the
+// run hangs on the unsettled promise; outside the runner the
+// process crashes). The dispatch now answers 500 with no signature
+// on the wire, through the pre-wrap writeHead / end.
+test("a business handler that throws is answered 500 with no signature on the wire", async () => {
+  const h = await startServer(verifyOpts(), signOpts(), () => {
+    throw new Error("business boom");
+  });
+  try {
+    const res = await post(h.port, wireHeaders(signedPost(h.port)), BODY);
+    // A server bug, never a client verdict — and the unsigned 500
+    // must not carry the signature the wrapper would have minted.
+    assert.equal(res.status, 500);
+    assert.deepEqual(JSON.parse(res.body), {
+      error: "internal error",
+      code: "INTERNAL_ERROR",
+    });
+    assert.equal(res.headers["signature-input"], undefined);
+    assert.equal(res.headers["signature"], undefined);
+    assert.equal(res.headers["content-digest"], undefined);
+    assert.equal(h.calls.length, 0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a business handler that flushes a response and then throws does not get a second writeHead", async () => {
+  const h = await startServer(verifyOpts(), signOpts(), (_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    throw new Error("business boom after flush");
+  });
+  try {
+    const res = await post(h.port, wireHeaders(signedPost(h.port)), BODY);
+    // The signed 200 the handler flushed stands: a second writeHead
+    // after headers were sent would throw ERR_HTTP_HEADERS_SENT
+    // inside the listener, so the catch must leave it alone.
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.body), { ok: true });
+    assert.equal(typeof res.headers["signature-input"], "string");
+    assert.equal(typeof res.headers["signature"], "string");
+    const result = verifyResponse(
+      { status: res.status, headers: res.headers, body: res.body },
+      {
+        key: merchant.publicKey,
+        request: triggeringRequest(h.port),
+        now: NOW,
+      },
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.keyId, "merchant-key");
+  } finally {
+    await h.close();
+  }
+});
+
 test("a tampered response body fails verifyResponse with BODY_DIGEST_MISMATCH", async () => {
   const h = await startServer(verifyOpts(), signOpts());
   try {
