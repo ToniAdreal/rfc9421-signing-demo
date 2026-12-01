@@ -1762,7 +1762,11 @@ export function createVerifiedHandler(
  * multi-label mode — with no `reason`, no stack, no key material,
  * the same opt-in `signResponse` / `signResponses` response signing
  * (still synchronous: only the request-side key lookup is awaited),
- * and the same creation-time validation — a misconfigured verifier
+ * a business handler that throws answered 500
+ * `{ error: "internal error", code: "INTERNAL_ERROR" }` with no
+ * signature on the wire (like the fetch handler — the 500 goes out
+ * through the pre-wrap `writeHead` / `end`, never through the
+ * signing wrapper), and the same creation-time validation — a misconfigured verifier
  * or response signer throws `createVerifiedHandlerAsync: invalid
  * verifyOpts: …` (or `… invalid verifyAllLabels: …` /
  * `… invalid signResponse options: …`) when the handler is built,
@@ -1957,15 +1961,39 @@ export function createVerifiedHandlerAsync(
       if (settled) return;
       settled = true;
       cleanup();
-      handler(
-        req,
-        signOpts !== undefined
-          ? wrapResponseForSigning(res, [signOpts], requestLike)
-          : signOptsList !== undefined
-            ? wrapResponseForSigning(res, signOptsList, requestLike)
-            : res,
-        result,
-      );
+      // A business handler that throws is a server bug, never a
+      // client verdict — answer 500 with no signature on the wire,
+      // the same fail-closed shape the fetch handler already has.
+      // The signing wrapper replaced res.writeHead / res.end to
+      // buffer-and-sign, so the rejection must go out through the
+      // originals (captured before wrapping) — the same origWriteHead
+      // / origEnd path the wrapper's own signing-failure flush uses
+      // — or the error body would come back signed. When the handler
+      // already flushed a response, headersSent is true and there is
+      // nothing left to answer.
+      const origWriteHead = res.writeHead.bind(res);
+      const origEnd = res.end.bind(res);
+      try {
+        handler(
+          req,
+          signOpts !== undefined
+            ? wrapResponseForSigning(res, [signOpts], requestLike)
+            : signOptsList !== undefined
+              ? wrapResponseForSigning(res, signOptsList, requestLike)
+              : res,
+          result,
+        );
+      } catch {
+        if (!res.headersSent) {
+          origWriteHead(500, { "content-type": "application/json" });
+          origEnd(
+            JSON.stringify({
+              error: "internal error",
+              code: "INTERNAL_ERROR",
+            }),
+          );
+        }
+      }
     }
 
     function onError(): void {
