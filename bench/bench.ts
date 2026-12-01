@@ -1171,6 +1171,7 @@ import {
   exportPublicKeyPem,
   exportSignedSnapshotsByLabel,
   exportSymmetricKeyJwk,
+  fromFetchRequest,
   fromFetchResponse,
   fromNodeRequest,
   fromNodeResponse,
@@ -16869,6 +16870,209 @@ async function benchmarkFromFetchResponse(): Promise<number> {
 }
 
 /**
+ * Pinned shape of the `fromFetchRequest` + `verifyRequest` bench: a
+ * real fetch `Request` (as a WinterCG / edge / undici gateway hands
+ * its handler) carrying a POST to the absolute payment URL with a
+ * port-bearing host, a multi-value `x-forwarded-for`, and a pinned
+ * sha-512 `content-digest` over the fixed charge body, signed once
+ * outside timing with ed25519 covering `@method` / `@authority` /
+ * `@path` / `@query` / `content-digest` / `x-forwarded-for`
+ * (`created` pinned, verifier `now` injected 60s later). The
+ * `content-digest` literal below was computed offline with
+ * node:crypto over the pinned body — never derived from the code
+ * under test at bench time — so a digest drift fails the bench
+ * instead of being self-proved. The `signature-input` literal is
+ * likewise fully determined by the pinned inputs (components,
+ * `created`, `keyid`, `alg`); only the `signature` value varies per
+ * run (fresh key), so it is pinned by shape (`sig1=:` … `:`). A real
+ * `Request` carries no `host` header (undici forbids setting it)
+ * and no trailers, so the pinned header set has exactly five
+ * entries and the adapted request gains no `trailers` field.
+ */
+const FETCH_REQ_CREATED = 1_700_000_000;
+const FETCH_REQ_NOW = FETCH_REQ_CREATED + 60;
+const FETCH_REQ_URL =
+  "https://gateway.example.com:8443/v1/payments?event=charge.succeeded";
+const FETCH_REQ_BODY = JSON.stringify({
+  event: "charge.succeeded",
+  amount: 100,
+  currency: "USD",
+});
+const FETCH_REQ_DIGEST =
+  "sha-512=:HNVWmbXUnoqH1RMasq22LdDHsKH43vb8rLD+X/GKU8w/YY2GtQ4IQWLr3BNiLy84Pus0T1lC5owB39yQZ5H96g==:";
+const FETCH_REQ_SIGNATURE_INPUT =
+  'sig1=("@method" "@authority" "@path" "@query" "content-digest" "x-forwarded-for");created=1700000000;keyid="bench-fetch-req-1";alg="ed25519"';
+const FETCH_REQ_XFF = "203.0.113.10, 10.0.0.8";
+const FETCH_REQ_COVERED: string[] = [
+  "@method",
+  "@authority",
+  "@path",
+  "@query",
+  "content-digest",
+  "x-forwarded-for",
+];
+
+/** Field-by-field equality of a normalized fetch request against the pins above. */
+function assertFetchReqShape(
+  actual: ReturnType<typeof fromFetchRequest>,
+  label: string,
+): void {
+  const fail = (what: string): never => {
+    throw new Error(`benchmark self-check failed (${label}): ${what}`);
+  };
+  if (actual.method !== "POST") fail(`method ${actual.method}`);
+  if (actual.url !== FETCH_REQ_URL) fail(`url ${actual.url}`);
+  if (actual.body !== FETCH_REQ_BODY) fail("body did not pass through");
+  if ("trailers" in actual) fail("fetch request gained trailers");
+  const headerKeys = Object.keys(actual.headers);
+  if (headerKeys.length !== 5)
+    fail(`headers ${JSON.stringify(actual.headers)}`);
+  if (actual.headers["content-type"] !== "application/json")
+    fail(`header content-type is ${actual.headers["content-type"]}`);
+  if (actual.headers["content-digest"] !== FETCH_REQ_DIGEST)
+    fail(`header content-digest is ${actual.headers["content-digest"]}`);
+  if (actual.headers["signature-input"] !== FETCH_REQ_SIGNATURE_INPUT)
+    fail(
+      `header signature-input is ${actual.headers["signature-input"]}`,
+    );
+  const signature = actual.headers["signature"];
+  if (
+    typeof signature !== "string" ||
+    !signature.startsWith("sig1=:") ||
+    !signature.endsWith(":")
+  )
+    fail(`header signature has an unexpected shape ${signature}`);
+  if (actual.headers["x-forwarded-for"] !== FETCH_REQ_XFF)
+    fail(`header x-forwarded-for is ${actual.headers["x-forwarded-for"]}`);
+}
+
+/**
+ * `fromFetchRequest` + `verifyRequest` steady state: the inbound
+ * normalization and verification a fetch-style gateway runs on
+ * every signed payment callback — the request-side mirror of the
+ * `fromFetchResponse` row, and the twin of the `fromNodeRequest`
+ * adapt+verify row for the WinterCG / edge / undici shape. One
+ * measured op adapts the real `Request` and verifies it, asserting
+ * the hand-pinned normalization and a passing verification on every
+ * pass, so a silently dropped header or a broken `@query` binding
+ * cannot produce a fast-but-meaningless number. The adapter never
+ * consumes the request body, so reusing the one `Request` across
+ * passes is sound (the same reuse the `fromFetchResponse` row
+ * applies to its captured `Response`). Outside timing, the negative
+ * halves are pinned once: a one-byte body tamper breaks the covered
+ * `content-digest` with `BODY_DIGEST_MISMATCH`, and an `ftp://`
+ * absolute URL fails fast with the adapter's pinned scheme error
+ * (cross-checked with `test/adapterScheme.test.ts`). Zero network,
+ * zero randomness in the measured assertions, no wall clock (every
+ * verify instant is injected).
+ */
+function benchmarkFromFetchRequest(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signRequest(
+    {
+      method: "POST",
+      url: FETCH_REQ_URL,
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": ["203.0.113.10", "10.0.0.8"],
+      },
+      body: FETCH_REQ_BODY,
+    },
+    {
+      keyId: "bench-fetch-req-1",
+      alg: "ed25519",
+      key: privateKey,
+      created: FETCH_REQ_CREATED,
+      coveredComponents: [...FETCH_REQ_COVERED],
+    },
+  );
+  // signRequest echoes the covered multi-value header into
+  // signed.headers as the joined value — filter it out, or the wire
+  // message would carry x-forwarded-for four times instead of twice
+  // (the same trap test/nodeHttpFetchRequest.test.ts documents).
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(signed.headers)) {
+    if (value === undefined || name === "x-forwarded-for") continue;
+    headers.set(name, value);
+  }
+  headers.append("x-forwarded-for", "203.0.113.10");
+  headers.append("x-forwarded-for", "10.0.0.8");
+  const req = new Request(FETCH_REQ_URL, {
+    method: "POST",
+    headers,
+    body: FETCH_REQ_BODY,
+  });
+
+  const assertFetchReqVerify = (where: string): void => {
+    const adapted = fromFetchRequest(req, FETCH_REQ_BODY);
+    assertFetchReqShape(adapted, where);
+    const res = verifyRequest(adapted, {
+      key: publicKey,
+      now: FETCH_REQ_NOW,
+    });
+    if (!res.ok)
+      throw new Error(
+        `benchmark self-check failed: fetch-request verification (${where}) gave ${JSON.stringify(res)}`,
+      );
+    if (
+      JSON.stringify(res.coveredComponents) !==
+      JSON.stringify(FETCH_REQ_COVERED)
+    )
+      throw new Error(
+        `benchmark self-check failed: fetch-request covered components (${where}) gave ${JSON.stringify(res.coveredComponents)}`,
+      );
+  };
+
+  // Outside timing: the adapted request verifies with its pinned shape.
+  assertFetchReqVerify("outside timing");
+
+  // Outside timing: a one-byte body tamper breaks the covered digest.
+  const tampered = verifyRequest(
+    fromFetchRequest(req, `${FETCH_REQ_BODY} `),
+    { key: publicKey, now: FETCH_REQ_NOW },
+  );
+  if (tampered.ok || tampered.code !== "BODY_DIGEST_MISMATCH")
+    throw new Error(
+      `benchmark self-check failed: tampered fetch-request body gave ${JSON.stringify(tampered)}`,
+    );
+
+  // Outside timing: a non-HTTP scheme fails fast with the pinned error.
+  let ftpThrew = false;
+  try {
+    fromFetchRequest(
+      {
+        method: "POST",
+        url: "ftp://api.example.com:8443/v1/charge",
+        headers: [],
+      },
+      FETCH_REQ_BODY,
+    );
+  } catch (e) {
+    ftpThrew =
+      e instanceof Error &&
+      e.message ===
+        'fromFetchRequest: req.url scheme must be "http" or "https", got "ftp"';
+  }
+  if (!ftpThrew)
+    throw new Error(
+      "benchmark self-check failed: ftp:// URL did not fail fast with the pinned scheme error",
+    );
+
+  return measure(() => {
+    const r = fromFetchRequest(req, FETCH_REQ_BODY);
+    assertFetchReqShape(r, "measured pass");
+    const result = verifyRequest(r, {
+      key: publicKey,
+      now: FETCH_REQ_NOW,
+    });
+    if (!result.ok)
+      throw new Error(
+        `benchmark self-check failed: fetch-request verification (measured pass) gave ${JSON.stringify(result)}`,
+      );
+  }, ITERATIONS);
+}
+
+/**
  * Loopback dual-signed response for the `fromNodeResponse` x
  * `verifyAllLabels` path — the bench variant of the #737 test
  * combination, which the single-label `fromNodeResponse` row above
@@ -23305,6 +23509,11 @@ results.push({
   alg: "fromFetchResponse (@status, loopback)",
   op: "adapt+verify",
   ops: await benchmarkFromFetchResponse(),
+});
+results.push({
+  alg: "fromFetchRequest + verifyRequest (inbound, gateway)",
+  op: "adapt+verify",
+  ops: benchmarkFromFetchRequest(),
 });
 results.push({
   alg: "fromNodeResponse + verifyAllLabels (@status, loopback, 2 labels)",
