@@ -415,6 +415,175 @@ test("verifiedFetch: oversized body over the arrayBuffer fallback is rejected", 
   );
 });
 
+// Backlog #1516: the JSDoc promises "a body exactly at the cap still
+// verifies" and both read paths use a strict `>` comparison, but no
+// test pinned the boundary — a `>` quietly becoming `>=` would
+// silently reject every at-cap settlement body. The cap is 10 bytes
+// here, so the body is the 10-byte string "1234567890" (two 5-byte
+// stream chunks, so the stream path also accumulates across reads).
+const EXACT_CAP_BODY = "1234567890";
+const OVER_CAP_BODY = "12345678901";
+
+test("verifiedFetch: body exactly at maxBodyBytes verifies over the stream", async () => {
+  const signed = signGatewayResponse(EXACT_CAP_BODY);
+  const fetchImpl = async (): Promise<VerifiedFetchResponse> => ({
+    status: 200,
+    headers: new Headers(signed.headers),
+    arrayBuffer: async () => new ArrayBuffer(0),
+    body: new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        const enc = new TextEncoder();
+        controller.enqueue(enc.encode("12345"));
+        controller.enqueue(enc.encode("67890"));
+        controller.close();
+      },
+    }),
+  });
+  const result = await verifiedFetch(
+    "http://127.0.0.1:9/echo",
+    { method: "POST", body: REQ_BODY },
+    {
+      sign: {
+        keyId: "client-key",
+        alg: "ed25519",
+        key: clientKeys.privateKey,
+        created: CREATED,
+      },
+      verify: { key: gatewayKeys.publicKey, now: NOW },
+      fetchImpl,
+      maxBodyBytes: 10,
+    },
+  );
+  assert.equal(result.body, EXACT_CAP_BODY);
+  assert.equal(result.verifyResult.ok, true);
+});
+
+test("verifiedFetch: body exactly at maxBodyBytes verifies over the arrayBuffer fallback", async () => {
+  const signed = signGatewayResponse(EXACT_CAP_BODY);
+  const fetchImpl = async (): Promise<VerifiedFetchResponse> => ({
+    status: 200,
+    headers: new Headers(signed.headers),
+    arrayBuffer: async () => {
+      const buf = Buffer.from(EXACT_CAP_BODY);
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+    body: null,
+  });
+  const result = await verifiedFetch(
+    "http://127.0.0.1:9/echo",
+    { method: "POST", body: REQ_BODY },
+    {
+      sign: {
+        keyId: "client-key",
+        alg: "ed25519",
+        key: clientKeys.privateKey,
+        created: CREATED,
+      },
+      verify: { key: gatewayKeys.publicKey, now: NOW },
+      fetchImpl,
+      maxBodyBytes: 10,
+    },
+  );
+  assert.equal(result.body, EXACT_CAP_BODY);
+  assert.equal(result.verifyResult.ok, true);
+});
+
+test("verifiedFetch: body one byte over maxBodyBytes is rejected over the stream", async () => {
+  const signed = signGatewayResponse(OVER_CAP_BODY);
+  const fetchImpl = async (): Promise<VerifiedFetchResponse> => ({
+    status: 200,
+    headers: new Headers(signed.headers),
+    arrayBuffer: async () => new ArrayBuffer(0),
+    body: new ReadableStream<Uint8Array<ArrayBuffer>>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(OVER_CAP_BODY));
+        controller.close();
+      },
+    }),
+  });
+  await assert.rejects(
+    verifiedFetch(
+      "http://127.0.0.1:9/echo",
+      { method: "POST", body: REQ_BODY },
+      {
+        sign: {
+          keyId: "client-key",
+          alg: "ed25519",
+          key: clientKeys.privateKey,
+          created: CREATED,
+        },
+        verify: { key: gatewayKeys.publicKey, now: NOW },
+        fetchImpl,
+        maxBodyBytes: 10,
+      },
+    ),
+    /response body exceeds maxBodyBytes \(10 bytes\)/,
+  );
+});
+
+test("verifiedFetch: body one byte over maxBodyBytes is rejected over the arrayBuffer fallback", async () => {
+  const signed = signGatewayResponse(OVER_CAP_BODY);
+  const fetchImpl = async (): Promise<VerifiedFetchResponse> => ({
+    status: 200,
+    headers: new Headers(signed.headers),
+    arrayBuffer: async () => {
+      const buf = Buffer.from(OVER_CAP_BODY);
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+    body: null,
+  });
+  await assert.rejects(
+    verifiedFetch(
+      "http://127.0.0.1:9/echo",
+      { method: "POST", body: REQ_BODY },
+      {
+        sign: {
+          keyId: "client-key",
+          alg: "ed25519",
+          key: clientKeys.privateKey,
+          created: CREATED,
+        },
+        verify: { key: gatewayKeys.publicKey, now: NOW },
+        fetchImpl,
+        maxBodyBytes: 10,
+      },
+    ),
+    /response body exceeds maxBodyBytes \(10 bytes\)/,
+  );
+});
+
+test("verifiedFetch bytes: body exactly at maxBodyBytes returns the raw Buffer", async () => {
+  const signed = signGatewayResponse(EXACT_CAP_BODY);
+  const fetchImpl = async (): Promise<VerifiedFetchResponse> => ({
+    status: 200,
+    headers: new Headers(signed.headers),
+    arrayBuffer: async () => {
+      const buf = Buffer.from(EXACT_CAP_BODY);
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+    body: null,
+  });
+  const result = await verifiedFetch(
+    "http://127.0.0.1:9/echo",
+    { method: "POST", body: REQ_BODY },
+    {
+      sign: {
+        keyId: "client-key",
+        alg: "ed25519",
+        key: clientKeys.privateKey,
+        created: CREATED,
+      },
+      verify: { key: gatewayKeys.publicKey, now: NOW },
+      fetchImpl,
+      maxBodyBytes: 10,
+      responseBody: "bytes",
+    },
+  );
+  assert.equal(Buffer.isBuffer(result.body), true);
+  assert.deepEqual(result.body, Buffer.from(EXACT_CAP_BODY));
+  assert.equal(result.verifyResult.ok, true);
+});
+
 test("verifiedFetch: injected fetchImpl round-trips with zero network", async () => {
   const signed = signGatewayResponse(RES_BODY);
   const fetchImpl = async (
