@@ -1020,6 +1020,19 @@
  * every measured pass, and a 200 -> 500 status tamper is
  * pinned `SIGNATURE_MISMATCH` outside timing in both rows,
  * so neither row can be measuring an unsigned path, plus the
+ * content-digest-presence verify path a receiver runs on the
+ * response side to refuse a settlement callback whose body
+ * carries no digest: `verifyResponse` with
+ * `requireContentDigest` over the same ed25519 response
+ * fixture signed outside timing with `created` pinned (see
+ * RESPONSE_BENCH_* below) — the digest-carrying fixture
+ * verifies with the option set, self-checked on every
+ * measured pass (the result is ok and the covered
+ * components include `content-digest`), with a digest-less
+ * response's pinned `MISSING_CONTENT_DIGEST` result (code
+ * and reason) and that same response's acceptance without
+ * the option asserted outside timing, so the measured path
+ * cannot be an empty one, plus the
  * dual-label response path a gateway runs to verify a
  * merchant-plus-gateway double-signed settlement response:
  * `signResponse` (merchant ed25519) with `addResponseSignature`
@@ -12066,6 +12079,121 @@ function benchmarkVerifyResponse(): number {
       "measured pass",
       verifyResponse(signed, verifyOpts),
     );
+  }, ITERATIONS);
+}
+
+/**
+ * Pinned shape of the `verifyResponse` requireContentDigest
+ * benchmark: the same ed25519 response fixture as
+ * `benchmarkVerifyResponse` (see RESPONSE_BENCH_* above),
+ * signed outside timing with `created` pinned — the default
+ * coverage mints a sha-512 `content-digest` over the fixed
+ * settlement body and covers it, so the measured steady state
+ * is the accepting path with the digest-presence check
+ * included. The digest-less rejection fixture is a response
+ * signed over `@status` only (the shape
+ * `test/verifyResponseRequireContentDigest.test.ts` uses,
+ * because `signResponse` with its default coverage emits a
+ * digest whenever the body is covered and cannot mint a
+ * digest-less body at all).
+ */
+const RESPONSE_REQUIRE_CONTENT_DIGEST_CODE = "MISSING_CONTENT_DIGEST";
+const RESPONSE_REQUIRE_CONTENT_DIGEST_REASON =
+  "request carries a non-empty body but no content-digest header and requireContentDigest is set";
+
+/**
+ * `verifyResponse` with `requireContentDigest` steady state:
+ * the digest-presence form a receiver runs to refuse a
+ * settlement callback whose non-empty body carries no
+ * `content-digest` header before any key resolution or
+ * crypto runs — every measured call runs the
+ * pre-cryptographic presence check the plain verify rows
+ * above never pay, because they set no requirement. One
+ * measured op verifies the one pinned digest-carrying
+ * fixture with `requireContentDigest: true` and re-pins
+ * that the result is ok and the covered components include
+ * `content-digest`. Outside timing, the rejecting half is
+ * pinned once: a digest-less response under the option
+ * returns exactly `{ ok: false, code:
+ * "MISSING_CONTENT_DIGEST" }` with the pinned reason — so
+ * the measured path cannot be an empty one — and the same
+ * digest-less response still verifies with the option
+ * unset, because the requirement is opt-in. (A forged
+ * digest-less response reports `SIGNATURE_MISMATCH`, not
+ * `MISSING_CONTENT_DIGEST` — the cryptographic check runs
+ * first — pinned in
+ * `test/verifyResponseRequireContentDigest.test.ts`, not
+ * repeated here.) Zero network, zero randomness in the
+ * measured assertions, no wall clock (every verify instant
+ * is injected).
+ */
+function benchmarkVerifyResponseRequireContentDigest(): number {
+  const { signed, publicKey, privateKey } = responseSigningFixture();
+  if (!signed.headers["content-digest"]?.startsWith("sha-512=:"))
+    throw new Error(
+      `benchmark setup failed: signed response fixture carries no sha-512 content-digest header, got ${JSON.stringify(signed.headers["content-digest"])}`,
+    );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+    requireContentDigest: true,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (!r.ok || !r.coveredComponents?.includes("content-digest"))
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with requireContentDigest (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the digest-carrying fixture verifies
+  // under the requirement and the digest is covered.
+  assertAccepted("outside timing");
+
+  // Outside timing: a digest-less response under the option
+  // is rejected with the pinned code and reason. Signed
+  // over `@status` only: `signResponse` with its default
+  // coverage always emits a digest when the body is covered,
+  // so it cannot mint this shape.
+  const digestLess = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      key: privateKey,
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      created: RESPONSE_BENCH_CREATED,
+      coveredComponents: ["@status"],
+    },
+  );
+  if (digestLess.headers["content-digest"] !== undefined)
+    throw new Error(
+      "benchmark setup failed: digest-less fixture carries a content-digest header",
+    );
+  const missing = verifyResponse(digestLess, verifyOpts);
+  if (
+    missing.ok ||
+    missing.code !== RESPONSE_REQUIRE_CONTENT_DIGEST_CODE ||
+    missing.reason !== RESPONSE_REQUIRE_CONTENT_DIGEST_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: digest-less result ${JSON.stringify(missing)} ` +
+        `(expected MISSING_CONTENT_DIGEST)`,
+    );
+
+  // Outside timing: without the option the same
+  // digest-less response verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyResponse(digestLess, {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: digest-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
   }, ITERATIONS);
 }
 
@@ -23507,6 +23635,11 @@ results.push({
   alg: "verifyResponse (ed25519, @status)",
   op: "verify",
   ops: benchmarkVerifyResponse(),
+});
+results.push({
+  alg: "verifyResponse requireContentDigest",
+  op: "verify",
+  ops: benchmarkVerifyResponseRequireContentDigest(),
 });
 results.push({
   alg: "addResponseSignature + verifyResponse (2 labels)",

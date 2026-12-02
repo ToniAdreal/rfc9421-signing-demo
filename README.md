@@ -3518,10 +3518,10 @@ dual-label response verification, throwing response verification, throwing dual-
 signature-base-building, end-to-end signing, standalone signature-parser,
 structured-field canonicalization, structured-field registry canonicalization, dictionary-member extraction, signature-parameter serialization, nonce generation, HMAC secret generation, key-pair generation, throwing-verify-wrapper, asynchronous request verification,
 asynchronous response verification, asynchronous multi-label request
-verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch async-keyResolver end-to-end round trip, verified-fetch-handler end-to-end receive, createVerifiedHandlerAsync end-to-end receive, createVerifiedFetchHandlerAsync end-to-end receive, and component-resolution paths below
+verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response content-digest-presence verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch async-keyResolver end-to-end round trip, verified-fetch-handler end-to-end receive, createVerifiedHandlerAsync end-to-end receive, createVerifiedFetchHandlerAsync end-to-end receive, and component-resolution paths below
 (3000 timed iterations per op after 200 warmup, printing the Node
 version and CPU).
-All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, all on the same host (Node v24.22.1, AMD EPYC 9D25):
+All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, and the `verifyResponse requireContentDigest` row, measured 2026-12-02, all on the same host (Node v24.22.1, AMD EPYC 9D25):
 
 | alg | op | throughput |
 |-----|--------|------------|
@@ -3606,6 +3606,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | verifyRequest allowedAlgs (miss, rsa-pss-sha512) | reject | 79,851 ops/sec (12.52 µs/op) |
 | signResponse (ed25519, @status) | sign | 15,994 ops/sec (62.53 µs/op) |
 | verifyResponse (ed25519, @status) | verify | 4,104 ops/sec (243.64 µs/op) |
+| verifyResponse requireContentDigest | verify | 4,365 ops/sec (229.10 µs/op) |
 | addResponseSignature + verifyResponse (2 labels) | verify | 5,015 ops/sec (199.40 µs/op) |
 | verifyAllResponseLabels (2 labels) | verify | 3,910 ops/sec (255.73 µs/op) |
 | verifyAllResponseLabelsAsync (2 labels) | verify | 3,637 ops/sec (274.99 µs/op) |
@@ -3917,6 +3918,40 @@ status tamper as `SIGNATURE_MISMATCH` outside timing, so
 neither row can be measuring an unsigned path. Zero network
 here: these rows isolate the wrapper cost, while the loopback
 rows cover HTTP adaptation.
+
+The `verifyResponse requireContentDigest` row is new: it measures
+`verifyResponse` with the opt-in `requireContentDigest` — the
+digest-presence form a receiver runs on the response side to
+refuse a settlement callback whose non-empty body carries no
+`content-digest` header before any key resolution or crypto
+runs, which the existing response verify rows never timed (they
+pass no such requirement, so the pre-cryptographic presence
+check was never a measured cost on the response path). One
+measured op verifies one pinned ed25519 fixture (signed
+outside timing over the same response fixture as the
+`verifyResponse` row above, with `created` pinned at
+1700000000; the signer mints a sha-512 `content-digest` over
+the fixed settlement body and covers it) with
+`requireContentDigest: true`, self-checking that the result is
+ok and the covered components include `content-digest`.
+Outside timing the bench also pins the rejecting half of the
+contract: a digest-less response — signed over `@status` only,
+the shape `test/verifyResponseRequireContentDigest.test.ts`
+uses, because `signResponse` with its default coverage always
+emits a digest when the body is covered and cannot mint a
+digest-less body at all — under the option returns exactly
+`MISSING_CONTENT_DIGEST` with the pinned reason (so the
+measured path cannot be an empty one), and the same
+digest-less response still verifies with the option unset —
+the requirement is opt-in. In this run it measured ~4,365
+ops/sec (~229.10 µs/op), in the same band as the same run's
+plain `verifyResponse` row (3,677 ops/sec) — slightly faster
+here, which is within the shared host's run-to-run noise (the
+gate itself runs before any crypto and adds no verification
+work; the per-pass self-check here is also lighter than the
+plain row's exact covered-components comparison). The bench
+performs zero network I/O and makes no wall-clock assertions
+(every verify instant is injected).
 
 The `addResponseSignature + verifyResponse (2 labels)` row covers
 the response-side multi-party scenario: the merchant signs the
