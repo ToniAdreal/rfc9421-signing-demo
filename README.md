@@ -3521,7 +3521,7 @@ asynchronous response verification, asynchronous multi-label request
 verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response content-digest-presence verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch async-keyResolver end-to-end round trip, verified-fetch-handler end-to-end receive, createVerifiedHandlerAsync end-to-end receive, createVerifiedFetchHandlerAsync end-to-end receive, and component-resolution paths below
 (3000 timed iterations per op after 200 warmup, printing the Node
 version and CPU).
-All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, and the `verifyResponse requireContentDigest` row, measured 2026-12-02, and the `JwksKeyStore.refresh (signal, pre-aborted)` row, measured 2026-12-02, all on the same host (Node v24.22.1, AMD EPYC 9D25):
+All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, and the `verifyResponse requireContentDigest` row, measured 2026-12-02, and the `JwksKeyStore.refresh (signal, pre-aborted)` row, measured 2026-12-02, and the `verifiedFetch timeout (hang, loopback, 10ms)` row, measured 2026-12-02, all on the same host (Node v24.22.1, AMD EPYC 9D25):
 
 | alg | op | throughput |
 |-----|--------|------------|
@@ -3653,6 +3653,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | verifiedFetch (signed POST, loopback) | sign+fetch+verify | 948.3 ops/sec (1054.57 µs/op) |
 | verifiedFetch multi-label (signed POST, loopback, 2 labels) | sign+fetch+verify | 723.0 ops/sec (1383.06 µs/op) |
 | verifiedFetch redirect (default error, loopback 302) | reject | 1,592 ops/sec (628.16 µs/op) |
+| verifiedFetch timeout (hang, loopback, 10ms) | reject | 93.4 ops/sec (10708.69 µs/op) |
 | verifiedFetch async keyResolver (signed POST, loopback) | sign+fetch+verify | 357.5 ops/sec (2797.33 µs/op) |
 | createVerifiedFetchHandler (signed POST, in-process) | verify+sign | 2,790 ops/sec (358.39 µs/op) |
 | createVerifiedHandlerAsync (signed POST, loopback) | verify | 2,995 ops/sec (333.88 µs/op) |
@@ -3830,6 +3831,39 @@ limit, pinned in the count), the same call with
 `allowCrossOriginRedirect: true` verifying and reporting the
 cross-origin `finalUrl`, and the `manual` 302 failing verification
 with `MISSING_SIGNATURE_INPUT` while the target stays unfetched.
+
+The `verifiedFetch timeout` row is new: it measures the fail-closed
+cost a settlement caller pays when the gateway peer hangs — one
+measured op signs the same settlement-instruction POST as the
+single-label row and calls `verifiedFetch` against the loopback
+settlement endpoint with a hanging `fetchImpl` (it waits on its
+signal and rejects with the signal's reason, what a real fetch does
+on abort, and never resolves on its own) under a small pinned
+`timeoutMs` of 10ms, re-pinning on every pass that the call rejects
+with exactly `verifiedFetch: request timed out after 10ms` (never a
+`VerifyError` — a timeout is not a verification failure) and that
+the abort reached the fetch through the merged signal. Measured
+2026-12-02 it came in at 93.4 ops/sec (10708.69 µs/op), against
+904.9 ops/sec (1105.14 µs/op) for the same run's single-label round
+trip — about 9.7× the per-op cost — and against 2,067 ops/sec
+(483.74 µs/op) for the same run's redirect rejection row — about
+22× slower — the expected shape: each pass pays the request
+signing plus the ~10ms deadline wait (10.71ms/op measured), so the
+row prices the hung-peer bound, not CPU, while the redirect row's
+rejection returns as soon as the 302 arrives. The 10ms deadline is
+a bench-only pin, not the demo's 50ms tiny deadline (#1507): at
+50ms the standard 3,200 passes would cost ~160s of wall clock for
+a row whose number is the deadline floor, while 10ms keeps the row
+bounded at ~32s and still sits well above Node's ~1ms timer
+granularity. Outside timing the row pins the demo's two halves: a
+generous 5000ms deadline lets the same signed settlement round trip
+over the real loopback server verify normally, and the illegal
+deadlines 0, -1 and 1.5 each throw their hand-pinned configuration
+error before any fetch is attempted (the counting fetch is called
+zero times). The bench makes no wall-clock assertions — only the
+pinned message and the delivered abort — so a loaded host moves
+the ops/sec figure toward the deadline floor without ever turning
+the row red.
 
 The `verifiedFetch async keyResolver` row is new: it measures the
 async twin of the single-label `verifiedFetch` row — the same loopback

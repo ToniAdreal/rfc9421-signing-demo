@@ -19430,6 +19430,184 @@ async function benchmarkVerifiedFetchRedirect(): Promise<number> {
 }
 
 /**
+ * Pinned deadline for the `verifiedFetch` timeout row (backlog
+ * #1542): 10ms — small enough that the standard 3,200 passes (200
+ * warmup + 3000 timed) stay bounded (~32s for the row), large enough
+ * to sit well above Node's ~1ms timer granularity, so the deadline
+ * fires reliably even on a loaded host. The demo (#1507) pins 50ms
+ * as its tiny deadline; the bench uses a smaller one deliberately,
+ * because at 50ms the same 3,200 passes would cost ~160s of wall
+ * clock for a row whose number is the deadline floor, not CPU. The
+ * generous deadline for the outside-timing success half mirrors the
+ * demo's 5000ms.
+ */
+const VERIFIED_FETCH_TIMEOUT_MS = 10;
+const VERIFIED_FETCH_TIMEOUT_GENEROUS_MS = 5000;
+/** Illegal `timeoutMs` values the timeout row probes (the demo's #1507 set, in probe order). */
+const VERIFIED_FETCH_TIMEOUT_ILLEGAL_VALUES: ReadonlyArray<number> = [
+  0, -1, 1.5,
+];
+/** Hand-pinned configuration errors for the illegal `timeoutMs` probes, in the same order. */
+const VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS: ReadonlyArray<string> = [
+  "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got 0",
+  "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got -1",
+  "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got 1.5",
+];
+
+/**
+ * `verifiedFetch` timeout steady state: the fail-closed cost a
+ * settlement caller pays when the gateway peer hangs — one measured
+ * op signs the same settlement-instruction POST as the single-label
+ * row and calls `verifiedFetch` against the loopback settlement
+ * endpoint with a hanging `fetchImpl` (it waits on its signal and
+ * rejects with the signal's reason, what a real fetch does on
+ * abort, and never resolves on its own) under the small pinned
+ * `timeoutMs`, re-pinning on every pass that the call rejects with
+ * exactly `verifiedFetch: request timed out after 10ms` (never a
+ * `VerifyError` — a timeout is not a verification failure) and that
+ * the abort reached the fetch through the merged signal. The number
+ * is the deadline floor: each pass pays the request signing plus
+ * the ~10ms wait, so the row prices the hung-peer bound, not CPU.
+ * Asserted outside timing — the demo's (#1507) two halves: a
+ * generous deadline lets the same signed settlement round trip over
+ * the real loopback server verify normally (the timer is cleared
+ * once the fetch settles), and each illegal `timeoutMs` throws its
+ * hand-pinned configuration error before any fetch is attempted
+ * (the counting fetch is called zero times).
+ */
+async function benchmarkVerifiedFetchTimeout(): Promise<number> {
+  const s = await startVerifiedFetchServer();
+  try {
+    const clientPair = generateEd25519KeyPair();
+    const sign = {
+      keyId: VERIFIED_FETCH_CLIENT_KEY_ID,
+      alg: "ed25519" as const,
+      key: clientPair.privateKey,
+      created: VERIFIED_FETCH_CREATED,
+      nonce: VERIFIED_FETCH_CLIENT_NONCE,
+    };
+    const verify = { key: s.gatewayPublicKey, now: VERIFIED_FETCH_NOW };
+    const base = `http://127.0.0.1:${s.port}`;
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: VERIFIED_FETCH_REQUEST_BODY,
+    };
+    // Outside timing, half 1 (success): a generous deadline lets
+    // the same signed settlement round trip verify normally.
+    assertVerifiedFetchRoundTrip(
+      await verifiedFetch(`${base}/settled`, init, {
+        sign,
+        verify,
+        timeoutMs: VERIFIED_FETCH_TIMEOUT_GENEROUS_MS,
+      }),
+      "generous deadline",
+    );
+    // Outside timing, half 2 (config error): illegal deadlines
+    // throw before any fetch is attempted.
+    let illegalFetchCalls = 0;
+    const countingFetchImpl: VerifiedFetchFn = async () => {
+      illegalFetchCalls += 1;
+      throw new Error(
+        "unreachable: illegal timeoutMs must throw before any fetch",
+      );
+    };
+    const illegalErrors: string[] = [];
+    for (const bad of VERIFIED_FETCH_TIMEOUT_ILLEGAL_VALUES) {
+      try {
+        await verifiedFetch(`${base}/settled`, init, {
+          sign,
+          verify,
+          fetchImpl: countingFetchImpl,
+          timeoutMs: bad,
+        });
+        illegalErrors.push("no error (unexpected)");
+      } catch (e) {
+        illegalErrors.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    if (
+      illegalErrors.length !==
+        VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS.length ||
+      illegalErrors.some(
+        (message, i) =>
+          message !== VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS[i],
+      )
+    )
+      throw new Error(
+        `benchmark self-check failed: illegal timeoutMs gave ` +
+          `${JSON.stringify(illegalErrors)} (expected ${JSON.stringify(VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS)})`,
+      );
+    if (illegalFetchCalls !== 0)
+      throw new Error(
+        `benchmark self-check failed: illegal timeoutMs called the fetch ${illegalFetchCalls} times (expected 0)`,
+      );
+    // The measured steady state: a hung peer under the small pinned
+    // deadline. The URL names the loopback settlement endpoint, but
+    // the injected implementation never issues the request — the
+    // peer hangs by construction, so only the deadline can end it.
+    // The two flags are plain booleans on purpose: the fetchImpl
+    // writes them from its own closure, and a captured `AbortSignal`
+    // variable read back here would narrow against its reset
+    // assignment (the closure write is invisible to the checker).
+    let fetchSawSignal = false;
+    let fetchSawAbort = false;
+    const hangingFetchImpl: VerifiedFetchFn = async (_url, fetchInit) => {
+      fetchSawSignal = fetchInit.signal !== undefined;
+      await new Promise<never>((_resolve, reject) => {
+        fetchInit.signal?.addEventListener(
+          "abort",
+          () => {
+            fetchSawAbort = true;
+            reject(fetchInit.signal?.reason ?? new Error("aborted"));
+          },
+          { once: true },
+        );
+      });
+      throw new Error("unreachable");
+    };
+    const assertTimedOut = async (where: string): Promise<void> => {
+      fetchSawSignal = false;
+      fetchSawAbort = false;
+      let rejected: unknown;
+      try {
+        await verifiedFetch(`${base}/settled`, init, {
+          sign,
+          verify,
+          fetchImpl: hangingFetchImpl,
+          timeoutMs: VERIFIED_FETCH_TIMEOUT_MS,
+        });
+      } catch (e) {
+        rejected = e;
+      }
+      if (
+        !(rejected instanceof Error) ||
+        rejected.message !==
+          `verifiedFetch: request timed out after ${VERIFIED_FETCH_TIMEOUT_MS}ms` ||
+        isVerifyError(rejected)
+      )
+        throw new Error(
+          `benchmark self-check failed: hung verifiedFetch (${where}) gave ` +
+            `${rejected instanceof Error ? `${rejected.name}: ${rejected.message}` : "no throw"} ` +
+            `(expected Error "verifiedFetch: request timed out after ${VERIFIED_FETCH_TIMEOUT_MS}ms")`,
+        );
+      if (!fetchSawSignal || !fetchSawAbort)
+        throw new Error(
+          `benchmark self-check failed: hung verifiedFetch (${where}) did not deliver the abort to the fetch ` +
+            `(signal ${!fetchSawSignal ? "missing" : "not aborted"})`,
+        );
+    };
+    await assertTimedOut("outside timing");
+    const ops = await measureAsync(async () => {
+      await assertTimedOut("measured pass");
+    }, ITERATIONS);
+    return ops;
+  } finally {
+    await s.close();
+  }
+}
+
+/**
  * The global `fetch` as a `VerifiedFetchFn`: the library's own
  * default transport shape — a `Buffer` body is copied into a plain
  * `Uint8Array` because the global fetch's `BodyInit` does not accept
@@ -24112,6 +24290,11 @@ results.push({
   alg: "verifiedFetch redirect (default error, loopback 302)",
   op: "reject",
   ops: await benchmarkVerifiedFetchRedirect(),
+});
+results.push({
+  alg: "verifiedFetch timeout (hang, loopback, 10ms)",
+  op: "reject",
+  ops: await benchmarkVerifiedFetchTimeout(),
 });
 results.push({
   alg: "verifiedFetch async keyResolver (signed POST, loopback)",
