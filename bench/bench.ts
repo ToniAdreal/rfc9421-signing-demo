@@ -179,6 +179,19 @@
  * `nonce` equals the pinned value), with a nonce-less
  * signature's pinned `MISSING_NONCE` result (code and
  * reason) and that same signature's acceptance without
+ * the option asserted outside timing, plus the
+ * content-digest-presence verify path a receiver runs
+ * to refuse bodies that carry no digest before any
+ * crypto runs: `verifyRequest` with
+ * `requireContentDigest` over one ed25519 fixture
+ * signed outside timing with `created` pinned and the
+ * body pinned (the verifier's `now` injected at the
+ * `created` instant — see REQUIRE_CONTENT_DIGEST_*
+ * below), self-checked on every measured pass (the
+ * result is ok and the covered components include
+ * `content-digest`), with a digest-less signature's
+ * pinned `MISSING_CONTENT_DIGEST` result (code and
+ * reason) and that same signature's acceptance without
  * the option asserted outside timing, plus the clock-skew
  * verify path a
  * receiver runs to tolerate a signer clock running ahead:
@@ -4631,6 +4644,162 @@ function benchmarkVerifyRequireNonce(): number {
   if (!defaulted.ok)
     throw new Error(
       `benchmark self-check failed: nonce-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Pinned shape of the `verifyRequest` requireContentDigest
+ * benchmark: one ed25519 key pair (generated once,
+ * outside timing), a fixture signed outside timing with
+ * `created` pinned and the body pinned (the signer mints
+ * a sha-512 `content-digest` over the fixture body and
+ * covers it, so the measured steady state is the
+ * accepting path with the digest-presence check
+ * included), and the verifier's injected `now` at the
+ * `created` instant. The digest-less rejection fixture
+ * is hand-built with `buildSignatureBase` +
+ * `signatureInputValue` + a raw ed25519 sign over
+ * `["@method", "@authority", "@path"]` (the shape
+ * `test/requireContentDigest.test.ts` uses, because
+ * `signRequest` always emits a digest when the body is
+ * covered and cannot mint a digest-less body at all).
+ */
+const REQUIRE_CONTENT_DIGEST_NOW = 1_700_000_000;
+const REQUIRE_CONTENT_DIGEST_KID = "bench-require-content-digest-key-1";
+const REQUIRE_CONTENT_DIGEST_CODE = "MISSING_CONTENT_DIGEST";
+const REQUIRE_CONTENT_DIGEST_REASON =
+  "request carries a non-empty body but no content-digest header and requireContentDigest is set";
+const REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS = [
+  "@method",
+  "@authority",
+  "@path",
+];
+
+/**
+ * `verifyRequest` with `requireContentDigest` steady state:
+ * the digest-presence form a receiver runs to refuse a
+ * non-empty body that carries no `content-digest` header
+ * before any key resolution or crypto runs — every
+ * measured call runs the pre-cryptographic
+ * `hasNonEmptyBody(body) && no content-digest header`
+ * presence check the plain verify rows above never pay,
+ * because they set no requirement. One measured op
+ * verifies the one pinned digest-carrying fixture with
+ * `requireContentDigest: true` and re-pins that the
+ * result is ok and the covered components include
+ * `content-digest`. Outside timing, the rejecting half
+ * is pinned once: a digest-less signature under the
+ * option returns exactly `{ ok: false, code:
+ * "MISSING_CONTENT_DIGEST" }` with the pinned reason —
+ * so the measured path cannot be an empty one — and the
+ * same digest-less signature still verifies with the
+ * option unset, because the requirement is opt-in.
+ * (A forged digest-less signature reports
+ * `SIGNATURE_MISMATCH`, not `MISSING_CONTENT_DIGEST` —
+ * the cryptographic check runs first — pinned in
+ * `test/requireContentDigest.test.ts`, not repeated
+ * here.) Zero network, zero randomness in the measured
+ * assertions, no wall clock (every verify instant is
+ * injected).
+ */
+function benchmarkVerifyRequireContentDigest(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signRequest(fixture, {
+    keyId: REQUIRE_CONTENT_DIGEST_KID,
+    alg: "ed25519",
+    key: privateKey,
+    created: REQUIRE_CONTENT_DIGEST_NOW,
+  });
+  if (
+    !signed.headers["content-digest"]?.startsWith("sha-512=:")
+  )
+    throw new Error(
+      `benchmark setup failed: signed fixture carries no sha-512 content-digest header, got ${JSON.stringify(signed.headers["content-digest"])}`,
+    );
+  const verifyOpts = {
+    key: publicKey,
+    now: REQUIRE_CONTENT_DIGEST_NOW,
+    requireContentDigest: true,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyRequest(signed, verifyOpts);
+    if (!r.ok || !r.coveredComponents?.includes("content-digest"))
+      throw new Error(
+        `benchmark self-check failed: verifyRequest with requireContentDigest (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the digest-carrying fixture verifies
+  // under the requirement and the digest is covered.
+  assertAccepted("outside timing");
+
+  // Outside timing: a digest-less signature under the
+  // option is rejected with the pinned code and reason.
+  // Hand-built: `signRequest` always emits a digest when
+  // the body is covered, so it cannot mint this shape.
+  const digestLessParams: SignatureParams = {
+    keyid: REQUIRE_CONTENT_DIGEST_KID,
+    alg: "ed25519",
+    created: REQUIRE_CONTENT_DIGEST_NOW,
+  };
+  const digestLessRequest: RequestLike = {
+    method: "POST",
+    url: fixture.url,
+    headers: {},
+    body: fixture.body,
+  };
+  const digestLessBase = buildSignatureBase(
+    REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS,
+    digestLessRequest,
+    digestLessParams,
+  );
+  const digestLessSig = edSign(
+    null,
+    Buffer.from(digestLessBase, "utf8"),
+    privateKey,
+  );
+  const digestLess: SignedHttpRequest = {
+    method: digestLessRequest.method,
+    url: digestLessRequest.url,
+    headers: {
+      "signature-input": signatureInputValue(
+        "sig1",
+        REQUIRE_CONTENT_DIGEST_COVERED_COMPONENTS,
+        digestLessParams,
+      ),
+      signature: `sig1=:${digestLessSig.toString("base64")}:`,
+    },
+    body: digestLessRequest.body,
+  };
+  if (digestLess.headers["content-digest"] !== undefined)
+    throw new Error(
+      "benchmark setup failed: digest-less fixture carries a content-digest header",
+    );
+  const missing = verifyRequest(digestLess, verifyOpts);
+  if (
+    missing.ok ||
+    missing.code !== REQUIRE_CONTENT_DIGEST_CODE ||
+    missing.reason !== REQUIRE_CONTENT_DIGEST_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: digest-less result ${JSON.stringify(missing)} ` +
+        `(expected MISSING_CONTENT_DIGEST)`,
+    );
+
+  // Outside timing: without the option the same
+  // digest-less signature verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyRequest(digestLess, {
+    key: publicKey,
+    now: REQUIRE_CONTENT_DIGEST_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: digest-less default gave ${JSON.stringify(defaulted)}`,
     );
 
   return measure(() => {
@@ -23143,6 +23312,11 @@ results.push({
   alg: "verifyRequest requireNonce",
   op: "verify",
   ops: benchmarkVerifyRequireNonce(),
+});
+results.push({
+  alg: "verifyRequest requireContentDigest",
+  op: "verify",
+  ops: benchmarkVerifyRequireContentDigest(),
 });
 results.push({
   alg: "verifyRequest oversized signature-input (rejected)",
