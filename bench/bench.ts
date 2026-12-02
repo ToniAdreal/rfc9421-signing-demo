@@ -13929,6 +13929,247 @@ async function benchmarkJwksRefreshMaxBodyBytes(): Promise<number> {
 }
 
 /**
+ * Pinned kid of the `JwksKeyStore.refresh({ signal })` cancellation
+ * benchmark: one ed25519 key (generated once, outside timing),
+ * published under this kid by a real loopback `http` server.
+ */
+const JWKS_REFRESH_SIGNAL_KID = "bench-refresh-signal-key";
+
+/**
+ * Pinned abort error of a cancelled `JwksKeyStore.refresh()`: the
+ * exact message `refresh()` throws for a pre-aborted signal and for
+ * an abort while the refresh is running (see
+ * `test/jwksRefreshAbortSignal.test.ts`).
+ */
+const JWKS_REFRESH_SIGNAL_ABORTED_MESSAGE =
+  "JwksKeyStore: JWKS refresh aborted";
+
+/**
+ * Pinned shape of the `JwksKeyStore.refresh({ signal })` cancellation
+ * benchmark: one ed25519 key (generated once, outside timing)
+ * published under this kid by a real loopback `http` server that
+ * serves the pinned JWKS document while `hold` is false and holds
+ * the response — never a byte — while it is true, so the in-flight
+ * abort self-check has a refresh that can only settle by being
+ * cancelled.
+ *
+ * Outside timing, three halves of the cancellation contract are
+ * pinned once: the priming refresh installs the one-key snapshot
+ * (one fetch, the kid resolves, exactly one `stats().refreshes`,
+ * zero failures); a pre-aborted signal throws the pinned abort
+ * error at once with no fetch, no snapshot or freshness change, and
+ * no `stats()` move; and an abort in flight — the server holds the
+ * response, the bench aborts only once the request is known to be
+ * in flight, and the refresh rejects with the same pinned error —
+ * keeps the old snapshot and freshness and counts exactly one more
+ * `stats().refreshFailures`; a plain refresh afterwards still
+ * succeeds, so cancellation never wedges the store. Every measured
+ * pass calls `refresh()` with a freshly aborted signal and re-proves
+ * the fail-fast half: the exact abort error, zero fetches, the
+ * snapshot and freshness untouched, and the counters unmoved — so
+ * the number prices the caller-side cancellation check, not a
+ * refresh. The timed passes make no network call at all.
+ */
+async function benchmarkJwksRefreshSignal(): Promise<number> {
+  const { publicKey } = generateEd25519KeyPair();
+  const doc = {
+    keys: [
+      {
+        ...exportPublicKeyJwk(publicKey),
+        kid: JWKS_REFRESH_SIGNAL_KID,
+      },
+    ],
+  };
+  const body = JSON.stringify(doc);
+  let hold = false;
+  let requests = 0;
+  let heldRequests = 0;
+  let arrivalResolve: (() => void) | undefined;
+  const arrival = new Promise<void>((resolve) => {
+    arrivalResolve = resolve;
+  });
+  const server = createServer((req, res) => {
+    void req;
+    requests++;
+    if (!hold) {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body, "utf8")),
+      });
+      res.end(body);
+      return;
+    }
+    heldRequests++;
+    // Hold the response: never a byte, so the only way this refresh
+    // settles is the caller aborting it. The socket closes from the
+    // client side on abort; nothing is ever written here.
+    res.on("error", () => {});
+    arrivalResolve?.();
+  });
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      server.listen(0, "127.0.0.1", () => {
+        const port = (server.address() as AddressInfo).port;
+        resolve(`http://127.0.0.1:${port}/.well-known/jwks.json`);
+      });
+      server.on("error", reject);
+    });
+    const store = new JwksKeyStore(url);
+    // Outside timing: the priming refresh installs the snapshot.
+    await store.refresh();
+    const primedAt = store.lastRefreshedAt;
+    if (
+      requests !== 1 ||
+      primedAt === null ||
+      store.size !== 1 ||
+      store.resolve(JWKS_REFRESH_SIGNAL_KID) === undefined ||
+      store.stats().refreshes !== 1 ||
+      store.stats().refreshFailures !== 0
+    )
+      throw new Error(
+        `benchmark self-check failed: priming signal refresh gave requests ${requests}, lastRefreshedAt ${primedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 1, a lastRefreshedAt, size 1, refreshes 1, refreshFailures 0, pinned kid resolving)`,
+      );
+    // Outside timing: a pre-aborted signal throws at once and fetches
+    // nothing.
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let err: unknown;
+    try {
+      await store.refresh({ signal: preAborted.signal });
+    } catch (e) {
+      err = e;
+    }
+    if (
+      !(err instanceof Error) ||
+      err.message !== JWKS_REFRESH_SIGNAL_ABORTED_MESSAGE
+    )
+      throw new Error(
+        `benchmark self-check failed: pre-aborted signal refresh threw ${err instanceof Error ? JSON.stringify(err.message) : String(err)} (expected ${JSON.stringify(JWKS_REFRESH_SIGNAL_ABORTED_MESSAGE)})`,
+      );
+    if (
+      requests !== 1 ||
+      store.lastRefreshedAt !== primedAt ||
+      store.size !== 1 ||
+      store.resolve(JWKS_REFRESH_SIGNAL_KID) === undefined ||
+      store.stats().refreshes !== 1 ||
+      store.stats().refreshFailures !== 0
+    )
+      throw new Error(
+        `benchmark self-check failed: pre-aborted signal refresh left requests ${requests}, lastRefreshedAt ${store.lastRefreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 1, lastRefreshedAt ${primedAt}, size 1, refreshes 1, refreshFailures 0, pinned kid resolving)`,
+      );
+    // Outside timing: abort in flight — the held refresh can only
+    // settle by being cancelled.
+    // `number`, not the inferred literal `1`: the `!== 1` throws
+    // above would otherwise narrow the counter to `1` and the
+    // `!== 2` check after the in-flight abort would fail to compile
+    // (TS2367) — the expected counts are therefore `number`
+    // constants, the same dodge as `LYING_FETCH_EXPECTED_CALLS` in
+    // benchmarkJwksRefreshMaxBodyBytes.
+    const SIGNAL_ABORT_EXPECTED_REQUESTS: number = 2;
+    const SIGNAL_POST_ABORT_EXPECTED_REQUESTS: number = 3;
+    hold = true;
+    const controller = new AbortController();
+    const pending = store.refresh({ signal: controller.signal });
+    await arrival;
+    controller.abort();
+    let inFlightErr: unknown;
+    try {
+      await pending;
+    } catch (e) {
+      inFlightErr = e;
+    }
+    hold = false;
+    if (
+      !(inFlightErr instanceof Error) ||
+      inFlightErr.message !== JWKS_REFRESH_SIGNAL_ABORTED_MESSAGE
+    )
+      throw new Error(
+        `benchmark self-check failed: in-flight abort refresh threw ${inFlightErr instanceof Error ? JSON.stringify(inFlightErr.message) : String(inFlightErr)} (expected ${JSON.stringify(JWKS_REFRESH_SIGNAL_ABORTED_MESSAGE)})`,
+      );
+    if (
+      requests !== SIGNAL_ABORT_EXPECTED_REQUESTS ||
+      heldRequests !== 1 ||
+      store.lastRefreshedAt !== primedAt ||
+      store.size !== 1 ||
+      store.resolve(JWKS_REFRESH_SIGNAL_KID) === undefined ||
+      store.stats().refreshes !== 1 ||
+      store.stats().refreshFailures !== 1
+    )
+      throw new Error(
+        `benchmark self-check failed: in-flight abort left requests ${requests}, heldRequests ${heldRequests}, lastRefreshedAt ${store.lastRefreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 2, heldRequests 1, lastRefreshedAt ${primedAt}, size 1, refreshes 1, refreshFailures 1, pinned kid resolving)`,
+      );
+    // Outside timing: a plain refresh afterwards still succeeds —
+    // cancellation never wedges the store.
+    await store.refresh();
+    const refreshedAt = store.lastRefreshedAt;
+    if (
+      requests !== SIGNAL_POST_ABORT_EXPECTED_REQUESTS ||
+      refreshedAt === null ||
+      refreshedAt < primedAt ||
+      store.size !== 1 ||
+      store.resolve(JWKS_REFRESH_SIGNAL_KID) === undefined ||
+      store.stats().refreshes !== 2 ||
+      store.stats().refreshFailures !== 1
+    )
+      throw new Error(
+        `benchmark self-check failed: post-abort refresh gave requests ${requests}, lastRefreshedAt ${refreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 3, lastRefreshedAt >= ${primedAt}, size 1, refreshes 2, refreshFailures 1, pinned kid resolving)`,
+      );
+    // Baselines for the timed loop: the pre-aborted passes must move
+    // none of these.
+    const timedRequests = requests;
+    const timedRefreshedAt = refreshedAt;
+    const timedStats = store.stats();
+    const ops = await measureAsync(async () => {
+      const timedController = new AbortController();
+      timedController.abort();
+      let timedErr: unknown;
+      try {
+        await store.refresh({ signal: timedController.signal });
+      } catch (e) {
+        timedErr = e;
+      }
+      if (
+        !(timedErr instanceof Error) ||
+        timedErr.message !== JWKS_REFRESH_SIGNAL_ABORTED_MESSAGE
+      )
+        throw new Error(
+          `benchmark self-check failed: pre-aborted signal refresh threw ${timedErr instanceof Error ? JSON.stringify(timedErr.message) : String(timedErr)} (expected ${JSON.stringify(JWKS_REFRESH_SIGNAL_ABORTED_MESSAGE)})`,
+        );
+      if (requests !== timedRequests)
+        throw new Error(
+          `benchmark self-check failed: pre-aborted signal refresh made ${requests - timedRequests} fetches (expected 0)`,
+        );
+      const stats = store.stats();
+      if (
+        stats.refreshes !== timedStats.refreshes ||
+        stats.refreshFailures !== timedStats.refreshFailures
+      )
+        throw new Error(
+          `benchmark self-check failed: pre-aborted signal refresh counted stats ${JSON.stringify(stats)} (expected refreshes ${timedStats.refreshes}, refreshFailures ${timedStats.refreshFailures})`,
+        );
+      if (store.lastRefreshedAt !== timedRefreshedAt)
+        throw new Error(
+          `benchmark self-check failed: pre-aborted signal refresh moved lastRefreshedAt from ${timedRefreshedAt} to ${store.lastRefreshedAt} (expected unchanged)`,
+        );
+      if (
+        store.size !== 1 ||
+        store.resolve(JWKS_REFRESH_SIGNAL_KID) === undefined
+      )
+        throw new Error(
+          "benchmark self-check failed: pre-aborted signal refresh dropped the primed kid",
+        );
+    }, ITERATIONS);
+    if (requests !== timedRequests)
+      throw new Error(
+        `benchmark self-check failed: timed signal refreshes made ${requests - timedRequests} fetches (expected 0)`,
+      );
+    return ops;
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+/**
  * Pinned shape of the `JwksKeyStore.clear` + `keyIds` benchmark
  * document: the three key shapes the store supports (ed25519 /
  * P-256 / RSA), one freshly generated key pair per shape
@@ -23725,6 +23966,11 @@ results.push({
   alg: "JwksKeyStore.refresh (maxBodyBytes 128, loopback reject)",
   op: "refresh",
   ops: await benchmarkJwksRefreshMaxBodyBytes(),
+});
+results.push({
+  alg: "JwksKeyStore.refresh (signal, pre-aborted)",
+  op: "refresh",
+  ops: await benchmarkJwksRefreshSignal(),
 });
 results.push({
   alg: "JwksKeyStore.refreshIfStale (fresh)",
