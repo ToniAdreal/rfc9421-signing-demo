@@ -180,7 +180,20 @@
  * signature's pinned `MISSING_NONCE` result (code and
  * reason) and that same signature's acceptance without
  * the option asserted outside timing, plus the
- * content-digest-presence verify path a receiver runs
+ * key-rotation verify path a receiver runs while a
+ * signer rolls keys during a rotation window:
+ * `verifyRequest` with `candidateKeys` over one ed25519
+ * fixture signed outside timing with `created` pinned
+ * under the new key (the verifier's `now` injected at
+ * the `created` instant — see CANDIDATE_KEYS_* below),
+ * self-checked on every measured pass (the result is ok,
+ * and the same fixture fails with only the old key in
+ * the list, proving the walk reaches the second
+ * candidate), with the old-key fixture's acceptance
+ * inside the window, a retired-key fixture's pinned
+ * `SIGNATURE_MISMATCH`, and the `candidateKeys` + `key`
+ * mutual-exclusion configuration error asserted outside
+ * timing, plus the content-digest-presence verify path a receiver runs
  * to refuse bodies that carry no digest before any
  * crypto runs: `verifyRequest` with
  * `requireContentDigest` over one ed25519 fixture
@@ -4657,6 +4670,153 @@ function benchmarkVerifyRequireNonce(): number {
   if (!defaulted.ok)
     throw new Error(
       `benchmark self-check failed: nonce-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Pinned shape of the `verifyRequest` candidateKeys
+ * benchmark: two ed25519 key pairs (old + new, generated
+ * once, outside timing) under one pinned keyid — the
+ * rotation window a gateway runs while a signer rolls
+ * keys — one fixture signed outside timing under the
+ * new key with `created` pinned, one under the old key,
+ * one under a retired third key that is in neither list,
+ * and the verifier's injected `now` at the `created`
+ * instant. The measured steady state is the accepting
+ * path with the ordered candidate walk included: the
+ * new-key fixture verifies against
+ * `candidateKeys: [old, new]`, so every measured call
+ * pays one failed cryptographic attempt against the
+ * stale entry before the second candidate passes — the
+ * cost the plain single-`key` rows above never pay.
+ */
+const CANDIDATE_KEYS_CREATED = 1_700_000_000;
+const CANDIDATE_KEYS_KID = "bench-candidate-keys-key-1";
+const CANDIDATE_KEYS_MISMATCH_CODE = "SIGNATURE_MISMATCH";
+const CANDIDATE_KEYS_EXCLUSION_MESSAGE =
+  "verifyRequest: `key`, `keyResolver`, and `candidateKeys` are mutually exclusive — pass exactly one";
+
+/**
+ * `verifyRequest` with `candidateKeys` steady state: the
+ * key-rotation form a receiver runs while a signer rolls
+ * keys (the Stripe-style rollover window) — every measured
+ * call runs the ordered candidate walk for the one label,
+ * which the plain single-`key` rows and the resolver rows
+ * above never pay (one lookup, no walk). One measured op
+ * verifies the one pinned new-key fixture with
+ * `candidateKeys: [old, new]` and re-pins that the result
+ * is ok. The walk provably reaches the second candidate:
+ * outside timing the same fixture against
+ * `candidateKeys: [old]` alone returns exactly
+ * `{ ok: false, code: "SIGNATURE_MISMATCH" }`, so the
+ * measured acceptance can only come from the second
+ * entry — and the old-key fixture still verifies against
+ * the same `[old, new]` list, pinning that the window
+ * accepts the outgoing key at the first candidate.
+ * Outside timing, the fail-closed and configuration halves
+ * are pinned once: a fixture signed under a retired key
+ * that is in neither entry returns exactly
+ * `SIGNATURE_MISMATCH`, and passing `candidateKeys`
+ * together with `key` throws the pinned mutual-exclusion
+ * configuration error instead of silently picking one key
+ * source. Zero network, zero randomness in the measured
+ * assertions, no wall clock (every verify instant is
+ * injected).
+ */
+function benchmarkVerifyRequestCandidateKeys(): number {
+  const { publicKey: oldPublic, privateKey: oldPrivate } =
+    generateEd25519KeyPair();
+  const { publicKey: newPublic, privateKey: newPrivate } =
+    generateEd25519KeyPair();
+  const { privateKey: retiredPrivate } = generateEd25519KeyPair();
+  const signedNew = signRequest(fixture, {
+    keyId: CANDIDATE_KEYS_KID,
+    alg: "ed25519",
+    key: newPrivate,
+    created: CANDIDATE_KEYS_CREATED,
+  });
+  const signedOld = signRequest(fixture, {
+    keyId: CANDIDATE_KEYS_KID,
+    alg: "ed25519",
+    key: oldPrivate,
+    created: CANDIDATE_KEYS_CREATED,
+  });
+  const signedRetired = signRequest(fixture, {
+    keyId: CANDIDATE_KEYS_KID,
+    alg: "ed25519",
+    key: retiredPrivate,
+    created: CANDIDATE_KEYS_CREATED,
+  });
+  const verifyOpts = {
+    candidateKeys: [oldPublic, newPublic],
+    now: CANDIDATE_KEYS_CREATED,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyRequest(signedNew, verifyOpts);
+    if (!r.ok)
+      throw new Error(
+        `benchmark self-check failed: verifyRequest with candidateKeys (${where}, new-key fixture) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the new-key fixture verifies against
+  // the rotation list.
+  assertAccepted("outside timing");
+
+  // Outside timing: the same fixture against only the old
+  // key mismatches — so the measured acceptance can only
+  // come from the walk reaching the second candidate.
+  const oldOnly = verifyRequest(signedNew, {
+    candidateKeys: [oldPublic],
+    now: CANDIDATE_KEYS_CREATED,
+  });
+  if (oldOnly.ok || oldOnly.code !== CANDIDATE_KEYS_MISMATCH_CODE)
+    throw new Error(
+      `benchmark self-check failed: new-key fixture against [old] gave ${JSON.stringify(oldOnly)} ` +
+        `(expected SIGNATURE_MISMATCH)`,
+    );
+
+  // Outside timing: the old-key fixture still verifies
+  // against the same list — the window accepts the
+  // outgoing key at the first candidate.
+  const windowed = verifyRequest(signedOld, verifyOpts);
+  if (!windowed.ok)
+    throw new Error(
+      `benchmark self-check failed: old-key fixture against [old, new] gave ${JSON.stringify(windowed)}`,
+    );
+
+  // Outside timing: a retired key that is in neither
+  // entry mismatches instead of falling through.
+  const retired = verifyRequest(signedRetired, verifyOpts);
+  if (retired.ok || retired.code !== CANDIDATE_KEYS_MISMATCH_CODE)
+    throw new Error(
+      `benchmark self-check failed: retired-key fixture gave ${JSON.stringify(retired)} ` +
+        `(expected SIGNATURE_MISMATCH)`,
+    );
+
+  // Outside timing: `candidateKeys` together with `key`
+  // is a caller configuration error, not a verification
+  // failure.
+  let exclusionError: unknown;
+  try {
+    verifyRequest(signedNew, {
+      key: newPublic,
+      candidateKeys: [oldPublic, newPublic],
+      now: CANDIDATE_KEYS_CREATED,
+    });
+  } catch (e) {
+    exclusionError = e;
+  }
+  if (
+    !(exclusionError instanceof Error) ||
+    exclusionError.message !== CANDIDATE_KEYS_EXCLUSION_MESSAGE
+  )
+    throw new Error(
+      `benchmark self-check failed: candidateKeys + key did not throw the pinned error, got ${exclusionError instanceof Error ? JSON.stringify(exclusionError.message) : String(exclusionError)}`,
     );
 
   return measure(() => {
@@ -23859,6 +24019,11 @@ results.push({
   alg: "verifyRequest requireNonce",
   op: "verify",
   ops: benchmarkVerifyRequireNonce(),
+});
+results.push({
+  alg: "verifyRequest candidateKeys (2 keys)",
+  op: "verify",
+  ops: benchmarkVerifyRequestCandidateKeys(),
 });
 results.push({
   alg: "verifyRequest requireContentDigest",
