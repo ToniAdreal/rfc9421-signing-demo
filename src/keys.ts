@@ -632,6 +632,49 @@ export function exportPrivateKeyJwk(key: KeyObject): Ed25519PrivateJwk {
   return { kty: "OKP", crv: "Ed25519", x: raw["x"], d: raw["d"] };
 }
 
+
+/**
+ * Key-use gate shared by the public-key and symmetric JWK importers
+ * (backlog #1560): a JWK that declares its purpose must declare a
+ * signing/verification purpose. `use` present and not `"sig"` is
+ * refused, and `key_ops` present without the required operation
+ * (`"verify"` for the verification-side importers) is refused — the
+ * same policy `importPrivateKeyJwk` already enforces with `"sign"`,
+ * and the same filter `JwksKeyStore.refresh()` applies before import
+ * (#940). A JWK carrying neither field is still accepted: both are
+ * optional in a JWK, and most published verification keys declare
+ * neither. A malformed value — a non-string `use`, a non-array
+ * `key_ops`, a non-string member — is refused rather than coerced:
+ * the fail-closed direction for a key that would otherwise become a
+ * verification key. The refusal carries the caller's `invalid JWK:`
+ * prefix via its `fail`, never a bare `TypeError`.
+ */
+function assertJwkVerifyUse(
+  o: Record<string, unknown>,
+  fail: (why: string) => never,
+  requiredOp: string,
+): void {
+  if ("use" in o) {
+    if (o["use"] !== "sig")
+      fail(
+        `unsupported "use" ${JSON.stringify(o["use"])} for a verification key ` +
+          `(only "sig" is accepted; an "enc" key cannot verify)`,
+      );
+  }
+  if ("key_ops" in o) {
+    const ops = o["key_ops"];
+    if (!Array.isArray(ops) || ops.some((op) => typeof op !== "string"))
+      fail(`"key_ops" must be an array of strings when present`);
+    // `fail` above returns `never`, but TypeScript does not narrow
+    // `ops` through a never-returning call, so the cast pins the
+    // array-of-strings shape the guard just established.
+    if (!(ops as string[]).includes(requiredOp))
+      fail(
+        `"key_ops" must include "${requiredOp}" for a verification key, got ${JSON.stringify(ops)}`,
+      );
+  }
+}
+
 /**
  * Import an ed25519 public key from a JWK object (RFC 8037), as produced by
  * {@link exportPublicKeyJwk} and typically received over the wire as JSON.
@@ -655,6 +698,7 @@ export function importPublicKeyJwk(jwk: unknown): KeyObject {
       }`,
     );
   const o = jwk as Record<string, unknown>;
+  assertJwkVerifyUse(o, fail, "verify");
   if ("d" in o)
     fail(
       'private key material ("d") is not accepted; this helper imports ' +
@@ -857,6 +901,7 @@ export function importPublicKeyJwkP256(jwk: unknown): KeyObject {
       }`,
     );
   const o = jwk as Record<string, unknown>;
+  assertJwkVerifyUse(o, fail, "verify");
   if ("d" in o)
     fail(
       'private key material ("d") is not accepted; this helper imports ' +
@@ -1066,6 +1111,7 @@ export function importPublicKeyJwkP384(jwk: unknown): KeyObject {
       }`,
     );
   const o = jwk as Record<string, unknown>;
+  assertJwkVerifyUse(o, fail, "verify");
   if ("d" in o)
     fail(
       'private key material ("d") is not accepted; this helper imports ' +
@@ -1276,6 +1322,7 @@ export function importPublicKeyJwkP521(jwk: unknown): KeyObject {
       }`,
     );
   const o = jwk as Record<string, unknown>;
+  assertJwkVerifyUse(o, fail, "verify");
   if ("d" in o)
     fail(
       'private key material ("d") is not accepted; this helper imports ' +
@@ -1505,6 +1552,7 @@ export function importPublicKeyJwkRsa(jwk: unknown): KeyObject {
       }`,
     );
   const o = jwk as Record<string, unknown>;
+  assertJwkVerifyUse(o, fail, "verify");
   if ("d" in o)
     fail(
       'private key material ("d") is not accepted; this helper imports ' +
@@ -1697,6 +1745,7 @@ export function importSymmetricKeyJwk(jwk: unknown): KeyObject {
       }`,
     );
   const o = jwk as Record<string, unknown>;
+  assertJwkVerifyUse(o, fail, "verify");
   if ("d" in o)
     fail(
       'unexpected "d" member: oct JWKs carry the secret in "k" only ' +

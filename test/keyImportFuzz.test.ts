@@ -69,10 +69,16 @@ import {
  * Two documented design tolerances shape the oracle. First, the
  * importers read only the members they know and ignore the rest
  * (RFC 7517: unrecognized members are ignored), so an extra member
- * (`kid`, `alg`, `use`, `key_ops`, …) is accepted and dropped on
- * re-export — the oracle therefore compares the re-export against
- * the input *restricted to the exported fields*, not full input
- * equality (pinned explicitly below). Second, the PEM importers
+ * (`kid`, `alg`, …) is accepted and dropped on re-export — the
+ * oracle therefore compares the re-export against the input
+ * *restricted to the exported fields*, not full input equality
+ * (pinned explicitly below). `use` and `key_ops` are the exception:
+ * every importer enforces them (backlog #1560 on the public /
+ * symmetric importers, the private importer from the start), so an
+ * extra `use` / `key_ops` that declares a non-verification purpose
+ * is rejected with the known `invalid JWK:` prefix instead of being
+ * tolerated — the either/or contract still holds either way.
+ * Second, the PEM importers
  * pass a string / `Buffer` straight to node:crypto, so a malformed
  * PEM is rejected with node's own OpenSSL `Error` (message starting
  * `error:`, still a plain `Error`); only a non-string / non-`Buffer`
@@ -475,10 +481,13 @@ function addSyntheticJwkCases(
         );
     }
   }
-  // Extra members: tolerated by design on the public importers and
-  // on `importPrivateKeyJwk` (except `use` / `key_ops`, which the
-  // private importer enforces) — the oracle checks the material, not
-  // the extras.
+  // Extra members: tolerated by design on every importer — except
+  // `use` / `key_ops`, which every importer enforces (backlog #1560
+  // on the public / symmetric importers, the private importer from
+  // the start): a `use` / `key_ops` declaring a non-verification
+  // purpose is rejected with the known `invalid JWK:` prefix, which
+  // the either/or contract accepts as a rejection. The oracle checks
+  // the material, not the extras.
   const extras: Array<[string, unknown]> = [
     ["kid", "k1"],
     ["alg", "ES256"],
