@@ -170,7 +170,15 @@ test("keyResolvers: a throwing resolver converges to VERIFICATION_ERROR without 
   assert.equal(results.length, 2);
   assert.equal(results[0]?.ok, false);
   assert.equal(results[0]?.code, "VERIFICATION_ERROR");
-  assert.match(results[0]?.reason ?? "", /merchant keystore is down/);
+  // Backlog #1548: the sync path no longer copies the resolver's own
+  // error text into `reason` — the verdict carries the fixed string
+  // and the keystore's message never leaks (the async twin already
+  // behaved this way).
+  assert.equal(results[0]?.reason, "key resolver threw an error");
+  assert.equal(
+    JSON.stringify(results[0]).includes("merchant keystore is down"),
+    false,
+  );
   assert.equal(results[1]?.ok, true);
 });
 

@@ -1616,7 +1616,7 @@ export function verifyRequest(
         return {
           ok: false,
           code: "VERIFICATION_ERROR",
-          reason: `key resolver threw: ${(e as Error).message}`,
+          reason: "key resolver threw an error",
           label,
           keyId: claimedKeyId,
           alg: parsed.params.alg,

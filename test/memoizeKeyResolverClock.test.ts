@@ -228,7 +228,14 @@ test("memoizeKeyResolver: verifyRequest converges a bad clock to VERIFICATION_ER
   const result = verifyRequest(signed, { keyResolver: memoized, now: CREATED });
   assert.equal(result.ok, false);
   assert.equal(result.code, "VERIFICATION_ERROR");
-  assert.match(result.reason ?? "", /clock must return a finite number/);
+  // Backlog #1548: the sync path no longer copies the resolver's own
+  // error text into `reason` — the verdict carries the fixed string
+  // and the clock's message never leaks.
+  assert.equal(result.reason, "key resolver threw an error");
+  assert.equal(
+    JSON.stringify(result).includes("clock must return a finite number"),
+    false,
+  );
   // The memoizer never reached the keystore: the failure is the clock,
   // not a key lookup.
   assert.equal(calls(), 0);

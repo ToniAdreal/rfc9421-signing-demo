@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3295 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3297 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3518,10 +3518,10 @@ dual-label response verification, throwing response verification, throwing dual-
 signature-base-building, end-to-end signing, standalone signature-parser,
 structured-field canonicalization, structured-field registry canonicalization, dictionary-member extraction, signature-parameter serialization, nonce generation, HMAC secret generation, key-pair generation, throwing-verify-wrapper, asynchronous request verification,
 asynchronous response verification, asynchronous multi-label request
-verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response content-digest-presence verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch async-keyResolver end-to-end round trip, verified-fetch-handler end-to-end receive, createVerifiedHandlerAsync end-to-end receive, createVerifiedFetchHandlerAsync end-to-end receive, and component-resolution paths below
+verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response content-digest-presence verification, response key-resolution verification, response replay-cache verification, per-label response replay-cache verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch async-keyResolver end-to-end round trip, verified-fetch-handler end-to-end receive, createVerifiedHandlerAsync end-to-end receive, createVerifiedFetchHandlerAsync end-to-end receive, and component-resolution paths below
 (3000 timed iterations per op after 200 warmup, printing the Node
 version and CPU).
-All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, and the `verifyResponse requireContentDigest` row, measured 2026-12-02, and the `JwksKeyStore.refresh (signal, pre-aborted)` row, measured 2026-12-02, and the `verifiedFetch timeout (hang, loopback, 10ms)` row, measured 2026-12-02, and the `verifyRequest candidateKeys (2 keys)` row, measured 2026-12-02, all on the same host (Node v24.22.1, AMD EPYC 9D25):
+All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, and the `verifyResponse requireContentDigest` row, measured 2026-12-02, and the `JwksKeyStore.refresh (signal, pre-aborted)` row, measured 2026-12-02, and the `verifiedFetch timeout (hang, loopback, 10ms)` row, measured 2026-12-02, and the `verifyRequest candidateKeys (2 keys)` row, measured 2026-12-02, and the `verifyResponse keyResolver (2 keyids)` row, measured 2026-12-03, all on the same host (Node v24.22.1, AMD EPYC 9D25):
 
 | alg | op | throughput |
 |-----|--------|------------|
@@ -3607,6 +3607,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | verifyRequest allowedAlgs (miss, rsa-pss-sha512) | reject | 79,851 ops/sec (12.52 µs/op) |
 | signResponse (ed25519, @status) | sign | 15,994 ops/sec (62.53 µs/op) |
 | verifyResponse (ed25519, @status) | verify | 4,104 ops/sec (243.64 µs/op) |
+| verifyResponse keyResolver (2 keyids) | verify | 4,592 ops/sec (217.76 µs/op) |
 | verifyResponse requireContentDigest | verify | 4,365 ops/sec (229.10 µs/op) |
 | addResponseSignature + verifyResponse (2 labels) | verify | 5,015 ops/sec (199.40 µs/op) |
 | verifyAllResponseLabels (2 labels) | verify | 3,910 ops/sec (255.73 µs/op) |
@@ -3988,6 +3989,45 @@ work; the per-pass self-check here is also lighter than the
 plain row's exact covered-components comparison). The bench
 performs zero network I/O and makes no wall-clock assertions
 (every verify instant is injected).
+
+The `verifyResponse keyResolver (2 keyids)` row is new: it measures
+`verifyResponse` through a counting `keyResolver` — the
+key-rotation form a gateway runs on the response side when the
+signing key for a settlement callback rotates, which the
+existing response verify rows never timed (they pass a single
+fixed `key`, so the per-call lookup was never a measured cost
+on the response path; the request side has the twin row).
+One measured op verifies one pinned ed25519 fixture (signed
+outside timing over the same response fixture as the plain
+`verifyResponse` row, with `created` pinned at 1700000000),
+alternating keyids by pass parity and self-checking on every
+pass that the result is ok and the returned `keyId` is the kid
+that fixture was signed under; the counting resolver must be
+called exactly once per measured op, and the total call count
+is pinned after timing, so the row cannot be measuring a path
+that skips the lookup or resolves twice. Outside timing the
+bench pins the fail-closed half: a fixture signed under an
+unknown kid returns exactly `KEY_RESOLUTION_FAILED` with the
+pinned reason, and a throwing resolver is contained to
+`VERIFICATION_ERROR` with the fixed reason `key resolver threw
+an error` — the resolver's own error text (a fake secret token
+in the bench) never reaches the verdict. That half required a
+one-line fix to land: the sync path in `src/verify.ts` copied
+the resolver's error message into `reason` (`key resolver
+threw: <message>`), while the async twin already used the fixed
+string and the docs already promised the same containment for
+both paths, so the sync path now uses the fixed reason too; two
+new tests (`test/keyResolver.test.ts`,
+`test/responseKeyResolver.test.ts`) pin the no-leak verdict on
+both sides. In this run it measured 4,592 ops/sec (217.76
+µs/op), against 5,001 ops/sec for the same run's plain
+`verifyResponse` row — about 8% slower, the price of one
+counting-resolver call per measured op: the resolver is a plain
+Map lookup, and the per-pass self-check here is lighter than the
+plain row's exact covered-components comparison, so the gap is
+the lookup itself, not the check. The bench performs zero network I/O
+and makes no wall-clock assertions (every verify instant is
+injected).
 
 The `addResponseSignature + verifyResponse (2 labels)` row covers
 the response-side multi-party scenario: the merchant signs the
@@ -6416,7 +6456,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3295 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3297 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

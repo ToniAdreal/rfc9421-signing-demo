@@ -12243,6 +12243,158 @@ function benchmarkVerifyResponse(): number {
 }
 
 /**
+ * Pinned shape of the `verifyResponse` keyResolver benchmark:
+ * two ed25519 key pairs (generated once, outside timing) held
+ * in a plain Map keystore under these kids, and one signed
+ * fixture response per kid over the shared response fixture
+ * (the fixed 200 JSON settlement body), both signed outside
+ * timing with `created` pinned at this instant — the verifier's
+ * injected `now`, so no wall clock is read. The response-side
+ * twin of the `verifyRequest keyResolver` row above: a gateway
+ * callback whose signing key rotates pays one resolver call
+ * per verification, and the response path forwards to
+ * `verifyRequest`, so the lookup cost was never priced on the
+ * response path itself.
+ */
+const RESPONSE_KEY_RESOLVER_KIDS = [
+  "bench-response-resolver-key-1",
+  "bench-response-resolver-key-2",
+] as const;
+const RESPONSE_KEY_RESOLVER_UNKNOWN_KID = "bench-response-resolver-unknown";
+const RESPONSE_KEY_RESOLVER_SECRET = "secret-token-123";
+
+/**
+ * `verifyResponse` through a counting `keyResolver` steady state:
+ * the keyid→key resolution form a gateway uses while its keys
+ * rotate — every measured call first resolves the signature's
+ * claimed `keyid` through the pinned Map resolver and only
+ * then runs the cryptographic check, the cost the static-`key`
+ * verify rows above never pay as a separate step. One measured
+ * op verifies one fixture, alternating keyids by pass parity,
+ * and re-pins ok and the matching `keyId` on every pass; the
+ * counting resolver must be called exactly once per measured
+ * op, so the row cannot be measuring a path that skips the
+ * lookup or resolves twice. Outside timing, the fail-closed
+ * half is pinned: a fixture signed under an unknown kid
+ * returns exactly `{ ok: false, code: "KEY_RESOLUTION_FAILED" }`
+ * carrying that kid and the pinned reason, and a throwing
+ * resolver is contained to `VERIFICATION_ERROR` with the fixed
+ * reason "key resolver threw an error" — the resolver's own
+ * error text (here a fake secret token) never reaches the
+ * verdict. Zero network, zero randomness in the measured
+ * assertions, no wall clock (the verifier clock is the pinned
+ * `created` instant).
+ */
+function benchmarkVerifyResponseKeyResolver(): number {
+  const k1 = generateEd25519KeyPair();
+  const k2 = generateEd25519KeyPair();
+  const store = new Map<string, KeyObject>([
+    [RESPONSE_KEY_RESOLVER_KIDS[0], k1.publicKey],
+    [RESPONSE_KEY_RESOLVER_KIDS[1], k2.publicKey],
+  ]);
+  const calls = { total: 0, kid1: 0, kid2: 0 };
+  const keyResolver = (id: string) => {
+    calls.total++;
+    if (id === RESPONSE_KEY_RESOLVER_KIDS[0]) calls.kid1++;
+    else if (id === RESPONSE_KEY_RESOLVER_KIDS[1]) calls.kid2++;
+    return store.get(id);
+  };
+  const response = { status: 200, headers: {}, body: RESPONSE_BENCH_BODY };
+  const signed1 = signResponse(response, {
+    keyId: RESPONSE_KEY_RESOLVER_KIDS[0],
+    alg: "ed25519",
+    key: k1.privateKey,
+    created: RESPONSE_BENCH_CREATED,
+  });
+  const signed2 = signResponse(response, {
+    keyId: RESPONSE_KEY_RESOLVER_KIDS[1],
+    alg: "ed25519",
+    key: k2.privateKey,
+    created: RESPONSE_BENCH_CREATED,
+  });
+  const verifyOpts = { keyResolver, now: RESPONSE_BENCH_NOW };
+  const assertResolved = (
+    signed: SignedHttpResponse,
+    kid: string,
+    where: string,
+  ): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (!r.ok || r.keyId !== kid)
+      throw new Error(
+        `benchmark self-check failed: verifyResponse via keyResolver (${where}) gave ${JSON.stringify(r)} (expected ok for ${kid})`,
+      );
+  };
+
+  // Outside timing: both keyids verify through the resolver.
+  assertResolved(signed1, RESPONSE_KEY_RESOLVER_KIDS[0], "outside timing");
+  assertResolved(signed2, RESPONSE_KEY_RESOLVER_KIDS[1], "outside timing");
+
+  // Outside timing: an unknown keyid fails closed.
+  const unknownSigned = signResponse(response, {
+    keyId: RESPONSE_KEY_RESOLVER_UNKNOWN_KID,
+    alg: "ed25519",
+    key: k1.privateKey,
+    created: RESPONSE_BENCH_CREATED,
+  });
+  const unknown = verifyResponse(unknownSigned, verifyOpts);
+  if (
+    unknown.ok ||
+    unknown.code !== "KEY_RESOLUTION_FAILED" ||
+    unknown.keyId !== RESPONSE_KEY_RESOLVER_UNKNOWN_KID ||
+    unknown.reason !==
+      `keyid "${RESPONSE_KEY_RESOLVER_UNKNOWN_KID}" could not be resolved to a key`
+  )
+    throw new Error(
+      `benchmark self-check failed: unknown keyid result ${JSON.stringify(unknown)} ` +
+        `(expected KEY_RESOLUTION_FAILED for ${RESPONSE_KEY_RESOLVER_UNKNOWN_KID})`,
+    );
+
+  // Outside timing: a throwing resolver is contained to
+  // VERIFICATION_ERROR with no leak of its own error text.
+  const throwing = verifyResponse(signed1, {
+    keyResolver: () => {
+      throw new Error(`vault exploded: ${RESPONSE_KEY_RESOLVER_SECRET}`);
+    },
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (
+    throwing.ok ||
+    throwing.code !== "VERIFICATION_ERROR" ||
+    throwing.reason !== "key resolver threw an error" ||
+    JSON.stringify(throwing).includes(RESPONSE_KEY_RESOLVER_SECRET)
+  )
+    throw new Error(
+      `benchmark self-check failed: throwing-resolver result ${JSON.stringify(throwing)} ` +
+        `(expected VERIFICATION_ERROR "key resolver threw an error", no leak)`,
+    );
+
+  const outsideTimingCalls = calls.total;
+  let pass = 0;
+  const ops = measure(() => {
+    const before = calls.total;
+    const first = pass++ % 2 === 0;
+    assertResolved(
+      first ? signed1 : signed2,
+      first ? RESPONSE_KEY_RESOLVER_KIDS[0] : RESPONSE_KEY_RESOLVER_KIDS[1],
+      "measured pass",
+    );
+    if (calls.total - before !== 1)
+      throw new Error(
+        `benchmark self-check failed: verifyResponse via keyResolver (measured pass) called the resolver ${calls.total - before} times (expected 1)`,
+      );
+  }, ITERATIONS);
+  if (calls.total !== outsideTimingCalls + WARMUP + ITERATIONS)
+    throw new Error(
+      `benchmark self-check failed: verifyResponse via keyResolver called the resolver ${calls.total - outsideTimingCalls} times in the timed loop (expected ${WARMUP + ITERATIONS})`,
+    );
+  if (calls.kid1 === 0 || calls.kid2 === 0)
+    throw new Error(
+      `benchmark self-check failed: verifyResponse via keyResolver never resolved one kid (kid1 ${calls.kid1}, kid2 ${calls.kid2})`,
+    );
+  return ops;
+}
+
+/**
  * Pinned shape of the `verifyResponse` requireContentDigest
  * benchmark: the same ed25519 response fixture as
  * `benchmarkVerifyResponse` (see RESPONSE_BENCH_* above),
@@ -24219,6 +24371,11 @@ results.push({
   alg: "verifyResponse (ed25519, @status)",
   op: "verify",
   ops: benchmarkVerifyResponse(),
+});
+results.push({
+  alg: "verifyResponse keyResolver (2 keyids)",
+  op: "verify",
+  ops: benchmarkVerifyResponseKeyResolver(),
 });
 results.push({
   alg: "verifyResponse requireContentDigest",

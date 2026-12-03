@@ -134,6 +134,28 @@ test("response keyResolver: a throwing resolver surfaces VERIFICATION_ERROR, nev
   assert.match(result.reason ?? "", /key resolver threw/);
 });
 
+test("response keyResolver: a throwing resolver's error text never leaks into the verdict", () => {
+  // Backlog #1548: the sync path used to copy the resolver's own
+  // error message into `reason` (`key resolver threw: <message>`),
+  // while the async twin already used the fixed string
+  // "key resolver threw an error" — a keystore outage message
+  // (which may carry secrets, see the #1506 async row) could then
+  // reach a log or a client-facing verdict. The sync path now uses
+  // the same fixed reason as the async path.
+  const { k1 } = keystore();
+  const signed = signAs("gateway-key-1", k1.privateKey);
+  const result = verifyResponse(signed, {
+    keyResolver: () => {
+      throw new Error("vault exploded: secret-token-123");
+    },
+    now: NOW,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "VERIFICATION_ERROR");
+  assert.equal(result.reason, "key resolver threw an error");
+  assert.equal(JSON.stringify(result).includes("secret-token-123"), false);
+});
+
 test("response keyResolver: rotation — retired keyid is rejected, new keyid verifies", () => {
   const { k1, k2, store, keyResolver } = keystore();
   const oldSig = signAs("gateway-key-1", k1.privateKey);

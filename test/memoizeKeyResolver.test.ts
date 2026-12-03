@@ -151,7 +151,11 @@ test("memoizeKeyResolver: a throwing resolver is not cached, error propagates", 
   const r1 = verifyRequest(signed, { keyResolver: memoized, now: CREATED });
   assert.equal(r1.ok, false);
   assert.equal(r1.code, "VERIFICATION_ERROR");
-  assert.match(r1.reason ?? "", /keystore down/);
+  // Backlog #1548: the sync path no longer copies the resolver's own
+  // error text into `reason` — the verdict carries the fixed string
+  // and the keystore's message never leaks.
+  assert.equal(r1.reason, "key resolver threw an error");
+  assert.equal(JSON.stringify(r1).includes("keystore down"), false);
   assert.equal(calls, 1);
 
   // The failure was not cached: recovering the keystore is visible on the
