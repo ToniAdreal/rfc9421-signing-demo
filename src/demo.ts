@@ -1094,6 +1094,22 @@
  * still verifies. Only the loopback port (never printed) and
  * the key pairs are fresh per run, so the segment is
  * byte-identical between runs.
+ * The demo then runs a response auto-nonce segment: the same
+ * loopback settlement response, but the merchant signs with an
+ * explicit pinned nonce and the gateway appends its label with
+ * `addResponseSignature` and `autoNonce: true`, so the appended
+ * label gets a fresh UUID v4 nonce instead of sharing the
+ * merchant's; a second append (an auditor label, also
+ * `autoNonce: true`) gets a different fresh nonce again. All
+ * three labels are verified in one call with
+ * `verifyAllResponseLabels`, and the demo asserts outside the
+ * printed lines that the merchant nonce equals the pinned
+ * value, both appended nonces match the UUID v4 shape, and all
+ * three nonces are distinct. Only the loopback port (never
+ * printed), the merchant key pair, and the two minted nonces
+ * are fresh per run — the nonces are shape-checked, never
+ * printed in full — so the segment is byte-identical between
+ * runs.
  * The demo then runs an allowed-algs whitelist segment: the
  * same request is signed twice, once with ed25519 and once
  * with RSA-PSS, and both signatures are verified under
@@ -1721,6 +1737,13 @@ export const DEMO_SIGNATURE_LABELS: ReadonlyArray<string> = [
  */
 export const DEMO_GATEWAY_SECRET =
   "demo-gateway-secret-do-not-use-in-prod-0123456789";
+/**
+ * Demo-only auditor HMAC secret: 50 bytes (the hmac-sha256 floor is
+ * 32), fixed so the auditor signature is deterministic, and labelled
+ * as a demo value — it must never be used outside this demo.
+ */
+export const DEMO_AUDITOR_SECRET =
+  "demo-auditor-secret-do-not-use-in-prod-0123456789";
 /**
  * Key id the HMAC `oct` JWK segment exports the demo secret under.
  */
@@ -5649,6 +5672,37 @@ export const DEMO_DUAL_RESPONSE_GATEWAY_NONCE =
  */
 export const DEMO_DUAL_RESPONSE_TAMPER_CODE: VerifyFailureCode =
   "SIGNATURE_MISMATCH";
+/** Label of the merchant signature in the response auto-nonce segment. */
+export const DEMO_RESPONSE_AUTO_NONCE_MERCHANT_LABEL = "merchant";
+/** Label of the gateway signature in the response auto-nonce segment. */
+export const DEMO_RESPONSE_AUTO_NONCE_GATEWAY_LABEL = "gateway";
+/** Label of the auditor signature in the response auto-nonce segment. */
+export const DEMO_RESPONSE_AUTO_NONCE_AUDITOR_LABEL = "auditor";
+/** Key id the response auto-nonce segment's merchant signature carries. */
+export const DEMO_RESPONSE_AUTO_NONCE_MERCHANT_KEY_ID =
+  "demo-response-auto-nonce-merchant-1";
+/** Key id the response auto-nonce segment's gateway signature carries. */
+export const DEMO_RESPONSE_AUTO_NONCE_GATEWAY_KEY_ID =
+  "demo-response-auto-nonce-gateway-1";
+/** Key id the response auto-nonce segment's auditor signature carries. */
+export const DEMO_RESPONSE_AUTO_NONCE_AUDITOR_KEY_ID =
+  "demo-response-auto-nonce-auditor-1";
+/**
+ * Nonce the response auto-nonce segment's merchant signature carries:
+ * the one hand-written nonce in the segment — the gateway and auditor
+ * nonces are minted by `autoNonce`, so only this one is pinned.
+ */
+export const DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE =
+  "demo-response-auto-nonce-merchant-nonce-1";
+/**
+ * Shape of a UUID v4 nonce, as minted by `crypto.randomUUID()` behind
+ * `autoNonce: true` — the gateway and auditor nonces in the response
+ * auto-nonce segment are asserted against this shape, never printed
+ * in full, so the segment's printed lines stay byte-identical
+ * between runs even though both nonces are fresh per run.
+ */
+export const DEMO_UUID_V4_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** Label of the merchant signature in the addResponseSignature demo segment. */
 export const DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL = "merchant";
 /** Label of the gateway signature in the addResponseSignature demo segment. */
@@ -8052,6 +8106,23 @@ export interface DemoResult {
    */
   dualSignedResponseTamperedVerification: VerifyResult[];
   /**
+   * The client's adapted `RequestLike` for the response auto-nonce
+   * segment's settlement response: the same
+   * `DEMO_GATEWAY_RESPONSE_*` settlement response, signed by the
+   * merchant label with an explicit pinned nonce and appended by
+   * the gateway and auditor labels with `addResponseSignature`
+   * and `autoNonce: true` (each append mints its own fresh UUID
+   * v4 nonce).
+   */
+  responseAutoNonceRequest: RequestLike;
+  /**
+   * Per-label results returned by `verifyAllResponseLabels` for
+   * the response auto-nonce response (all three ok — merchant
+   * with the pinned explicit nonce, gateway and auditor each
+   * with a fresh UUID v4 nonce distinct from the other two).
+   */
+  responseAutoNonceVerification: VerifyResult[];
+  /**
    * The client's adapted `RequestLike` for the addResponseSignature
    * segment's settlement response: the same `DEMO_GATEWAY_RESPONSE_*`
    * settlement response, signed by the merchant label with
@@ -9551,6 +9622,169 @@ async function fetchDualSignedResponse(): Promise<DualSignedResponseFixture> {
       );
     }
     return { requestLike, verification, tamperedVerification };
+  } finally {
+    server.close();
+  }
+}
+
+/**
+ * The response auto-nonce segment's loopback fixture (backlog
+ * #1562): the response-side twin of the closing nonce-generation
+ * segment — a real `http` server on 127.0.0.1 plays the payment
+ * gateway serving the same settlement response
+ * (`DEMO_GATEWAY_RESPONSE_*`), but the merchant signs with an
+ * explicit pinned nonce while the gateway appends its label with
+ * `addResponseSignature` and `autoNonce: true` (hmac-sha256 over
+ * the shared demo secret `DEMO_GATEWAY_SECRET`) and an auditor
+ * appends a third label the same way (hmac-sha256 over
+ * `DEMO_AUDITOR_SECRET`). The client fetches it with `http.get`,
+ * buffers the body, adapts the response with
+ * `fromNodeResponse(res, body, { request })` and verifies all
+ * three labels in one call with `verifyAllResponseLabels`, each
+ * label against its own key. The fixture asserts outside the
+ * printed lines that the merchant nonce is the pinned explicit
+ * value, both appended nonces match the UUID v4 shape, and all
+ * three nonces are distinct — so a dropped `autoNonce`
+ * passthrough (two labels sharing one nonce, or a label with no
+ * nonce at all) fails the demo before any line is printed.
+ * Nothing about the wire form is printed except through fixed
+ * literals, so the printed segment is byte-identical between
+ * runs even though the port, the merchant key pair, and the two
+ * minted nonces are fresh per run.
+ */
+interface ResponseAutoNonceFixture {
+  /** The client's adapted `RequestLike` for the auto-nonce response. */
+  requestLike: RequestLike;
+  /** Per-label results for the auto-nonce response (all three ok). */
+  verification: VerifyResult[];
+}
+
+async function fetchResponseAutoNonceResponse(): Promise<ResponseAutoNonceFixture> {
+  const merchant = generateEd25519KeyPair();
+  const gatewaySecret = secretKey(DEMO_GATEWAY_SECRET);
+  const auditorSecret = secretKey(DEMO_AUDITOR_SECRET);
+  const server = createServer((req, res) => {
+    const merchantSigned = signResponse(
+      {
+        status: DEMO_GATEWAY_RESPONSE_STATUS,
+        headers: {},
+        body: DEMO_GATEWAY_RESPONSE_BODY,
+      },
+      {
+        keyId: DEMO_RESPONSE_AUTO_NONCE_MERCHANT_KEY_ID,
+        alg: "ed25519",
+        key: merchant.privateKey,
+        created: DEMO_CREATED,
+        nonce: DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE,
+        label: DEMO_RESPONSE_AUTO_NONCE_MERCHANT_LABEL,
+        coveredComponents: ["@status"],
+      },
+    );
+    const gatewayAppended = addResponseSignature(merchantSigned, {
+      keyId: DEMO_RESPONSE_AUTO_NONCE_GATEWAY_KEY_ID,
+      alg: "hmac-sha256",
+      key: gatewaySecret,
+      created: DEMO_CREATED,
+      autoNonce: true,
+      label: DEMO_RESPONSE_AUTO_NONCE_GATEWAY_LABEL,
+      coveredComponents: ["@status"],
+    });
+    const triple = addResponseSignature(gatewayAppended, {
+      keyId: DEMO_RESPONSE_AUTO_NONCE_AUDITOR_KEY_ID,
+      alg: "hmac-sha256",
+      key: auditorSecret,
+      created: DEMO_CREATED,
+      autoNonce: true,
+      label: DEMO_RESPONSE_AUTO_NONCE_AUDITOR_LABEL,
+      coveredComponents: ["@status"],
+    });
+    res.writeHead(DEMO_GATEWAY_RESPONSE_STATUS, {
+      "content-type": "application/json",
+      "signature-input": triple.headers["signature-input"] as string,
+      signature: triple.headers["signature"] as string,
+    });
+    res.end(DEMO_GATEWAY_RESPONSE_BODY);
+  });
+  try {
+    const { port } = await new Promise<AddressInfo>((resolve, reject) => {
+      server.on("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        resolve(server.address() as AddressInfo);
+      });
+    });
+    const url = `http://127.0.0.1:${port}${DEMO_GATEWAY_RESPONSE_PATH}`;
+    const request: RequestLike = {
+      method: "GET",
+      url,
+      headers: { host: `127.0.0.1:${port}` },
+    };
+    const { res, body } = await new Promise<{
+      res: IncomingMessage;
+      body: Buffer;
+    }>((resolve, reject) => {
+      get(url, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => resolve({ res, body: Buffer.concat(chunks) }));
+        res.on("error", reject);
+      }).on("error", reject);
+    });
+    const requestLike = fromNodeResponse(res, body, { request });
+    if (
+      requestLike.status !== DEMO_GATEWAY_RESPONSE_STATUS ||
+      body.toString() !== DEMO_GATEWAY_RESPONSE_BODY
+    ) {
+      throw new Error(
+        `demo fixture broken: response auto-nonce segment adapted status ` +
+          `${requestLike.status} / body ${JSON.stringify(body.toString())} ` +
+          `instead of ${DEMO_GATEWAY_RESPONSE_STATUS} / the pinned settlement body`,
+      );
+    }
+    const responseLike: HttpResponseLike = {
+      status: requestLike.status,
+      headers: requestLike.headers,
+      body: requestLike.body,
+    };
+    const verification = verifyAllResponseLabels(responseLike, {
+      keys: {
+        [DEMO_RESPONSE_AUTO_NONCE_MERCHANT_LABEL]: merchant.publicKey,
+        [DEMO_RESPONSE_AUTO_NONCE_GATEWAY_LABEL]: gatewaySecret,
+        [DEMO_RESPONSE_AUTO_NONCE_AUDITOR_LABEL]: auditorSecret,
+      },
+      now: DEMO_CREATED + 60,
+      requiredComponents: ["@status"],
+    });
+    const gatewayNonce = verification[1]?.nonce;
+    const auditorNonce = verification[2]?.nonce;
+    if (
+      verification.length !== 3 ||
+      !verification.every((r) => r.ok) ||
+      verification[0]?.label !== DEMO_RESPONSE_AUTO_NONCE_MERCHANT_LABEL ||
+      verification[0]?.keyId !== DEMO_RESPONSE_AUTO_NONCE_MERCHANT_KEY_ID ||
+      verification[0]?.alg !== "ed25519" ||
+      verification[0]?.nonce !== DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE ||
+      verification[1]?.label !== DEMO_RESPONSE_AUTO_NONCE_GATEWAY_LABEL ||
+      verification[1]?.keyId !== DEMO_RESPONSE_AUTO_NONCE_GATEWAY_KEY_ID ||
+      verification[1]?.alg !== "hmac-sha256" ||
+      gatewayNonce === undefined ||
+      !DEMO_UUID_V4_RE.test(gatewayNonce) ||
+      gatewayNonce === DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE ||
+      verification[2]?.label !== DEMO_RESPONSE_AUTO_NONCE_AUDITOR_LABEL ||
+      verification[2]?.keyId !== DEMO_RESPONSE_AUTO_NONCE_AUDITOR_KEY_ID ||
+      verification[2]?.alg !== "hmac-sha256" ||
+      auditorNonce === undefined ||
+      !DEMO_UUID_V4_RE.test(auditorNonce) ||
+      auditorNonce === DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE ||
+      auditorNonce === gatewayNonce
+    ) {
+      throw new Error(
+        `demo fixture broken: response auto-nonce segment verification gave ` +
+          `${JSON.stringify(verification.map((r) => ({ label: r.label, ok: r.ok, keyId: r.keyId, alg: r.alg, nonce: r.nonce, code: r.code })))} ` +
+          `instead of three labels ok — merchant with the pinned explicit nonce, ` +
+          `gateway and auditor each with a fresh UUID v4 nonce distinct from the other two`,
+      );
+    }
+    return { requestLike, verification };
   } finally {
     server.close();
   }
@@ -17959,6 +18193,21 @@ export async function runDemo(): Promise<DemoResult> {
   // byte-identical between runs.
   const dualSignedResponse = await fetchDualSignedResponse();
 
+  // Response auto-nonce segment (client direction): the sequel to
+  // the dual-signed response segment above — the same loopback
+  // settlement response, but the merchant signs with an explicit
+  // pinned nonce while the gateway and auditor labels are appended
+  // with `addResponseSignature` and `autoNonce: true`, so each
+  // append mints its own fresh UUID v4 nonce. All three labels are
+  // verified in one call with `verifyAllResponseLabels`. The
+  // helper's fail-fast asserts already pinned every outcome outside
+  // the printed lines (merchant nonce pinned, both appended nonces
+  // UUID v4 shaped and distinct); only the port (never printed),
+  // the merchant key pair, and the two minted nonces are fresh per
+  // run, so the segment's printed lines are byte-identical
+  // between runs.
+  const responseAutoNonce = await fetchResponseAutoNonceResponse();
+
   // addResponseSignature segment (client direction): the
   // response-entry-point sequel to the dual-signed response
   // segment above — the same loopback settlement response, but
@@ -23168,6 +23417,15 @@ export async function runDemo(): Promise<DemoResult> {
       ? "Dual-signed response after gateway signature tampering: gateway OK (unexpected — the tampered gateway signature was not rejected), merchant OK"
       : `Dual-signed response after gateway signature tampering: gateway FAILED (code ${dualSignedResponse.tamperedVerification[1]?.code}: ${dualSignedResponse.tamperedVerification[1]?.reason}), merchant still OK (label ${dualSignedResponse.tamperedVerification[0]?.label}, keyid="${dualSignedResponse.tamperedVerification[0]?.keyId}", alg="${dualSignedResponse.tamperedVerification[0]?.alg}")`,
     "",
+    "Response auto-nonce: the merchant signs the settlement response with an explicit nonce and the gateway appends its label with addResponseSignature and autoNonce — each append mints a fresh UUID v4 nonce, so a second append gets a different nonce and verifyAllResponseLabels sees three distinct nonces",
+    `Response auto-nonce status: ${responseAutoNonce.requestLike.status}`,
+    responseAutoNonce.verification.every((r) => r.ok)
+      ? `Response auto-nonce verification: merchant OK (label ${responseAutoNonce.verification[0]?.label}, keyid="${responseAutoNonce.verification[0]?.keyId}", alg="${responseAutoNonce.verification[0]?.alg}", nonce="${responseAutoNonce.verification[0]?.nonce}"), gateway OK (label ${responseAutoNonce.verification[1]?.label}, keyid="${responseAutoNonce.verification[1]?.keyId}", alg="${responseAutoNonce.verification[1]?.alg}", nonce is a fresh UUID v4), auditor OK (label ${responseAutoNonce.verification[2]?.label}, keyid="${responseAutoNonce.verification[2]?.keyId}", alg="${responseAutoNonce.verification[2]?.alg}", nonce is a fresh UUID v4, different from the gateway nonce)`
+      : `Response auto-nonce verification: FAILED (merchant ${responseAutoNonce.verification[0]?.ok ? "OK" : `code ${responseAutoNonce.verification[0]?.code}: ${responseAutoNonce.verification[0]?.reason}`}, gateway ${responseAutoNonce.verification[1]?.ok ? "OK" : `code ${responseAutoNonce.verification[1]?.code}: ${responseAutoNonce.verification[1]?.reason}`}, auditor ${responseAutoNonce.verification[2]?.ok ? "OK" : `code ${responseAutoNonce.verification[2]?.code}: ${responseAutoNonce.verification[2]?.reason}`})`,
+    responseAutoNonce.verification.every((r) => r.ok)
+      ? "Response auto-nonce second append: the auditor label's nonce is a fresh UUID v4, different from the gateway nonce — each addResponseSignature append mints its own nonce, so two co-signers never share a replay-protection value"
+      : "Response auto-nonce second append: FAILED (the three-label verification above did not pass, so the second append's fresh nonce is not established)",
+    "",
     "addResponseSignature multi-party response: the same loopback settlement response signed with the response entry points — the merchant signs with signResponse and the gateway appends its hmac-sha256 label with addResponseSignature — fromNodeResponse adapts it and verifyAllLabels verifies each label against its own key, so tampering one label's signature fails only that label",
     `addResponseSignature response status: ${addResponseSignatureResponse.requestLike.status}`,
     addResponseSignatureResponse.verification.every((r) => r.ok)
@@ -24004,6 +24262,8 @@ export async function runDemo(): Promise<DemoResult> {
     dualSignedResponseRequest: dualSignedResponse.requestLike,
     dualSignedResponseVerification: dualSignedResponse.verification,
     dualSignedResponseTamperedVerification: dualSignedResponse.tamperedVerification,
+    responseAutoNonceRequest: responseAutoNonce.requestLike,
+    responseAutoNonceVerification: responseAutoNonce.verification,
     addResponseSignatureResponseRequest:
       addResponseSignatureResponse.requestLike,
     addResponseSignatureResponseVerification:

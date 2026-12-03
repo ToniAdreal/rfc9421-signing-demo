@@ -186,6 +186,14 @@ import {
   DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
   DEMO_ADD_RESPONSE_SIG_MERCHANT_NONCE,
   DEMO_ADD_RESPONSE_SIG_TAMPER_CODE,
+  DEMO_RESPONSE_AUTO_NONCE_AUDITOR_KEY_ID,
+  DEMO_RESPONSE_AUTO_NONCE_AUDITOR_LABEL,
+  DEMO_RESPONSE_AUTO_NONCE_GATEWAY_KEY_ID,
+  DEMO_RESPONSE_AUTO_NONCE_GATEWAY_LABEL,
+  DEMO_RESPONSE_AUTO_NONCE_MERCHANT_KEY_ID,
+  DEMO_RESPONSE_AUTO_NONCE_MERCHANT_LABEL,
+  DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE,
+  DEMO_UUID_V4_RE,
   DEMO_INBOUND_COVERED_COMPONENTS,
   DEMO_INBOUND_HOST,
   DEMO_INBOUND_NONCE,
@@ -9114,12 +9122,130 @@ test("demo dual-signed response segment verifies both labels over loopback and f
     `Dual-signed response verification: merchant OK (label ${DEMO_DUAL_RESPONSE_MERCHANT_LABEL}, keyid="${DEMO_DUAL_RESPONSE_MERCHANT_KEY_ID}", alg="ed25519"), gateway OK (label ${DEMO_DUAL_RESPONSE_GATEWAY_LABEL}, keyid="${DEMO_DUAL_RESPONSE_GATEWAY_KEY_ID}", alg="ed25519")`,
     `Dual-signed response after gateway signature tampering: gateway FAILED (code ${DEMO_DUAL_RESPONSE_TAMPER_CODE}: ${dualSignedResponseTamperedVerification[1]?.reason}), merchant still OK (label ${DEMO_DUAL_RESPONSE_MERCHANT_LABEL}, keyid="${DEMO_DUAL_RESPONSE_MERCHANT_KEY_ID}", alg="ed25519")`,
   ]);
-  // The addResponseSignature segment follows the dual-signed segment.
+  // The response auto-nonce segment follows the dual-signed segment.
+  assert.equal(lines[headerIdx + 4], "");
+  assert.ok(lines[headerIdx + 5]!.startsWith("Response auto-nonce:"));
+});
+
+test("demo response auto-nonce segment appends fresh UUID v4 nonces with addResponseSignature and verifies all three labels with verifyAllResponseLabels", async () => {
+  const {
+    lines,
+    responseAutoNonceRequest,
+    responseAutoNonceVerification,
+  } = await runDemo();
+
+  // Structure: the same settlement response, adapted with three wire labels.
+  assert.equal(responseAutoNonceRequest.status, DEMO_GATEWAY_RESPONSE_STATUS);
+  assert.equal(responseAutoNonceRequest.method, "GET");
+  assert.match(
+    responseAutoNonceRequest.url,
+    new RegExp(
+      `^http://127\\.0\\.0\\.1:\\d+${DEMO_GATEWAY_RESPONSE_PATH}$`,
+    ),
+  );
+  assert.equal(
+    responseAutoNonceRequest.body?.toString(),
+    DEMO_GATEWAY_RESPONSE_BODY,
+  );
+  assert.equal(
+    responseAutoNonceRequest.headers["content-type"],
+    "application/json",
+  );
+  assert.equal(responseAutoNonceRequest.request?.method, "GET");
+  assert.equal(
+    responseAutoNonceRequest.request?.url,
+    responseAutoNonceRequest.url,
+  );
+
+  // All three labels verify with their own pinned keyids/algs — the
+  // merchant with the explicit pinned nonce, the gateway and auditor
+  // each with a fresh UUID v4 nonce minted by `autoNonce`.
+  assert.equal(responseAutoNonceVerification.length, 3);
+  assert.deepEqual(
+    responseAutoNonceVerification.map((r) => [
+      r.label,
+      r.ok,
+      r.keyId,
+      r.alg,
+    ]),
+    [
+      [
+        DEMO_RESPONSE_AUTO_NONCE_MERCHANT_LABEL,
+        true,
+        DEMO_RESPONSE_AUTO_NONCE_MERCHANT_KEY_ID,
+        "ed25519",
+      ],
+      [
+        DEMO_RESPONSE_AUTO_NONCE_GATEWAY_LABEL,
+        true,
+        DEMO_RESPONSE_AUTO_NONCE_GATEWAY_KEY_ID,
+        "hmac-sha256",
+      ],
+      [
+        DEMO_RESPONSE_AUTO_NONCE_AUDITOR_LABEL,
+        true,
+        DEMO_RESPONSE_AUTO_NONCE_AUDITOR_KEY_ID,
+        "hmac-sha256",
+      ],
+    ],
+  );
+  assert.equal(
+    responseAutoNonceVerification[0]?.nonce,
+    DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE,
+  );
+  const gatewayNonce = responseAutoNonceVerification[1]?.nonce;
+  const auditorNonce = responseAutoNonceVerification[2]?.nonce;
+  assert.ok(gatewayNonce !== undefined);
+  assert.match(gatewayNonce, DEMO_UUID_V4_RE);
+  assert.notEqual(gatewayNonce, DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE);
+  assert.ok(auditorNonce !== undefined);
+  assert.match(auditorNonce, DEMO_UUID_V4_RE);
+  assert.notEqual(auditorNonce, DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE);
+  assert.notEqual(auditorNonce, gatewayNonce);
+
+  // Printed lines: header + status + triple ok + second append —
+  // byte-exact, between the dual-signed segment and the
+  // addResponseSignature segment. The minted nonces are never
+  // printed in full, only their shape.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Response auto-nonce:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx + 1, headerIdx + 4), [
+    `Response auto-nonce status: ${DEMO_GATEWAY_RESPONSE_STATUS}`,
+    `Response auto-nonce verification: merchant OK (label ${DEMO_RESPONSE_AUTO_NONCE_MERCHANT_LABEL}, keyid="${DEMO_RESPONSE_AUTO_NONCE_MERCHANT_KEY_ID}", alg="ed25519", nonce="${DEMO_RESPONSE_AUTO_NONCE_MERCHANT_NONCE}"), gateway OK (label ${DEMO_RESPONSE_AUTO_NONCE_GATEWAY_LABEL}, keyid="${DEMO_RESPONSE_AUTO_NONCE_GATEWAY_KEY_ID}", alg="hmac-sha256", nonce is a fresh UUID v4), auditor OK (label ${DEMO_RESPONSE_AUTO_NONCE_AUDITOR_LABEL}, keyid="${DEMO_RESPONSE_AUTO_NONCE_AUDITOR_KEY_ID}", alg="hmac-sha256", nonce is a fresh UUID v4, different from the gateway nonce)`,
+    "Response auto-nonce second append: the auditor label's nonce is a fresh UUID v4, different from the gateway nonce — each addResponseSignature append mints its own nonce, so two co-signers never share a replay-protection value",
+  ]);
+  // The addResponseSignature segment follows the auto-nonce segment.
   assert.equal(lines[headerIdx + 4], "");
   assert.ok(
     lines[headerIdx + 5]!.startsWith(
       "addResponseSignature multi-party response:",
     ),
+  );
+});
+
+test("demo response auto-nonce segment prints byte-identical lines across runs", async () => {
+  const first = await runDemo();
+  const second = await runDemo();
+  const start = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Response auto-nonce:"));
+  const end = (ls: string[]) =>
+    ls.findIndex((l) =>
+      l.startsWith("addResponseSignature multi-party response:"),
+    );
+  const a = start(first.lines);
+  const b = start(second.lines);
+  const aEnd = end(first.lines);
+  const bEnd = end(second.lines);
+  assert.ok(a !== -1 && b !== -1 && aEnd !== -1 && bEnd !== -1);
+  // The merchant ed25519 key pair and both minted nonces are fresh
+  // per run and the nonces are never printed in full, so the
+  // segment's printed lines — header, status, triple verification
+  // and the second-append line — are byte-identical between runs.
+  assert.deepEqual(
+    first.lines.slice(a, aEnd),
+    second.lines.slice(b, bEnd),
   );
 });
 
