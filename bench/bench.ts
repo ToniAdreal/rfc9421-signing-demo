@@ -13047,6 +13047,197 @@ function benchmarkVerifyAllResponseLabelsReplayCacheByLabel(): number {
 }
 
 /**
+ * Pinned shape of the `verifyAllResponseLabels` candidateKeysByLabel
+ * benchmark: one fixed ed25519 key pair for the merchant
+ * (generated once, outside timing), two 32-byte HMAC
+ * secrets for the gateway rotation window (old + new,
+ * fixed byte fills, no randomness), a third unrelated
+ * ed25519 key pair whose public key stands in for a
+ * retired merchant list, and three dual-label fixtures
+ * signed outside timing with `created` pinned under
+ * two pinned keyids (merchant / gateway, the canonical
+ * multi-party labels) over the same settlement response
+ * fixture as the plain `verifyAllResponseLabels` row,
+ * with the verifier's injected `now` at the `created`
+ * instant + 60s. The merchant label is mapped to its
+ * single fixed key and the gateway label to its
+ * `[old, new]` rotation list; no global `candidateKeys`
+ * is set for the measured pass, so every label resolves
+ * through the map alone.
+ */
+const RESPONSE_CANDIDATE_KEYS_BY_LABEL_MISMATCH_CODE =
+  "SIGNATURE_MISMATCH";
+
+/**
+ * `verifyAllResponseLabels` with `candidateKeysByLabel`
+ * steady state: the response-side twin of the
+ * `verifyAllLabels candidateKeysByLabel` row — the
+ * per-label rotation form a multi-party receiver runs
+ * on the settlement-callback path when each signer
+ * rotates keys on its own schedule (the merchant key
+ * is fixed while the gateway rolls its HMAC secret,
+ * the Stripe-style rollover scenario), which the
+ * existing response verify rows never timed (they
+ * pass a single fixed key per label, so the per-label
+ * map resolution and the ordered candidate walk were
+ * never a measured cost on the response side, and the
+ * response path forwards to `verifyAllLabels`). One
+ * measured op verifies three dual-label fixtures: the
+ * new-secret dual (both labels ok, the gateway found
+ * at the second candidate, proving the walk actually
+ * reaches past the stale entry); the old-secret dual
+ * (both labels ok, proving the rotation window still
+ * accepts the outgoing secret); and the
+ * retired-merchant-list dual (merchant exactly
+ * `SIGNATURE_MISMATCH` while the gateway label still
+ * verifies, proving each label tries only its own
+ * candidate list — a pooled list would let the
+ * merchant failure leak, or the gateway success
+ * depend on the merchant's entry). Outside timing,
+ * the fallback and configuration halves are pinned
+ * once: the same new-secret dual verifies when the
+ * gateway label is missing from the map and the
+ * rotation list is passed as the global
+ * `candidateKeys` instead, and combining
+ * `candidateKeysByLabel` with `keys` throws the
+ * pinned mutual-exclusion configuration error. Zero
+ * network, zero randomness in the measured assertions,
+ * no wall clock (every verify instant is injected).
+ */
+function benchmarkVerifyAllResponseLabelsCandidateKeysByLabel(): number {
+  const {
+    publicKey: merchantPublic,
+    privateKey: merchantPrivate,
+  } = generateEd25519KeyPair();
+  const { publicKey: unrelatedPublic } = generateEd25519KeyPair();
+  const gatewayOld = secretKey(Buffer.alloc(32, 0xaa));
+  const gatewayNew = secretKey(Buffer.alloc(32, 0xbb));
+  const merchantSigned = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: merchantPrivate,
+      created: RESPONSE_BENCH_CREATED,
+      label: "merchant",
+    },
+  );
+  const dualNew = addResponseSignature(merchantSigned, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewayNew,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+  const dualOld = addResponseSignature(merchantSigned, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewayOld,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+  const verifyOpts = {
+    candidateKeysByLabel: {
+      merchant: [merchantPublic],
+      gateway: [gatewayOld, gatewayNew],
+    },
+    now: RESPONSE_BENCH_NOW,
+  };
+  const swappedOpts = {
+    candidateKeysByLabel: {
+      merchant: [unrelatedPublic],
+      gateway: [gatewayOld, gatewayNew],
+    },
+    now: RESPONSE_BENCH_NOW,
+  };
+  const assertDual = (where: string): void => {
+    const rotated = verifyAllResponseLabels(dualNew, verifyOpts);
+    if (
+      rotated.length !== 2 ||
+      rotated[0]?.label !== "merchant" ||
+      !rotated[0]?.ok ||
+      rotated[1]?.label !== "gateway" ||
+      !rotated[1]?.ok
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with candidateKeysByLabel (${where}, new-secret dual) gave ${JSON.stringify(rotated)}`,
+      );
+    const windowed = verifyAllResponseLabels(dualOld, verifyOpts);
+    if (
+      windowed.length !== 2 ||
+      windowed[0]?.label !== "merchant" ||
+      !windowed[0]?.ok ||
+      windowed[1]?.label !== "gateway" ||
+      !windowed[1]?.ok
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with candidateKeysByLabel (${where}, old-secret dual) gave ${JSON.stringify(windowed)}`,
+      );
+    const isolated = verifyAllResponseLabels(dualNew, swappedOpts);
+    if (
+      isolated.length !== 2 ||
+      isolated[0]?.label !== "merchant" ||
+      isolated[0]?.ok ||
+      isolated[0]?.code !==
+        RESPONSE_CANDIDATE_KEYS_BY_LABEL_MISMATCH_CODE ||
+      isolated[1]?.label !== "gateway" ||
+      !isolated[1]?.ok
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with candidateKeysByLabel (${where}, retired-merchant-list dual) gave ${JSON.stringify(isolated)}`,
+      );
+  };
+
+  // Outside timing: all three fixtures self-check under
+  // the per-label map before any timing starts.
+  assertDual("outside timing");
+
+  // Outside timing: a label missing from the map falls
+  // back to the global `candidateKeys` — the gateway
+  // verifies off the global rotation list while the
+  // merchant still resolves through its map entry.
+  const fallback = verifyAllResponseLabels(dualNew, {
+    candidateKeys: [gatewayOld, gatewayNew],
+    candidateKeysByLabel: { merchant: [merchantPublic] },
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (fallback.length !== 2 || fallback.some((r) => !r.ok))
+    throw new Error(
+      `benchmark self-check failed: candidateKeysByLabel global fallback gave ${JSON.stringify(fallback)}`,
+    );
+
+  // Outside timing: combining `candidateKeysByLabel`
+  // with `keys` throws the pinned mutual-exclusion
+  // configuration error instead of silently picking
+  // one key source.
+  let exclusionError: unknown;
+  try {
+    verifyAllResponseLabels(dualNew, {
+      keys: { merchant: merchantPublic },
+      candidateKeysByLabel: {
+        merchant: [merchantPublic],
+        gateway: [gatewayOld, gatewayNew],
+      },
+      now: RESPONSE_BENCH_NOW,
+    });
+  } catch (e) {
+    exclusionError = e;
+  }
+  if (
+    !(exclusionError instanceof Error) ||
+    exclusionError.message !==
+      "verifyAllLabels: `candidateKeysByLabel`/`candidateKeys` is mutually exclusive with `keys`/`key` and `keyResolver`/`keyResolvers` — pass one or the other"
+  )
+    throw new Error(
+      `benchmark self-check failed: candidateKeysByLabel + keys did not throw the pinned error, got ${exclusionError instanceof Error ? JSON.stringify(exclusionError.message) : String(exclusionError)}`,
+    );
+
+  return measure(() => {
+    assertDual("measured pass");
+  }, ITERATIONS);
+}
+
+/**
  * Pinned shape of the `JwksKeyStore.refreshIfStale` benchmark store:
  * one ed25519 key (generated once, outside timing) published under
  * this kid by the counting fake fetch, a 120-second TTL, and an
@@ -24431,6 +24622,11 @@ results.push({
   alg: "verifyAllResponseLabels replayCacheByLabel (2 labels)",
   op: "verify",
   ops: benchmarkVerifyAllResponseLabelsReplayCacheByLabel(),
+});
+results.push({
+  alg: "verifyAllResponseLabels candidateKeysByLabel (2 labels)",
+  op: "verify",
+  ops: benchmarkVerifyAllResponseLabelsCandidateKeysByLabel(),
 });
 results.push({
   alg: "JwksKeyStore.refreshIfStale (stale)",
