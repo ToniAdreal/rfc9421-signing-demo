@@ -20111,6 +20111,432 @@ async function benchmarkVerifiedFetchTimeout(): Promise<number> {
 }
 
 /**
+ * Pinned cap for the `verifiedFetch` maxBodyBytes row (backlog
+ * #1563): 64 bytes — the demo's (#1561) cap, small enough that the
+ * three pinned settlement bodies straddle it: the healthy body fits
+ * under it, the at-cap body lands exactly on it, the oversized body
+ * passes it. The cap is a bench-only pin, not a library default
+ * (the default is 1 MiB).
+ */
+const VERIFIED_FETCH_MAX_BODY_CAP = 64;
+/** Healthy settlement body (44 bytes) for the maxBodyBytes row. */
+const VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY =
+  '{"settlementId":"bench1","status":"settled"}';
+/** Settlement body exactly at the cap (64 bytes): the healthy body with a 10-digit note padded in. */
+const VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY =
+  '{"settlementId":"bench1","status":"settled","note":"1234567890"}';
+/** Oversized settlement body (86 bytes): the healthy body with a 32-digit note. */
+const VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY =
+  '{"settlementId":"bench1","status":"settled","note":"12345678901234567890123456789012"}';
+/** Nonce the maxBodyBytes row's gateway signatures carry. */
+const VERIFIED_FETCH_MAX_BODY_NONCE =
+  "bench-verified-fetch-max-body-nonce-1";
+/**
+ * Hand-pinned rejection for the maxBodyBytes row's oversized body:
+ * the exact message `verifiedFetch` throws when the streamed body
+ * passes the cap — rejected before verification, not truncated.
+ */
+const VERIFIED_FETCH_MAX_BODY_ERROR =
+  "verifiedFetch: response body exceeds maxBodyBytes (64 bytes); the body is rejected before verification, not truncated";
+/** Illegal `maxBodyBytes` values the row probes (the demo's #1561 set, in probe order). */
+const VERIFIED_FETCH_MAX_BODY_ILLEGAL_VALUES: ReadonlyArray<number> = [
+  0, -1, 1.5,
+];
+/** Hand-pinned configuration errors for the illegal `maxBodyBytes` probes, in the same order. */
+const VERIFIED_FETCH_MAX_BODY_ILLEGAL_ERRORS: ReadonlyArray<string> = [
+  "verifiedFetch: maxBodyBytes must be a positive integer number of bytes, got 0",
+  "verifiedFetch: maxBodyBytes must be a positive integer number of bytes, got -1",
+  "verifiedFetch: maxBodyBytes must be a positive integer number of bytes, got 1.5",
+];
+
+/**
+ * Shared harness for the `verifiedFetch` maxBodyBytes row: one
+ * loopback server and one gateway ed25519 key pair. Three routes
+ * sign and send settlement bodies of pinned sizes —
+ * `/maxbody-healthy` (44 bytes, under the cap), `/maxbody-at-cap`
+ * (64 bytes, exactly at it), `/maxbody-oversized` (86 bytes, past
+ * it) — each with its own `content-digest`, so the at-cap body
+ * verifies and the oversized body is a correctly signed body the
+ * cap rejects before verification (the rejection is purely the cap,
+ * never a bad signature). Any other path answers 404 unsigned. The
+ * server never verifies the request itself — that direction is the
+ * `createVerifiedHandler` rows' job. Returns the port, the gateway
+ * public key the client verifies against, and a close that drains
+ * connections first so `server.close` cannot hang on a keep-alive
+ * socket.
+ */
+async function startVerifiedFetchMaxBodyBytesServer(): Promise<{
+  port: number;
+  gatewayPublicKey: KeyObject;
+  close: () => Promise<void>;
+}> {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const server = createServer((req, res) => {
+    const body =
+      req.url === "/maxbody-at-cap"
+        ? VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY
+        : req.url === "/maxbody-oversized"
+          ? VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY
+          : req.url === "/maxbody-healthy"
+            ? VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY
+            : undefined;
+    if (body === undefined) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found");
+      return;
+    }
+    const signed = signResponse(
+      {
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body,
+      },
+      {
+        keyId: VERIFIED_FETCH_KEY_ID,
+        alg: "ed25519",
+        key: privateKey,
+        created: VERIFIED_FETCH_CREATED,
+        nonce: VERIFIED_FETCH_MAX_BODY_NONCE,
+      },
+    );
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "content-digest": signed.headers["content-digest"] as string,
+      "signature-input": signed.headers["signature-input"] as string,
+      signature: signed.headers["signature"] as string,
+    });
+    res.end(body);
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", resolve),
+  );
+  const port = (server.address() as AddressInfo).port;
+  return {
+    port,
+    gatewayPublicKey: publicKey,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/**
+ * Pinned shape of one `verifiedFetch` maxBodyBytes round trip: the
+ * 200 status, the exact expected settlement body, and the
+ * verification identity (label `sig1`, the pinned gateway keyid /
+ * `ed25519` / nonce, the pinned `created`, covered `@status
+ * content-digest`).
+ */
+function assertVerifiedFetchMaxBodyRoundTrip(
+  result: Awaited<ReturnType<typeof verifiedFetch>>,
+  expectedBody: string,
+  where: string,
+): void {
+  const v = result.verifyResult;
+  if (
+    result.response.status !== 200 ||
+    result.body !== expectedBody ||
+    !v.ok ||
+    v.label !== "sig1" ||
+    v.keyId !== VERIFIED_FETCH_KEY_ID ||
+    v.alg !== "ed25519" ||
+    v.nonce !== VERIFIED_FETCH_MAX_BODY_NONCE ||
+    v.created !== VERIFIED_FETCH_CREATED ||
+    v.coveredComponents?.join(" ") !== "@status content-digest"
+  )
+    throw new Error(
+      `benchmark self-check failed: verifiedFetch maxBodyBytes ${where} round trip gave ` +
+        `${result.response.status} ${JSON.stringify(result.body)} ${JSON.stringify(v)}`,
+    );
+}
+
+/**
+ * `verifiedFetch` maxBodyBytes steady state (backlog #1563): the
+ * fail-closed cost a settlement caller pays when the gateway peer
+ * answers with a body past the cap — one measured op signs the same
+ * settlement-instruction POST as the single-label row and calls
+ * `verifiedFetch` twice against the loopback settlement endpoint
+ * through a counting `fetchImpl` that wraps the real loopback fetch
+ * and spies on the response stream's `cancel`: first the oversized
+ * body (86 bytes over the pinned 64-byte cap), re-pinning on every
+ * pass that the call rejects with exactly `verifiedFetch: response
+ * body exceeds maxBodyBytes (64 bytes); the body is rejected before
+ * verification, not truncated` (never a `VerifyError` — a cap
+ * rejection is not a verification failure) and that the reader was
+ * cancelled exactly once, after more than the cap but no more than
+ * the whole body had been forwarded; then the at-cap body (64
+ * bytes), re-pinning on every pass that it verifies and returns the
+ * original bytes — the `>`/`>=` boundary, so a cap that quietly
+ * became `>=` would turn the row red. The number prices the
+ * flood-defense hot path (streaming accumulation to the cap plus one
+ * verified round trip), not CPU. Asserted outside timing — the
+ * demo's (#1561) halves: the healthy body verifies under the cap,
+ * the same two bodies delivered with no stream (the `arrayBuffer()`
+ * fallback double, replaying the gateway's own signed headers
+ * fetched live from the loopback server) reject / verify the same
+ * way, and each illegal `maxBodyBytes` throws its hand-pinned
+ * configuration error before any fetch is attempted (the counting
+ * fetch is called zero times).
+ */
+async function benchmarkVerifiedFetchMaxBodyBytes(): Promise<number> {
+  if (
+    Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY) >=
+      VERIFIED_FETCH_MAX_BODY_CAP ||
+    Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY) !==
+      VERIFIED_FETCH_MAX_BODY_CAP ||
+    Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY) <=
+      VERIFIED_FETCH_MAX_BODY_CAP
+  )
+    throw new Error(
+      `benchmark self-check failed: maxBodyBytes fixtures are ` +
+        `${Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY)}/` +
+        `${Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY)}/` +
+        `${Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY)} bytes ` +
+        `(expected under / exactly / over the ${VERIFIED_FETCH_MAX_BODY_CAP}-byte cap)`,
+    );
+  const s = await startVerifiedFetchMaxBodyBytesServer();
+  try {
+    const clientPair = generateEd25519KeyPair();
+    const sign = {
+      keyId: VERIFIED_FETCH_CLIENT_KEY_ID,
+      alg: "ed25519" as const,
+      key: clientPair.privateKey,
+      created: VERIFIED_FETCH_CREATED,
+      nonce: VERIFIED_FETCH_CLIENT_NONCE,
+    };
+    const verify = { key: s.gatewayPublicKey, now: VERIFIED_FETCH_NOW };
+    const base = `http://127.0.0.1:${s.port}`;
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: VERIFIED_FETCH_REQUEST_BODY,
+    };
+    // Counting fetch: wraps the real loopback fetch and spies on the
+    // response stream's cancel, so the row can pin that the reader
+    // is cancelled at the cap (and never cancelled for a body that
+    // fits). The wrapper only forwards what the client reads — the
+    // stream pulls on demand — so the forwarded count at cancel time
+    // is exactly what the client had accumulated when it stopped.
+    let fetchCalls = 0;
+    const cancelSpy = { cancels: 0, forwardedAtCancel: [] as number[] };
+    const countingFetchImpl: VerifiedFetchFn = async (url, fetchInit) => {
+      fetchCalls += 1;
+      const res = await loopbackFetchImpl(url, fetchInit);
+      if (res.body === null || res.body === undefined) return res;
+      const reader = res.body.getReader();
+      let forwarded = 0;
+      const wrapped = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        async pull(controller) {
+          const { done, value } = await reader.read();
+          if (done) {
+            controller.close();
+            return;
+          }
+          if (value === undefined) return;
+          forwarded += value.length;
+          // Narrowing cast: Node's fetch delivers ArrayBuffer-backed
+          // chunks, and the wrapper stream is pinned to that type so
+          // it satisfies `Response["body"]`.
+          controller.enqueue(value as Uint8Array<ArrayBuffer>);
+        },
+        async cancel(reason) {
+          cancelSpy.cancels += 1;
+          cancelSpy.forwardedAtCancel.push(forwarded);
+          await reader.cancel(reason);
+        },
+      });
+      return {
+        status: res.status,
+        headers: res.headers,
+        body: wrapped,
+        arrayBuffer: () => res.arrayBuffer(),
+        ...(res.url !== undefined ? { url: res.url } : {}),
+      };
+    };
+    const capped = {
+      sign,
+      verify,
+      fetchImpl: countingFetchImpl,
+      maxBodyBytes: VERIFIED_FETCH_MAX_BODY_CAP,
+    };
+    const assertMaxBodyPass = async (where: string): Promise<void> => {
+      const cancelsBefore = cancelSpy.cancels;
+      let rejected: unknown;
+      try {
+        await verifiedFetch(`${base}/maxbody-oversized`, init, capped);
+      } catch (e) {
+        rejected = e;
+      }
+      if (
+        !(rejected instanceof Error) ||
+        rejected.message !== VERIFIED_FETCH_MAX_BODY_ERROR ||
+        isVerifyError(rejected)
+      )
+        throw new Error(
+          `benchmark self-check failed: oversized verifiedFetch (${where}) gave ` +
+            `${rejected instanceof Error ? `${rejected.name}: ${rejected.message}` : "no throw"} ` +
+            `(expected Error ${JSON.stringify(VERIFIED_FETCH_MAX_BODY_ERROR)})`,
+        );
+      if (cancelSpy.cancels !== cancelsBefore + 1)
+        throw new Error(
+          `benchmark self-check failed: oversized verifiedFetch (${where}) cancelled the reader ` +
+            `${cancelSpy.cancels - cancelsBefore} times (expected 1)`,
+        );
+      const forwarded =
+        cancelSpy.forwardedAtCancel[cancelSpy.forwardedAtCancel.length - 1];
+      if (
+        forwarded === undefined ||
+        forwarded <= VERIFIED_FETCH_MAX_BODY_CAP ||
+        forwarded >
+          Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY)
+      )
+        throw new Error(
+          `benchmark self-check failed: oversized verifiedFetch (${where}) cancelled the reader after forwarding ` +
+            `${String(forwarded)} bytes (expected more than ${VERIFIED_FETCH_MAX_BODY_CAP} and at most ` +
+            `${Buffer.byteLength(VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY)})`,
+        );
+      assertVerifiedFetchMaxBodyRoundTrip(
+        await verifiedFetch(`${base}/maxbody-at-cap`, init, capped),
+        VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY,
+        `${where} at-cap`,
+      );
+    };
+    // Outside timing, half 1 (the measured pair, once, as a probe).
+    await assertMaxBodyPass("probe");
+    // Outside timing, half 2 (healthy): the under-cap body verifies
+    // and returns the original bytes, with no reader cancel.
+    const cancelsBeforeHealthy = cancelSpy.cancels;
+    assertVerifiedFetchMaxBodyRoundTrip(
+      await verifiedFetch(`${base}/maxbody-healthy`, init, capped),
+      VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY,
+      "probe healthy",
+    );
+    if (cancelSpy.cancels !== cancelsBeforeHealthy)
+      throw new Error(
+        `benchmark self-check failed: healthy verifiedFetch cancelled the reader ` +
+          `${cancelSpy.cancels - cancelsBeforeHealthy} times (expected 0)`,
+      );
+    // Outside timing, half 3 (arrayBuffer fallback): the same two
+    // bodies delivered with no stream — a double that replays the
+    // gateway's own signed headers (fetched live from the loopback
+    // server) and serves the bytes through `arrayBuffer()` only.
+    // The oversized body rejects with the same pinned message
+    // before verification; the at-cap body verifies and returns the
+    // original bytes.
+    const arrayBufferFetchImpl = (
+      bodyText: string,
+    ): VerifiedFetchFn => async (url, fetchInit) => {
+      const real = await loopbackFetchImpl(url, fetchInit);
+      await real.body?.cancel();
+      const buf = Buffer.from(bodyText, "utf8");
+      return {
+        status: real.status,
+        headers: real.headers,
+        body: null,
+        arrayBuffer: async () =>
+          buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+        ...(real.url !== undefined ? { url: real.url } : {}),
+      };
+    };
+    let arrayBufferRejected: unknown;
+    try {
+      await verifiedFetch(`${base}/maxbody-oversized`, init, {
+        sign,
+        verify,
+        fetchImpl: arrayBufferFetchImpl(
+          VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY,
+        ),
+        maxBodyBytes: VERIFIED_FETCH_MAX_BODY_CAP,
+      });
+    } catch (e) {
+      arrayBufferRejected = e;
+    }
+    if (
+      !(arrayBufferRejected instanceof Error) ||
+      arrayBufferRejected.message !== VERIFIED_FETCH_MAX_BODY_ERROR ||
+      isVerifyError(arrayBufferRejected)
+    )
+      throw new Error(
+        `benchmark self-check failed: oversized verifiedFetch (arrayBuffer fallback) gave ` +
+          `${arrayBufferRejected instanceof Error ? `${arrayBufferRejected.name}: ${arrayBufferRejected.message}` : "no throw"} ` +
+          `(expected Error ${JSON.stringify(VERIFIED_FETCH_MAX_BODY_ERROR)})`,
+      );
+    assertVerifiedFetchMaxBodyRoundTrip(
+      await verifiedFetch(`${base}/maxbody-at-cap`, init, {
+        sign,
+        verify,
+        fetchImpl: arrayBufferFetchImpl(
+          VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY,
+        ),
+        maxBodyBytes: VERIFIED_FETCH_MAX_BODY_CAP,
+      }),
+      VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY,
+      "arrayBuffer fallback at-cap",
+    );
+    // Outside timing, half 4 (config error): illegal caps throw
+    // before any fetch is attempted.
+    let illegalFetchCalls = 0;
+    const illegalCountingFetchImpl: VerifiedFetchFn = async () => {
+      illegalFetchCalls += 1;
+      throw new Error(
+        "unreachable: illegal maxBodyBytes must throw before any fetch",
+      );
+    };
+    const illegalErrors: string[] = [];
+    for (const bad of VERIFIED_FETCH_MAX_BODY_ILLEGAL_VALUES) {
+      try {
+        await verifiedFetch(`${base}/maxbody-at-cap`, init, {
+          sign,
+          verify,
+          fetchImpl: illegalCountingFetchImpl,
+          maxBodyBytes: bad,
+        });
+        illegalErrors.push("no error (unexpected)");
+      } catch (e) {
+        illegalErrors.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    if (
+      illegalErrors.length !==
+        VERIFIED_FETCH_MAX_BODY_ILLEGAL_ERRORS.length ||
+      illegalErrors.some(
+        (message, i) =>
+          message !== VERIFIED_FETCH_MAX_BODY_ILLEGAL_ERRORS[i],
+      )
+    )
+      throw new Error(
+        `benchmark self-check failed: illegal maxBodyBytes gave ` +
+          `${JSON.stringify(illegalErrors)} (expected ${JSON.stringify(VERIFIED_FETCH_MAX_BODY_ILLEGAL_ERRORS)})`,
+      );
+    if (illegalFetchCalls !== 0)
+      throw new Error(
+        `benchmark self-check failed: illegal maxBodyBytes called the fetch ${illegalFetchCalls} times (expected 0)`,
+      );
+    // The measured steady state: one oversized rejection (streaming
+    // path, reader cancelled at the cap) plus one at-cap verified
+    // round trip per op.
+    const ops = await measureAsync(async () => {
+      await assertMaxBodyPass("measured pass");
+    }, ITERATIONS);
+    if (fetchCalls !== 3 + 2 * (WARMUP + ITERATIONS))
+      throw new Error(
+        `benchmark self-check failed: maxBodyBytes row made ${fetchCalls} fetches ` +
+          `(expected ${3 + 2 * (WARMUP + ITERATIONS)})`,
+      );
+    if (cancelSpy.cancels !== 1 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: maxBodyBytes row cancelled the reader ${cancelSpy.cancels} times ` +
+          `(expected ${1 + WARMUP + ITERATIONS})`,
+      );
+    return ops;
+  } finally {
+    await s.close();
+  }
+}
+
+/**
  * The global `fetch` as a `VerifiedFetchFn`: the library's own
  * default transport shape — a `Buffer` body is copied into a plain
  * `Uint8Array` because the global fetch's `BodyInit` does not accept
@@ -24813,6 +25239,11 @@ results.push({
   alg: "verifiedFetch timeout (hang, loopback, 10ms)",
   op: "reject",
   ops: await benchmarkVerifiedFetchTimeout(),
+});
+results.push({
+  alg: "verifiedFetch maxBodyBytes (reject oversized, loopback, 64B cap)",
+  op: "reject+verify",
+  ops: await benchmarkVerifiedFetchMaxBodyBytes(),
 });
 results.push({
   alg: "verifiedFetch async keyResolver (signed POST, loopback)",
