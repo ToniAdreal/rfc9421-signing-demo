@@ -147,6 +147,10 @@ import {
   DEMO_FETCH_REQUEST_TAMPER_CODE,
   DEMO_VERIFIED_FETCH_GET_NONCE,
   DEMO_VERIFIED_FETCH_KEY_ID,
+  DEMO_VERIFIED_FETCH_BYTES_BODY,
+  DEMO_VERIFIED_FETCH_BYTES_HEX,
+  DEMO_VERIFIED_FETCH_BYTES_NONCE,
+  DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE,
   DEMO_VERIFIED_FETCH_MULTI_GATEWAY_KEY_ID,
   DEMO_VERIFIED_FETCH_MULTI_GATEWAY_LABEL,
   DEMO_VERIFIED_FETCH_MULTI_GATEWAY_NONCE,
@@ -8734,7 +8738,7 @@ test("demo verifiedFetch timeout segment prints the three deadline shapes betwee
     `Verified fetch timeout generous body: ${DEMO_GATEWAY_RESPONSE_BODY}`,
     `Verified fetch timeout illegal timeoutMs: ${DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS.join("; ")} — all three rejected before any fetch (fetchImpl called 0 times)`,
   ]);
-  // The segment sits between the redirect-policy and allowed-algs
+  // The segment sits between the redirect-policy and binary-body
   // segments: a blank line on each side.
   const redirectIdx = lines.findIndex((l) =>
     l.startsWith("Verified fetch redirect policy:"),
@@ -8744,7 +8748,7 @@ test("demo verifiedFetch timeout segment prints the three deadline shapes betwee
   assert.equal(lines[headerIdx - 1], "");
   assert.equal(lines[headerIdx + 5], "");
   assert.ok(
-    lines[headerIdx + 6]!.startsWith("Allowed-algs whitelist:"),
+    lines[headerIdx + 6]!.startsWith("Verified fetch binary body:"),
   );
 });
 
@@ -8764,6 +8768,106 @@ test("demo verifiedFetch timeout segment prints byte-identical lines across runs
   // themselves are never printed, so the segment's printed lines
   // — header, the hung peer, the generous round-trip, its body
   // and the illegal deadlines — are byte-identical.
+  assert.deepEqual(
+    first.lines.slice(a, aEnd),
+    second.lines.slice(b, bEnd),
+  );
+});
+
+test("demo verifiedFetch binary-body segment returns the pinned receipt bytes verified, shows text mode cannot round-trip them, and rejects a one-byte tamper", async () => {
+  const {
+    verifiedFetchBytesStatus,
+    verifiedFetchBytesBodyHex,
+    verifiedFetchBytesBodyLength,
+    verifiedFetchBytesVerification,
+    verifiedFetchBytesTextModeRoundTripEqual,
+    verifiedFetchBytesTamperedCode,
+  } = await runDemo();
+
+  // The bytes mode: the raw receipt bytes come back byte-identical
+  // to the pinned fixture, and the response verifies under the
+  // bytes segment's own nonce.
+  assert.equal(verifiedFetchBytesStatus, DEMO_GATEWAY_RESPONSE_STATUS);
+  assert.equal(verifiedFetchBytesBodyHex, DEMO_VERIFIED_FETCH_BYTES_HEX);
+  assert.equal(
+    verifiedFetchBytesBodyLength,
+    DEMO_VERIFIED_FETCH_BYTES_BODY.length,
+  );
+  assert.equal(verifiedFetchBytesVerification.ok, true);
+  assert.equal(verifiedFetchBytesVerification.label, "sig1");
+  assert.equal(
+    verifiedFetchBytesVerification.keyId,
+    DEMO_VERIFIED_FETCH_KEY_ID,
+  );
+  assert.equal(verifiedFetchBytesVerification.alg, "ed25519");
+  assert.equal(
+    verifiedFetchBytesVerification.nonce,
+    DEMO_VERIFIED_FETCH_BYTES_NONCE,
+  );
+  assert.deepEqual(verifiedFetchBytesVerification.coveredComponents, [
+    "@status",
+    "content-digest",
+  ]);
+
+  // The text-mode contrast: the same bytes decoded as text can
+  // never re-encode to the signed bytes.
+  assert.equal(verifiedFetchBytesTextModeRoundTripEqual, false);
+
+  // The tamper: one flipped byte fails the digest before the body
+  // is returned.
+  assert.equal(
+    verifiedFetchBytesTamperedCode,
+    DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE,
+  );
+});
+
+test("demo verifiedFetch binary-body segment prints the bytes shapes between the timeout and allowed-algs segments", async () => {
+  const { lines } = await runDemo();
+
+  const out = lines.join("\n");
+  assert.match(
+    out,
+    /Verified fetch binary body: verifiedFetch responseBody: "bytes" returns a signed binary receipt/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Verified fetch binary body:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx + 1, headerIdx + 4), [
+    `Verified fetch binary body bytes mode: ${DEMO_VERIFIED_FETCH_BYTES_BODY.length} bytes fetched with responseBody: "bytes" — status ${DEMO_GATEWAY_RESPONSE_STATUS}, hex ${DEMO_VERIFIED_FETCH_BYTES_HEX}, verification OK (label sig1, keyid="${DEMO_VERIFIED_FETCH_KEY_ID}", alg="ed25519", nonce="${DEMO_VERIFIED_FETCH_BYTES_NONCE}")`,
+    `Verified fetch binary body text mode: the same ${DEMO_VERIFIED_FETCH_BYTES_BODY.length} bytes decoded as text do not round-trip — re-encoding the string gives different bytes, so text mode must never carry a binary receipt`,
+    `Verified fetch binary body tampered: one byte flipped — rejected with ${DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE} before the body is returned`,
+  ]);
+  // The segment sits between the timeout and allowed-algs
+  // segments: a blank line on each side.
+  const timeoutIdx = lines.findIndex((l) =>
+    l.startsWith("Verified fetch timeout:"),
+  );
+  assert.ok(timeoutIdx !== -1);
+  assert.equal(headerIdx, timeoutIdx + 6);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.equal(lines[headerIdx + 4], "");
+  assert.ok(
+    lines[headerIdx + 5]!.startsWith("Allowed-algs whitelist:"),
+  );
+});
+
+test("demo verifiedFetch binary-body segment prints byte-identical lines across runs", async () => {
+  const first = await runDemo();
+  const second = await runDemo();
+  const start = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Verified fetch binary body:"));
+  const end = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Allowed-algs whitelist:"));
+  const a = start(first.lines);
+  const b = start(second.lines);
+  const aEnd = end(first.lines);
+  const bEnd = end(second.lines);
+  assert.ok(a !== -1 && b !== -1 && aEnd !== -1 && bEnd !== -1);
+  // Only the key pairs are fresh per run and the signatures
+  // themselves are never printed, so the segment's printed lines
+  // — header, the bytes-mode round-trip, the text-mode contrast
+  // and the tamper rejection — are byte-identical.
   assert.deepEqual(
     first.lines.slice(a, aEnd),
     second.lines.slice(b, bEnd),

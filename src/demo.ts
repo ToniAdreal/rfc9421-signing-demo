@@ -5566,6 +5566,36 @@ export const DEMO_VERIFIED_FETCH_TIMEOUT_ILLEGAL_ERRORS: ReadonlyArray<string> =
     "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got -1",
     "verifiedFetch: timeoutMs must be a positive integer number of milliseconds, got 1.5",
   ];
+/** URL the verified-fetch binary-body segment calls: a gateway receipt endpoint that serves a signed binary settlement receipt — never really fetched, the responder is an injected `fetchImpl` double, so no network happens. */
+export const DEMO_VERIFIED_FETCH_BYTES_URL =
+  "https://gateway.example/v1/receipts/demo-receipt.pdf";
+/** Nonce the verified-fetch binary-body segment's gateway signature carries. */
+export const DEMO_VERIFIED_FETCH_BYTES_NONCE =
+  "demo-verified-fetch-bytes-nonce-1";
+/**
+ * The signed binary receipt body the verified-fetch binary-body
+ * segment fetches: 24 pinned bytes — a `%PDF-1.7` header line plus
+ * the binary comment line, then `0x00 0x01 0x02 0x03 0x7f` and the
+ * lone continuation bytes `0x80 0x81 0xfe 0xff`. The lone bytes are
+ * not valid UTF-8 on their own, so decoding this body as text
+ * replaces them and the string can never re-encode to the same
+ * bytes — the contrast the segment prints.
+ */
+export const DEMO_VERIFIED_FETCH_BYTES_BODY: ReadonlyArray<number> = [
+  0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x25, 0xe2, 0xe3,
+  0xcf, 0x93, 0x0a, 0x00, 0x01, 0x02, 0x03, 0x7f, 0x80, 0x81, 0xfe, 0xff,
+];
+/** Hex of `DEMO_VERIFIED_FETCH_BYTES_BODY`, the printed form of the fetched bytes. */
+export const DEMO_VERIFIED_FETCH_BYTES_HEX =
+  "255044462d312e370a25e2e3cf930a000102037f8081feff";
+/**
+ * Hand-pinned failure code for the binary-body segment's tampered
+ * response (`BODY_DIGEST_MISMATCH`): the digest is covered by
+ * default, so a one-byte flip fails the digest before the body is
+ * returned.
+ */
+export const DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE: VerifyFailureCode =
+  "BODY_DIGEST_MISMATCH";
 /** Label of the merchant signature in the dual-signed response segment. */
 export const DEMO_DUAL_RESPONSE_MERCHANT_LABEL = "merchant";
 /** Label of the gateway signature in the dual-signed response segment. */
@@ -8258,6 +8288,36 @@ export interface DemoResult {
    */
   verifiedFetchTimeoutIllegalFetchCalls: number;
   /**
+   * Status the binary-body segment's bytes-mode call's signed
+   * response carried (200).
+   */
+  verifiedFetchBytesStatus: number;
+  /**
+   * Hex of the raw bytes the binary-body segment's bytes-mode
+   * call returned (the pinned `DEMO_VERIFIED_FETCH_BYTES_HEX`).
+   */
+  verifiedFetchBytesBodyHex: string;
+  /**
+   * Length in bytes of the binary receipt the bytes-mode call
+   * returned (`DEMO_VERIFIED_FETCH_BYTES_BODY.length`).
+   */
+  verifiedFetchBytesBodyLength: number;
+  /**
+   * Verification of the binary-body segment's bytes-mode
+   * response (ok).
+   */
+  verifiedFetchBytesVerification: VerifyResult;
+  /**
+   * Whether the binary-body segment's text-mode body re-encodes
+   * to the pinned bytes (false — the UTF-8 decode corrupts them).
+   */
+  verifiedFetchBytesTextModeRoundTripEqual: boolean;
+  /**
+   * Failure code the binary-body segment's tampered response was
+   * rejected with (`DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE`).
+   */
+  verifiedFetchBytesTamperedCode: string;
+  /**
    * Verification of the whitelisted ed25519 signature in the
    * allowed-algs segment (ok under `allowedAlgs: ["ed25519"]`).
    */
@@ -10715,6 +10775,156 @@ async function fetchVerifiedFetchTimeoutPolicy(): Promise<VerifiedFetchTimeoutFi
   ) {
     throw new Error(
       `demo fixture broken: verified-fetch timeout segment gave hung-peer error=${JSON.stringify(fixture.timeoutError)} (fetch calls=${fixture.timeoutFetchCalls}, aborted=${fixture.timeoutAborted}), generous ${fixture.generousStatus}/${JSON.stringify(fixture.generousVerification)}, illegal errors=${JSON.stringify(fixture.illegalErrors)} (fetch calls=${fixture.illegalFetchCalls}), instead of the pinned timeout message after one aborted fetch, a verified generous round-trip, and three fail-fast configuration errors with zero fetches`,
+    );
+  }
+  return fixture;
+}
+
+/**
+ * The verified-fetch binary-body segment's fixture (backlog #1555):
+ * the client twin of the loopback binary-body tests — three shapes
+ * of `verifiedFetch`'s `responseBody` (backlog #1141), all without
+ * a real network: the signed binary receipt fetched as raw bytes,
+ * the same bytes fetched in the default text mode (which cannot
+ * round-trip them), and the same signed response with one body
+ * byte flipped (rejected by the digest before the body is
+ * returned). The responder is an injected `fetchImpl` returning
+ * the gateway-signed response double. Only statuses, bytes,
+ * verification identities and the failure code are returned — no
+ * ports, no key bytes — so the printed segment is byte-identical
+ * between runs even though both key pairs are fresh per run.
+ */
+interface VerifiedFetchBytesFixture {
+  /** Status the bytes-mode call's signed response carried (200). */
+  bytesStatus: number;
+  /** The raw bytes the bytes-mode call returned (the pinned receipt body). */
+  bytesBody: Buffer;
+  /** Hex of `bytesBody` (the pinned `DEMO_VERIFIED_FETCH_BYTES_HEX`). */
+  bytesBodyHex: string;
+  /** Verification of the bytes-mode response (ok). */
+  bytesVerification: VerifyResult;
+  /** Whether the text-mode body re-encodes to the pinned bytes (false — the decode corrupts them). */
+  textModeRoundTripEqual: boolean;
+  /** Failure code the tampered response was rejected with (`BODY_DIGEST_MISMATCH`). */
+  tamperedCode: string;
+}
+
+async function fetchVerifiedFetchBytesBody(): Promise<VerifiedFetchBytesFixture> {
+  const gatewayPair = generateEd25519KeyPair();
+  const clientPair = generateEd25519KeyPair();
+  const sign = {
+    keyId: DEMO_VERIFIED_FETCH_CLIENT_KEY_ID,
+    alg: "ed25519" as const,
+    key: clientPair.privateKey,
+    created: DEMO_CREATED,
+    nonce: DEMO_VERIFIED_FETCH_CLIENT_NONCE,
+  };
+  const verify = {
+    key: gatewayPair.publicKey,
+    now: DEMO_CREATED + 60,
+  };
+  const receiptBytes = Buffer.from(DEMO_VERIFIED_FETCH_BYTES_BODY);
+  // The signed binary receipt: the same gateway key, `created` and
+  // coverage as the round-trip segment, under the bytes segment's
+  // own nonce. `signResponse` takes the raw `Buffer`, so the
+  // content-digest covers the exact bytes the client receives.
+  const signedResponse = signResponse(
+    {
+      status: DEMO_GATEWAY_RESPONSE_STATUS,
+      headers: { "content-type": "application/octet-stream" },
+      body: receiptBytes,
+    },
+    {
+      keyId: DEMO_VERIFIED_FETCH_KEY_ID,
+      alg: "ed25519",
+      key: gatewayPair.privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_VERIFIED_FETCH_BYTES_NONCE,
+    },
+  );
+  const signedResponseHeaders = new Headers({
+    "content-type": "application/octet-stream",
+    "content-digest": signedResponse.headers["content-digest"] as string,
+    "signature-input": signedResponse.headers[
+      "signature-input"
+    ] as string,
+    signature: signedResponse.headers["signature"] as string,
+  });
+  const signedResponseBytes = () =>
+    Uint8Array.from(DEMO_VERIFIED_FETCH_BYTES_BODY).buffer as ArrayBuffer;
+  // The responder: the signed receipt at once, as raw bytes.
+  const bytesFetchImpl: VerifiedFetchFn = async () => ({
+    status: DEMO_GATEWAY_RESPONSE_STATUS,
+    headers: signedResponseHeaders,
+    arrayBuffer: async () => signedResponseBytes(),
+  });
+  const bytesResult = await verifiedFetch(
+    DEMO_VERIFIED_FETCH_BYTES_URL,
+    { method: "GET" },
+    { sign, verify, fetchImpl: bytesFetchImpl, responseBody: "bytes" },
+  );
+
+  // The text-mode contrast: the same bytes fetched without
+  // `responseBody: "bytes"` come back as a UTF-8 string whose
+  // re-encoding is no longer the signed bytes.
+  const textResult = await verifiedFetch(
+    DEMO_VERIFIED_FETCH_BYTES_URL,
+    { method: "GET" },
+    { sign, verify, fetchImpl: bytesFetchImpl },
+  );
+  const textModeRoundTripEqual = Buffer.from(textResult.body, "utf8").equals(
+    receiptBytes,
+  );
+
+  // The tamper: one byte of the receipt flipped after signing —
+  // the digest is covered by default, so the mismatch fires
+  // before the body is returned.
+  const tamperedBytes = Buffer.from(receiptBytes);
+  tamperedBytes[15] = (tamperedBytes[15] as number) ^ 0xff;
+  const tamperedFetchImpl: VerifiedFetchFn = async () => ({
+    status: DEMO_GATEWAY_RESPONSE_STATUS,
+    headers: signedResponseHeaders,
+    arrayBuffer: async () =>
+      Uint8Array.from(tamperedBytes).buffer as ArrayBuffer,
+  });
+  let tamperedCode = "";
+  try {
+    await verifiedFetch(
+      DEMO_VERIFIED_FETCH_BYTES_URL,
+      { method: "GET" },
+      { sign, verify, fetchImpl: tamperedFetchImpl, responseBody: "bytes" },
+    );
+    tamperedCode = "no error (unexpected)";
+  } catch (e) {
+    if (isVerifyError(e)) tamperedCode = e.code;
+    else tamperedCode = e instanceof Error ? e.message : String(e);
+  }
+
+  const fixture: VerifiedFetchBytesFixture = {
+    bytesStatus: bytesResult.response.status,
+    bytesBody: bytesResult.body,
+    bytesBodyHex: bytesResult.body.toString("hex"),
+    bytesVerification: bytesResult.verifyResult,
+    textModeRoundTripEqual,
+    tamperedCode,
+  };
+  if (
+    fixture.bytesStatus !== DEMO_GATEWAY_RESPONSE_STATUS ||
+    !Buffer.isBuffer(fixture.bytesBody) ||
+    !fixture.bytesBody.equals(receiptBytes) ||
+    fixture.bytesBodyHex !== DEMO_VERIFIED_FETCH_BYTES_HEX ||
+    !fixture.bytesVerification.ok ||
+    fixture.bytesVerification.label !== "sig1" ||
+    fixture.bytesVerification.keyId !== DEMO_VERIFIED_FETCH_KEY_ID ||
+    fixture.bytesVerification.alg !== "ed25519" ||
+    fixture.bytesVerification.nonce !== DEMO_VERIFIED_FETCH_BYTES_NONCE ||
+    fixture.bytesVerification.coveredComponents?.join(" ") !==
+      "@status content-digest" ||
+    fixture.textModeRoundTripEqual ||
+    fixture.tamperedCode !== DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE
+  ) {
+    throw new Error(
+      `demo fixture broken: verified-fetch binary-body segment gave status=${fixture.bytesStatus}, body hex=${JSON.stringify(fixture.bytesBodyHex)}, verification=${JSON.stringify(fixture.bytesVerification)}, text-mode round-trip equal=${fixture.textModeRoundTripEqual}, tampered code=${JSON.stringify(fixture.tamperedCode)}, instead of the pinned ${DEMO_VERIFIED_FETCH_BYTES_HEX} bytes verified under nonce ${DEMO_VERIFIED_FETCH_BYTES_NONCE}, a text mode that cannot round-trip them, and a tampered body rejected with ${DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE}`,
     );
   }
   return fixture;
@@ -17946,6 +18156,22 @@ export async function runDemo(): Promise<DemoResult> {
   const verifiedFetchTimeoutPolicy =
     await fetchVerifiedFetchTimeoutPolicy();
 
+  // Verified-fetch binary-body segment (client direction): the
+  // `responseBody: "bytes"` twin of the verified-fetch segment
+  // above — a signed binary settlement receipt (a PDF-flavoured
+  // byte body with NUL and lone continuation bytes) fetched as
+  // raw bytes, so verification runs over the exact bytes that
+  // were signed and the caller gets them back untouched. The
+  // same bytes fetched in the default text mode come back as a
+  // string that can never re-encode to the signed bytes, and a
+  // one-byte flip of the receipt is rejected by the digest
+  // before the body is returned. The responder is an injected
+  // `fetchImpl` double, so no network happens; the helper's
+  // fail-fast asserts already pinned every outcome outside the
+  // printed lines. Only the key pairs are fresh per run, so the
+  // segment's printed lines are byte-identical between runs.
+  const verifiedFetchBytesBody = await fetchVerifiedFetchBytesBody();
+
   // Allowed-algs whitelist segment: a gateway that only accepts
   // ed25519 should not have to hand-roll a pre-check before
   // verifying — `allowedAlgs: ["ed25519"]` (backlog #851) is
@@ -22689,6 +22915,15 @@ export async function runDemo(): Promise<DemoResult> {
     `Verified fetch timeout generous body: ${verifiedFetchTimeoutPolicy.generousBody}`,
     `Verified fetch timeout illegal timeoutMs: ${verifiedFetchTimeoutPolicy.illegalErrors.join("; ")} — all three rejected before any fetch (fetchImpl called ${verifiedFetchTimeoutPolicy.illegalFetchCalls} times)`,
     "",
+    "Verified fetch binary body: verifiedFetch responseBody: \"bytes\" returns a signed binary receipt as raw bytes — the same bytes that were signed, with no UTF-8 decode in between — while the default text mode mangles the same bytes on decode and a one-byte flip fails the digest before the body is returned",
+    verifiedFetchBytesBody.bytesVerification.ok
+      ? `Verified fetch binary body bytes mode: ${DEMO_VERIFIED_FETCH_BYTES_BODY.length} bytes fetched with responseBody: "bytes" — status ${verifiedFetchBytesBody.bytesStatus}, hex ${verifiedFetchBytesBody.bytesBodyHex}, verification OK (label ${verifiedFetchBytesBody.bytesVerification.label}, keyid="${verifiedFetchBytesBody.bytesVerification.keyId}", alg="${verifiedFetchBytesBody.bytesVerification.alg}", nonce="${verifiedFetchBytesBody.bytesVerification.nonce}")`
+      : `Verified fetch binary body bytes mode: FAILED (code ${verifiedFetchBytesBody.bytesVerification.code}: ${verifiedFetchBytesBody.bytesVerification.reason})`,
+    verifiedFetchBytesBody.textModeRoundTripEqual
+      ? "Verified fetch binary body text mode: the same bytes decoded as text re-encoded to the signed bytes (unexpected — the lone continuation bytes should not survive a UTF-8 round-trip)"
+      : `Verified fetch binary body text mode: the same ${DEMO_VERIFIED_FETCH_BYTES_BODY.length} bytes decoded as text do not round-trip — re-encoding the string gives different bytes, so text mode must never carry a binary receipt`,
+    `Verified fetch binary body tampered: one byte flipped — rejected with ${verifiedFetchBytesBody.tamperedCode} before the body is returned`,
+    "",
     "Allowed-algs whitelist: a gateway that only accepts ed25519 verifies both signatures under allowedAlgs [\"ed25519\"] — the ed25519 signature verifies, the RSA-PSS signature is rejected with ALG_NOT_ALLOWED before any cryptographic verification, so a foreign algorithm never reaches the crypto path",
     allowedAlgsEdVerification.ok
       ? `Whitelisted algorithm verifies: the same request signed with ed25519 verified under allowedAlgs ["ed25519"]: OK (label ${allowedAlgsEdVerification.label}, keyid="${allowedAlgsEdVerification.keyId}", alg="${allowedAlgsEdVerification.alg}", nonce="${allowedAlgsEdVerification.nonce}")`
@@ -23480,6 +23715,15 @@ export async function runDemo(): Promise<DemoResult> {
       verifiedFetchTimeoutPolicy.illegalErrors,
     verifiedFetchTimeoutIllegalFetchCalls:
       verifiedFetchTimeoutPolicy.illegalFetchCalls,
+    verifiedFetchBytesStatus: verifiedFetchBytesBody.bytesStatus,
+    verifiedFetchBytesBodyHex: verifiedFetchBytesBody.bytesBodyHex,
+    verifiedFetchBytesBodyLength:
+      verifiedFetchBytesBody.bytesBody.length,
+    verifiedFetchBytesVerification:
+      verifiedFetchBytesBody.bytesVerification,
+    verifiedFetchBytesTextModeRoundTripEqual:
+      verifiedFetchBytesBody.textModeRoundTripEqual,
+    verifiedFetchBytesTamperedCode: verifiedFetchBytesBody.tamperedCode,
     allowedAlgsEdVerification,
     allowedAlgsRsaVerification,
     jwksRequireHttpsError,
