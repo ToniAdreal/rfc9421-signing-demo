@@ -151,6 +151,12 @@ import {
   DEMO_VERIFIED_FETCH_BYTES_HEX,
   DEMO_VERIFIED_FETCH_BYTES_NONCE,
   DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE,
+  DEMO_VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY,
+  DEMO_VERIFIED_FETCH_MAX_BODY_CAP,
+  DEMO_VERIFIED_FETCH_MAX_BODY_ERROR,
+  DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY,
+  DEMO_VERIFIED_FETCH_MAX_BODY_NONCE,
+  DEMO_VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY,
   DEMO_VERIFIED_FETCH_MULTI_GATEWAY_KEY_ID,
   DEMO_VERIFIED_FETCH_MULTI_GATEWAY_LABEL,
   DEMO_VERIFIED_FETCH_MULTI_GATEWAY_NONCE,
@@ -8838,7 +8844,7 @@ test("demo verifiedFetch binary-body segment prints the bytes shapes between the
     `Verified fetch binary body text mode: the same ${DEMO_VERIFIED_FETCH_BYTES_BODY.length} bytes decoded as text do not round-trip — re-encoding the string gives different bytes, so text mode must never carry a binary receipt`,
     `Verified fetch binary body tampered: one byte flipped — rejected with ${DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE} before the body is returned`,
   ]);
-  // The segment sits between the timeout and allowed-algs
+  // The segment sits between the timeout and max-body
   // segments: a blank line on each side.
   const timeoutIdx = lines.findIndex((l) =>
     l.startsWith("Verified fetch timeout:"),
@@ -8848,7 +8854,7 @@ test("demo verifiedFetch binary-body segment prints the bytes shapes between the
   assert.equal(lines[headerIdx - 1], "");
   assert.equal(lines[headerIdx + 4], "");
   assert.ok(
-    lines[headerIdx + 5]!.startsWith("Allowed-algs whitelist:"),
+    lines[headerIdx + 5]!.startsWith("Verified fetch max body:"),
   );
 });
 
@@ -8868,6 +8874,153 @@ test("demo verifiedFetch binary-body segment prints byte-identical lines across 
   // themselves are never printed, so the segment's printed lines
   // — header, the bytes-mode round-trip, the text-mode contrast
   // and the tamper rejection — are byte-identical.
+  assert.deepEqual(
+    first.lines.slice(a, aEnd),
+    second.lines.slice(b, bEnd),
+  );
+});
+
+test("demo verifiedFetch max-body segment verifies under and exactly at the cap, and rejects the oversized body before verification", async () => {
+  const {
+    verifiedFetchMaxBodyHealthyStatus,
+    verifiedFetchMaxBodyHealthyBody,
+    verifiedFetchMaxBodyHealthyVerification,
+    verifiedFetchMaxBodyAtCapStatus,
+    verifiedFetchMaxBodyAtCapBody,
+    verifiedFetchMaxBodyAtCapVerification,
+    verifiedFetchMaxBodyOversizedError,
+    verifiedFetchMaxBodyOversizedRequestSigned,
+    verifiedFetchMaxBodyOversizedReaderCancelled,
+    verifiedFetchMaxBodyResolverCalls,
+  } = await runDemo();
+
+  // The healthy body: 44 bytes under the 64-byte cap, verified
+  // under the segment's own nonce.
+  assert.equal(
+    verifiedFetchMaxBodyHealthyStatus,
+    DEMO_GATEWAY_RESPONSE_STATUS,
+  );
+  assert.equal(
+    verifiedFetchMaxBodyHealthyBody,
+    DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY,
+  );
+  assert.ok(
+    Buffer.byteLength(verifiedFetchMaxBodyHealthyBody, "utf8") <
+      DEMO_VERIFIED_FETCH_MAX_BODY_CAP,
+  );
+  assert.equal(verifiedFetchMaxBodyHealthyVerification.ok, true);
+  assert.equal(verifiedFetchMaxBodyHealthyVerification.label, "sig1");
+  assert.equal(
+    verifiedFetchMaxBodyHealthyVerification.keyId,
+    DEMO_VERIFIED_FETCH_KEY_ID,
+  );
+  assert.equal(verifiedFetchMaxBodyHealthyVerification.alg, "ed25519");
+  assert.equal(
+    verifiedFetchMaxBodyHealthyVerification.nonce,
+    DEMO_VERIFIED_FETCH_MAX_BODY_NONCE,
+  );
+  assert.deepEqual(
+    verifiedFetchMaxBodyHealthyVerification.coveredComponents,
+    ["@status", "content-digest"],
+  );
+
+  // The at-cap body: exactly 64 bytes, still verified — the
+  // boundary is inclusive, so a `>` quietly becoming `>=`
+  // would reject every at-cap settlement body.
+  assert.equal(
+    verifiedFetchMaxBodyAtCapStatus,
+    DEMO_GATEWAY_RESPONSE_STATUS,
+  );
+  assert.equal(
+    verifiedFetchMaxBodyAtCapBody,
+    DEMO_VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY,
+  );
+  assert.equal(
+    Buffer.byteLength(verifiedFetchMaxBodyAtCapBody, "utf8"),
+    DEMO_VERIFIED_FETCH_MAX_BODY_CAP,
+  );
+  assert.equal(verifiedFetchMaxBodyAtCapVerification.ok, true);
+  assert.equal(verifiedFetchMaxBodyAtCapVerification.label, "sig1");
+  assert.equal(
+    verifiedFetchMaxBodyAtCapVerification.keyId,
+    DEMO_VERIFIED_FETCH_KEY_ID,
+  );
+  assert.equal(verifiedFetchMaxBodyAtCapVerification.alg, "ed25519");
+  assert.equal(
+    verifiedFetchMaxBodyAtCapVerification.nonce,
+    DEMO_VERIFIED_FETCH_MAX_BODY_NONCE,
+  );
+  assert.deepEqual(
+    verifiedFetchMaxBodyAtCapVerification.coveredComponents,
+    ["@status", "content-digest"],
+  );
+
+  // The oversized body: 86 bytes over the 64-byte cap, rejected
+  // with the pinned message — and the rejection happened before
+  // any verification ran: the server verified the signed request,
+  // the stream reader was cancelled at the cap, and the counting
+  // resolver was consulted only for the two accepted bodies.
+  assert.equal(
+    verifiedFetchMaxBodyOversizedError,
+    DEMO_VERIFIED_FETCH_MAX_BODY_ERROR,
+  );
+  assert.ok(
+    Buffer.byteLength(DEMO_VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY, "utf8") >
+      DEMO_VERIFIED_FETCH_MAX_BODY_CAP,
+  );
+  assert.equal(verifiedFetchMaxBodyOversizedRequestSigned, true);
+  assert.equal(verifiedFetchMaxBodyOversizedReaderCancelled, true);
+  assert.equal(verifiedFetchMaxBodyResolverCalls, 2);
+});
+
+test("demo verifiedFetch max-body segment prints the three cap shapes between the binary-body and allowed-algs segments", async () => {
+  const { lines } = await runDemo();
+
+  const out = lines.join("\n");
+  assert.match(
+    out,
+    /Verified fetch max body: verifiedFetch maxBodyBytes caps the response a gateway may return/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Verified fetch max body:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx + 1, headerIdx + 5), [
+    `Verified fetch max body healthy: ${DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY.length} bytes under the ${DEMO_VERIFIED_FETCH_MAX_BODY_CAP}-byte cap — status ${DEMO_GATEWAY_RESPONSE_STATUS}, verification OK (label sig1, keyid="${DEMO_VERIFIED_FETCH_KEY_ID}", alg="ed25519", nonce="${DEMO_VERIFIED_FETCH_MAX_BODY_NONCE}")`,
+    `Verified fetch max body exactly at the cap: ${DEMO_VERIFIED_FETCH_MAX_BODY_CAP} bytes — status ${DEMO_GATEWAY_RESPONSE_STATUS}, verification OK (label sig1, keyid="${DEMO_VERIFIED_FETCH_KEY_ID}", alg="ed25519", nonce="${DEMO_VERIFIED_FETCH_MAX_BODY_NONCE}") — the boundary is inclusive, so an at-cap settlement body still verifies`,
+    `Verified fetch max body oversized: ${DEMO_VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY.length} bytes over the ${DEMO_VERIFIED_FETCH_MAX_BODY_CAP}-byte cap — rejected (${DEMO_VERIFIED_FETCH_MAX_BODY_ERROR})`,
+    `Verified fetch max body oversized proof: the server verified the signed request, the key resolver was never consulted for the oversized response (2 lookups, all for the accepted bodies), and the stream reader was cancelled at the cap`,
+  ]);
+  // The segment sits between the binary-body and allowed-algs
+  // segments: a blank line on each side.
+  const bytesIdx = lines.findIndex((l) =>
+    l.startsWith("Verified fetch binary body:"),
+  );
+  assert.ok(bytesIdx !== -1);
+  assert.equal(headerIdx, bytesIdx + 5);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.equal(lines[headerIdx + 5], "");
+  assert.ok(
+    lines[headerIdx + 6]!.startsWith("Allowed-algs whitelist:"),
+  );
+});
+
+test("demo verifiedFetch max-body segment prints byte-identical lines across runs", async () => {
+  const first = await runDemo();
+  const second = await runDemo();
+  const start = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Verified fetch max body:"));
+  const end = (ls: string[]) =>
+    ls.findIndex((l) => l.startsWith("Allowed-algs whitelist:"));
+  const a = start(first.lines);
+  const b = start(second.lines);
+  const aEnd = end(first.lines);
+  const bEnd = end(second.lines);
+  assert.ok(a !== -1 && b !== -1 && aEnd !== -1 && bEnd !== -1);
+  // Only the key pairs are fresh per run and the signatures
+  // themselves are never printed, so the segment's printed lines
+  // — header, the healthy round-trip, the at-cap round-trip, the
+  // oversized rejection and its proof — are byte-identical.
   assert.deepEqual(
     first.lines.slice(a, aEnd),
     second.lines.slice(b, bEnd),

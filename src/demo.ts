@@ -5596,6 +5596,36 @@ export const DEMO_VERIFIED_FETCH_BYTES_HEX =
  */
 export const DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE: VerifyFailureCode =
   "BODY_DIGEST_MISMATCH";
+/** URL the verified-fetch max-body segment calls: a gateway settlement endpoint that answers with signed settlement bodies of pinned sizes — never really fetched, the responder is an injected `fetchImpl` double serving stream bodies, so no network happens. */
+export const DEMO_VERIFIED_FETCH_MAX_BODY_URL =
+  "https://gateway.example/v1/settlements/statement";
+/** Nonce the verified-fetch max-body segment's gateway signatures carry. */
+export const DEMO_VERIFIED_FETCH_MAX_BODY_NONCE =
+  "demo-verified-fetch-max-body-nonce-1";
+/**
+ * Response-body cap (bytes) the verified-fetch max-body segment
+ * gives all three calls: small enough that the pinned bodies
+ * straddle it — the healthy body fits, the at-cap body lands
+ * exactly on it, the oversized body passes it.
+ */
+export const DEMO_VERIFIED_FETCH_MAX_BODY_CAP = 64;
+/** Healthy settlement body (44 bytes) the max-body segment fetches under the cap. */
+export const DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY =
+  '{"settlementId":"demo-1","status":"settled"}';
+/** Settlement body exactly at the cap (64 bytes): the healthy body with a 10-digit note padded in. */
+export const DEMO_VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY =
+  '{"settlementId":"demo-1","status":"settled","note":"1234567890"}';
+/** Oversized settlement body (86 bytes): the healthy body with a 32-digit note. */
+export const DEMO_VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY =
+  '{"settlementId":"demo-1","status":"settled","note":"12345678901234567890123456789012"}';
+/**
+ * Hand-pinned rejection for the max-body segment's oversized
+ * body: the exact message `verifiedFetch` throws when the
+ * streamed body passes the cap — rejected before verification,
+ * not truncated.
+ */
+export const DEMO_VERIFIED_FETCH_MAX_BODY_ERROR =
+  "verifiedFetch: response body exceeds maxBodyBytes (64 bytes); the body is rejected before verification, not truncated";
 /** Label of the merchant signature in the dual-signed response segment. */
 export const DEMO_DUAL_RESPONSE_MERCHANT_LABEL = "merchant";
 /** Label of the gateway signature in the dual-signed response segment. */
@@ -8318,6 +8348,57 @@ export interface DemoResult {
    */
   verifiedFetchBytesTamperedCode: string;
   /**
+   * Status the max-body segment's healthy call's signed response
+   * carried (200).
+   */
+  verifiedFetchMaxBodyHealthyStatus: number;
+  /**
+   * Body of the max-body segment's healthy call (the pinned
+   * 44-byte settlement body).
+   */
+  verifiedFetchMaxBodyHealthyBody: string;
+  /**
+   * Verification of the max-body segment's healthy response (ok).
+   */
+  verifiedFetchMaxBodyHealthyVerification: VerifyResult;
+  /**
+   * Status the max-body segment's at-cap call's signed response
+   * carried (200).
+   */
+  verifiedFetchMaxBodyAtCapStatus: number;
+  /**
+   * Body of the max-body segment's at-cap call (the pinned
+   * 64-byte settlement body).
+   */
+  verifiedFetchMaxBodyAtCapBody: string;
+  /**
+   * Verification of the max-body segment's at-cap response (ok).
+   */
+  verifiedFetchMaxBodyAtCapVerification: VerifyResult;
+  /**
+   * The pinned cap rejection the max-body segment's oversized
+   * call threw (verbatim message).
+   */
+  verifiedFetchMaxBodyOversizedError: string;
+  /**
+   * Whether the responder verified the max-body segment's
+   * oversized call's signed request (true — the server confirms
+   * the request was signed even though the response was never
+   * verified).
+   */
+  verifiedFetchMaxBodyOversizedRequestSigned: boolean;
+  /**
+   * Whether the max-body segment's oversized stream's reader was
+   * cancelled at the cap (true).
+   */
+  verifiedFetchMaxBodyOversizedReaderCancelled: boolean;
+  /**
+   * Key-resolver lookups across the max-body segment's three
+   * calls (exactly two — one per accepted body; the oversized
+   * response was never verified).
+   */
+  verifiedFetchMaxBodyResolverCalls: number;
+  /**
    * Verification of the whitelisted ed25519 signature in the
    * allowed-algs segment (ok under `allowedAlgs: ["ed25519"]`).
    */
@@ -10925,6 +11006,257 @@ async function fetchVerifiedFetchBytesBody(): Promise<VerifiedFetchBytesFixture>
   ) {
     throw new Error(
       `demo fixture broken: verified-fetch binary-body segment gave status=${fixture.bytesStatus}, body hex=${JSON.stringify(fixture.bytesBodyHex)}, verification=${JSON.stringify(fixture.bytesVerification)}, text-mode round-trip equal=${fixture.textModeRoundTripEqual}, tampered code=${JSON.stringify(fixture.tamperedCode)}, instead of the pinned ${DEMO_VERIFIED_FETCH_BYTES_HEX} bytes verified under nonce ${DEMO_VERIFIED_FETCH_BYTES_NONCE}, a text mode that cannot round-trip them, and a tampered body rejected with ${DEMO_VERIFIED_FETCH_BYTES_TAMPER_CODE}`,
+    );
+  }
+  return fixture;
+}
+
+/**
+ * The verified-fetch max-body segment's fixture (backlog #1561):
+ * the client twin of the loopback maxBodyBytes tests — three shapes
+ * of `verifiedFetch`'s `maxBodyBytes` (backlog #1516), all without
+ * a real network: a healthy settlement body under a small cap that
+ * verifies, a body exactly at the cap that still verifies (the
+ * boundary is inclusive), and an oversized body rejected with the
+ * pinned cap message before any verification runs. The responder
+ * is an injected `fetchImpl` double serving real `ReadableStream`
+ * bodies, so the stream path is exercised — the reader is
+ * cancelled as soon as the accumulated size passes the cap — and
+ * the double verifies the incoming signed request itself, so the
+ * segment shows the server confirming the request was signed
+ * while the oversized response was never verified: the counting
+ * `keyResolver` is consulted only for the two accepted bodies
+ * (the pre-flight dry run never calls the resolver, so every
+ * lookup below is a real response verification). Only statuses,
+ * bodies, verification identities, error messages and counts are
+ * returned — no ports, no key bytes — so the printed segment is
+ * byte-identical between runs even though both key pairs are
+ * fresh per run.
+ */
+interface VerifiedFetchMaxBodyFixture {
+  /** Status the healthy call's signed response carried (200). */
+  healthyStatus: number;
+  /** Body of the healthy call (the pinned 44-byte settlement body). */
+  healthyBody: string;
+  /** Verification of the healthy response (ok). */
+  healthyVerification: VerifyResult;
+  /** Status the at-cap call's signed response carried (200). */
+  atCapStatus: number;
+  /** Body of the at-cap call (the pinned 64-byte settlement body). */
+  atCapBody: string;
+  /** Verification of the at-cap response (ok). */
+  atCapVerification: VerifyResult;
+  /** The pinned cap rejection the oversized call threw (verbatim message). */
+  oversizedError: string;
+  /** Whether the responder verified the oversized call's signed request (true). */
+  oversizedRequestSigned: boolean;
+  /** Whether the oversized stream's reader was cancelled at the cap (true). */
+  oversizedReaderCancelled: boolean;
+  /** Key-resolver lookups across the three calls (exactly two — one per accepted body). */
+  resolverCalls: number;
+}
+
+async function fetchVerifiedFetchMaxBody(): Promise<VerifiedFetchMaxBodyFixture> {
+  const gatewayPair = generateEd25519KeyPair();
+  const clientPair = generateEd25519KeyPair();
+  const sign = {
+    keyId: DEMO_VERIFIED_FETCH_CLIENT_KEY_ID,
+    alg: "ed25519" as const,
+    key: clientPair.privateKey,
+    created: DEMO_CREATED,
+    nonce: DEMO_VERIFIED_FETCH_CLIENT_NONCE,
+  };
+  // Counting resolver: the live proof that verification ran for
+  // the accepted bodies and never ran for the oversized one.
+  let resolverCalls = 0;
+  const verify = {
+    keyResolver: (kid: string) => {
+      resolverCalls++;
+      return kid === DEMO_VERIFIED_FETCH_KEY_ID
+        ? gatewayPair.publicKey
+        : undefined;
+    },
+    now: DEMO_CREATED + 60,
+  };
+  // One responder per body: it signs the body under the segment's
+  // own nonce, serves it as a `ReadableStream` in the given
+  // string chunks (ASCII, so chars are bytes), and — acting as the
+  // server — verifies the signed request it receives before
+  // answering, recording the outcome. The stream is closed once
+  // its chunks are served, except for the oversized body: its
+  // stream is left open, so the reader the cap cancels is still
+  // a live reader — cancelling a reader on an already-closed
+  // stream would not call the underlying `cancel` at all, and the
+  // segment could not show the cancellation happening.
+  const makeResponder = (
+    body: string,
+    chunks: string[],
+    onCancel?: () => void,
+    closeStream = true,
+  ): { fetchImpl: VerifiedFetchFn; requestSigned: () => boolean } => {
+    const signedResponse = signResponse(
+      {
+        status: DEMO_GATEWAY_RESPONSE_STATUS,
+        headers: { "content-type": "application/json" },
+        body,
+      },
+      {
+        keyId: DEMO_VERIFIED_FETCH_KEY_ID,
+        alg: "ed25519",
+        key: gatewayPair.privateKey,
+        created: DEMO_CREATED,
+        nonce: DEMO_VERIFIED_FETCH_MAX_BODY_NONCE,
+      },
+    );
+    const signedResponseHeaders = new Headers({
+      "content-type": "application/json",
+      "content-digest": signedResponse.headers["content-digest"] as string,
+      "signature-input": signedResponse.headers[
+        "signature-input"
+      ] as string,
+      signature: signedResponse.headers["signature"] as string,
+    });
+    let signed = false;
+    const fetchImpl: VerifiedFetchFn = async (url, init) => {
+      const requestCheck = verifyRequest(
+        {
+          method: init.method,
+          url,
+          headers: init.headers,
+          ...(init.body !== undefined ? { body: init.body } : {}),
+        },
+        { key: clientPair.publicKey, now: DEMO_CREATED + 60 },
+      );
+      signed = requestCheck.ok;
+      return {
+        status: DEMO_GATEWAY_RESPONSE_STATUS,
+        headers: signedResponseHeaders,
+        arrayBuffer: async () => new ArrayBuffer(0),
+        body: new ReadableStream<Uint8Array<ArrayBuffer>>({
+          start(controller) {
+            const enc = new TextEncoder();
+            for (const chunk of chunks) controller.enqueue(enc.encode(chunk));
+            if (closeStream) controller.close();
+          },
+          cancel() {
+            onCancel?.();
+          },
+        }),
+      };
+    };
+    return { fetchImpl, requestSigned: () => signed };
+  };
+
+  // The healthy body: 44 bytes under the 64-byte cap, verified.
+  const healthy = makeResponder(DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY, [
+    DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY,
+  ]);
+  const healthyResult = await verifiedFetch(
+    DEMO_VERIFIED_FETCH_MAX_BODY_URL,
+    { method: "POST", body: DEMO_VERIFIED_FETCH_POST_BODY },
+    {
+      sign,
+      verify,
+      fetchImpl: healthy.fetchImpl,
+      maxBodyBytes: DEMO_VERIFIED_FETCH_MAX_BODY_CAP,
+    },
+  );
+
+  // The at-cap body: 64 bytes in two 32-byte reads, so the cap
+  // accumulates across reads and the inclusive boundary is what
+  // lets it through.
+  const atCapBody = DEMO_VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY;
+  const atCap = makeResponder(atCapBody, [
+    atCapBody.slice(0, 32),
+    atCapBody.slice(32),
+  ]);
+  const atCapResult = await verifiedFetch(
+    DEMO_VERIFIED_FETCH_MAX_BODY_URL,
+    { method: "POST", body: DEMO_VERIFIED_FETCH_POST_BODY },
+    {
+      sign,
+      verify,
+      fetchImpl: atCap.fetchImpl,
+      maxBodyBytes: DEMO_VERIFIED_FETCH_MAX_BODY_CAP,
+    },
+  );
+
+  // The oversized body: 86 bytes in two 43-byte reads — the first
+  // chunk fits, the second pushes past the cap, so the reader is
+  // cancelled and the call is rejected before verification runs.
+  // Its stream is left unclosed (see `makeResponder`): the cap
+  // cancels a live reader, and the cancellation is observable.
+  let oversizedReaderCancelled = false;
+  const oversizedBody = DEMO_VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY;
+  const oversized = makeResponder(
+    oversizedBody,
+    [oversizedBody.slice(0, 43), oversizedBody.slice(43)],
+    () => {
+      oversizedReaderCancelled = true;
+    },
+    false,
+  );
+  const resolverCallsBeforeOversized = resolverCalls;
+  let oversizedError = "";
+  try {
+    await verifiedFetch(
+      DEMO_VERIFIED_FETCH_MAX_BODY_URL,
+      { method: "POST", body: DEMO_VERIFIED_FETCH_POST_BODY },
+      {
+        sign,
+        verify,
+        fetchImpl: oversized.fetchImpl,
+        maxBodyBytes: DEMO_VERIFIED_FETCH_MAX_BODY_CAP,
+      },
+    );
+    oversizedError = "no error (unexpected)";
+  } catch (e) {
+    oversizedError = e instanceof Error ? e.message : String(e);
+  }
+
+  const fixture: VerifiedFetchMaxBodyFixture = {
+    healthyStatus: healthyResult.response.status,
+    healthyBody: healthyResult.body,
+    healthyVerification: healthyResult.verifyResult,
+    atCapStatus: atCapResult.response.status,
+    atCapBody: atCapResult.body,
+    atCapVerification: atCapResult.verifyResult,
+    oversizedError,
+    oversizedRequestSigned: oversized.requestSigned(),
+    oversizedReaderCancelled,
+    resolverCalls,
+  };
+  if (
+    fixture.healthyStatus !== DEMO_GATEWAY_RESPONSE_STATUS ||
+    fixture.healthyBody !== DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY ||
+    !fixture.healthyVerification.ok ||
+    fixture.healthyVerification.label !== "sig1" ||
+    fixture.healthyVerification.keyId !== DEMO_VERIFIED_FETCH_KEY_ID ||
+    fixture.healthyVerification.alg !== "ed25519" ||
+    fixture.healthyVerification.nonce !==
+      DEMO_VERIFIED_FETCH_MAX_BODY_NONCE ||
+    fixture.healthyVerification.coveredComponents?.join(" ") !==
+      "@status content-digest" ||
+    !healthy.requestSigned() ||
+    fixture.atCapStatus !== DEMO_GATEWAY_RESPONSE_STATUS ||
+    fixture.atCapBody !== DEMO_VERIFIED_FETCH_MAX_BODY_AT_CAP_BODY ||
+    !fixture.atCapVerification.ok ||
+    fixture.atCapVerification.label !== "sig1" ||
+    fixture.atCapVerification.keyId !== DEMO_VERIFIED_FETCH_KEY_ID ||
+    fixture.atCapVerification.alg !== "ed25519" ||
+    fixture.atCapVerification.nonce !==
+      DEMO_VERIFIED_FETCH_MAX_BODY_NONCE ||
+    fixture.atCapVerification.coveredComponents?.join(" ") !==
+      "@status content-digest" ||
+    !atCap.requestSigned() ||
+    fixture.oversizedError !== DEMO_VERIFIED_FETCH_MAX_BODY_ERROR ||
+    !fixture.oversizedRequestSigned ||
+    !fixture.oversizedReaderCancelled ||
+    resolverCallsBeforeOversized !== 2 ||
+    fixture.resolverCalls !== resolverCallsBeforeOversized
+  ) {
+    throw new Error(
+      `demo fixture broken: verified-fetch max-body segment gave healthy ${fixture.healthyStatus}/${JSON.stringify(fixture.healthyBody)}/${JSON.stringify(fixture.healthyVerification)} (request signed=${healthy.requestSigned()}), at-cap ${fixture.atCapStatus}/${JSON.stringify(fixture.atCapBody)}/${JSON.stringify(fixture.atCapVerification)} (request signed=${atCap.requestSigned()}), oversized error=${JSON.stringify(fixture.oversizedError)} (request signed=${fixture.oversizedRequestSigned}, reader cancelled=${fixture.oversizedReaderCancelled}, resolver calls before oversized=${resolverCallsBeforeOversized}, after=${fixture.resolverCalls}), instead of a verified healthy body and a verified at-cap body under the pinned ${DEMO_VERIFIED_FETCH_MAX_BODY_CAP}-byte cap, and an oversized body rejected with the pinned message whose signed request the server verified while the response was never verified (resolver calls unchanged) and the stream reader was cancelled at the cap`,
     );
   }
   return fixture;
@@ -18172,6 +18504,20 @@ export async function runDemo(): Promise<DemoResult> {
   // segment's printed lines are byte-identical between runs.
   const verifiedFetchBytesBody = await fetchVerifiedFetchBytesBody();
 
+  // Verified-fetch max-body segment (client direction): the
+  // `maxBodyBytes` twin of the timeout segment above — the same
+  // signed settlement response shape under a small 64-byte cap:
+  // a healthy body verifies, a body exactly at the cap still
+  // verifies, and an oversized body is rejected with the pinned
+  // cap message before any verification runs. The responder is
+  // an injected `fetchImpl` double serving stream bodies, so the
+  // stream path is exercised and the reader is cancelled at the
+  // cap; the double verifies the signed request it receives, and
+  // a counting key resolver proves the oversized response was
+  // never verified. Only the key pairs are fresh per run, so the
+  // segment's printed lines are byte-identical between runs.
+  const verifiedFetchMaxBody = await fetchVerifiedFetchMaxBody();
+
   // Allowed-algs whitelist segment: a gateway that only accepts
   // ed25519 should not have to hand-roll a pre-check before
   // verifying — `allowedAlgs: ["ed25519"]` (backlog #851) is
@@ -22924,6 +23270,20 @@ export async function runDemo(): Promise<DemoResult> {
       : `Verified fetch binary body text mode: the same ${DEMO_VERIFIED_FETCH_BYTES_BODY.length} bytes decoded as text do not round-trip — re-encoding the string gives different bytes, so text mode must never carry a binary receipt`,
     `Verified fetch binary body tampered: one byte flipped — rejected with ${verifiedFetchBytesBody.tamperedCode} before the body is returned`,
     "",
+    "Verified fetch max body: verifiedFetch maxBodyBytes caps the response a gateway may return — a healthy body under the cap verifies, a body exactly at the cap still verifies, and an oversized body is rejected before verification, so a hostile peer cannot flood the client",
+    verifiedFetchMaxBody.healthyVerification.ok
+      ? `Verified fetch max body healthy: ${DEMO_VERIFIED_FETCH_MAX_BODY_HEALTHY_BODY.length} bytes under the ${DEMO_VERIFIED_FETCH_MAX_BODY_CAP}-byte cap — status ${verifiedFetchMaxBody.healthyStatus}, verification OK (label ${verifiedFetchMaxBody.healthyVerification.label}, keyid="${verifiedFetchMaxBody.healthyVerification.keyId}", alg="${verifiedFetchMaxBody.healthyVerification.alg}", nonce="${verifiedFetchMaxBody.healthyVerification.nonce}")`
+      : `Verified fetch max body healthy: FAILED (code ${verifiedFetchMaxBody.healthyVerification.code}: ${verifiedFetchMaxBody.healthyVerification.reason})`,
+    verifiedFetchMaxBody.atCapVerification.ok
+      ? `Verified fetch max body exactly at the cap: ${DEMO_VERIFIED_FETCH_MAX_BODY_CAP} bytes — status ${verifiedFetchMaxBody.atCapStatus}, verification OK (label ${verifiedFetchMaxBody.atCapVerification.label}, keyid="${verifiedFetchMaxBody.atCapVerification.keyId}", alg="${verifiedFetchMaxBody.atCapVerification.alg}", nonce="${verifiedFetchMaxBody.atCapVerification.nonce}") — the boundary is inclusive, so an at-cap settlement body still verifies`
+      : `Verified fetch max body exactly at the cap: FAILED (code ${verifiedFetchMaxBody.atCapVerification.code}: ${verifiedFetchMaxBody.atCapVerification.reason})`,
+    `Verified fetch max body oversized: ${DEMO_VERIFIED_FETCH_MAX_BODY_OVERSIZED_BODY.length} bytes over the ${DEMO_VERIFIED_FETCH_MAX_BODY_CAP}-byte cap — rejected (${verifiedFetchMaxBody.oversizedError})`,
+    verifiedFetchMaxBody.oversizedRequestSigned &&
+    verifiedFetchMaxBody.oversizedReaderCancelled &&
+    verifiedFetchMaxBody.resolverCalls === 2
+      ? `Verified fetch max body oversized proof: the server verified the signed request, the key resolver was never consulted for the oversized response (${verifiedFetchMaxBody.resolverCalls} lookups, all for the accepted bodies), and the stream reader was cancelled at the cap`
+      : `Verified fetch max body oversized proof: FAILED (request signed=${verifiedFetchMaxBody.oversizedRequestSigned}, reader cancelled=${verifiedFetchMaxBody.oversizedReaderCancelled}, resolver calls=${verifiedFetchMaxBody.resolverCalls})`,
+    "",
     "Allowed-algs whitelist: a gateway that only accepts ed25519 verifies both signatures under allowedAlgs [\"ed25519\"] — the ed25519 signature verifies, the RSA-PSS signature is rejected with ALG_NOT_ALLOWED before any cryptographic verification, so a foreign algorithm never reaches the crypto path",
     allowedAlgsEdVerification.ok
       ? `Whitelisted algorithm verifies: the same request signed with ed25519 verified under allowedAlgs ["ed25519"]: OK (label ${allowedAlgsEdVerification.label}, keyid="${allowedAlgsEdVerification.keyId}", alg="${allowedAlgsEdVerification.alg}", nonce="${allowedAlgsEdVerification.nonce}")`
@@ -23724,6 +24084,21 @@ export async function runDemo(): Promise<DemoResult> {
     verifiedFetchBytesTextModeRoundTripEqual:
       verifiedFetchBytesBody.textModeRoundTripEqual,
     verifiedFetchBytesTamperedCode: verifiedFetchBytesBody.tamperedCode,
+    verifiedFetchMaxBodyHealthyStatus: verifiedFetchMaxBody.healthyStatus,
+    verifiedFetchMaxBodyHealthyBody: verifiedFetchMaxBody.healthyBody,
+    verifiedFetchMaxBodyHealthyVerification:
+      verifiedFetchMaxBody.healthyVerification,
+    verifiedFetchMaxBodyAtCapStatus: verifiedFetchMaxBody.atCapStatus,
+    verifiedFetchMaxBodyAtCapBody: verifiedFetchMaxBody.atCapBody,
+    verifiedFetchMaxBodyAtCapVerification:
+      verifiedFetchMaxBody.atCapVerification,
+    verifiedFetchMaxBodyOversizedError:
+      verifiedFetchMaxBody.oversizedError,
+    verifiedFetchMaxBodyOversizedRequestSigned:
+      verifiedFetchMaxBody.oversizedRequestSigned,
+    verifiedFetchMaxBodyOversizedReaderCancelled:
+      verifiedFetchMaxBody.oversizedReaderCancelled,
+    verifiedFetchMaxBodyResolverCalls: verifiedFetchMaxBody.resolverCalls,
     allowedAlgsEdVerification,
     allowedAlgsRsaVerification,
     jwksRequireHttpsError,

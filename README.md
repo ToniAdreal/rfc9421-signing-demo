@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3320 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3323 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -327,7 +327,15 @@ settlement receipt as raw bytes — a 24-byte signed binary body
 fetched with `responseBody: "bytes"` comes back byte-identical
 and verified, the same bytes in the default text mode cannot
 re-encode to the signed bytes, and a one-byte flip is rejected
-with `BODY_DIGEST_MISMATCH` before the body is returned. The demo
+with `BODY_DIGEST_MISMATCH` before the body is returned. A
+verified-fetch max-body segment follows: the same settlement
+response shape under a 64-byte `maxBodyBytes` cap — a 44-byte
+healthy body verifies, a 64-byte body exactly at the cap still
+verifies, and an 86-byte oversized body is rejected with the
+pinned cap message before any verification runs, while the
+responder verifies the signed request, the key resolver is
+never consulted for the oversized response, and the stream
+reader is cancelled at the cap. The demo
 closes with an HMAC `oct` JWK key distribution segment: a
 fixed 32-byte HMAC secret is exported as an `oct` JWK
 (`exportSymmetricKeyJwk`, HS256 + kid), read back through a
@@ -6505,7 +6513,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3320 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3323 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
