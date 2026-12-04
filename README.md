@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3325 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3336 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -1168,6 +1168,15 @@ same policy `importPrivateKeyJwk` enforces with `"sign"`, and the
 same filter `JwksKeyStore.refresh()` applies before import. A JWK
 carrying neither field is still accepted, since both are optional
 and most published verification keys declare neither.
+
+The export side can declare the same purpose: every public-key
+exporter and `exportSymmetricKeyJwk` accept an opt-in
+`{ includeUsage: true }` that annotates the JWK with
+`use: "sig"` + `key_ops: ["verify"]`, and `buildJwksDocument`
+passes the option through to every entry — so a published key is no
+longer "purpose unknown" to a strict consumer that filters on `use`.
+By default the bare shape is emitted, unchanged, and a non-boolean
+`includeUsage` is a caller-configuration error.
 
 Private keys arrive as JWKs too — a KMS export, a rotation payload — and
 `importPrivateKeyJwk` is the private counterpart of the importers above:
@@ -6552,7 +6561,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3325 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3336 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

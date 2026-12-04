@@ -508,6 +508,65 @@ export interface Ed25519PublicJwk {
   crv: "Ed25519";
   /** Base64url-encoded 32-byte ed25519 public key. */
   x: string;
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the JWK's declared purpose, `"sig"` (RFC 7517 §4.2) — the same
+   * value the importers (#1560) and `JwksKeyStore.refresh()` (#940)
+   * accept for a verification key.
+   */
+  use?: "sig";
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the permitted operations, `["verify"]` (RFC 7517 §4.3).
+   */
+  key_ops?: ["verify"];
+}
+
+/**
+ * Options shared by the five public-key JWK exporters
+ * (`exportPublicKeyJwk`, `exportPublicKeyJwkP256` / `P384` / `P521` /
+ * `exportPublicKeyJwkRsa`) and by {@link buildJwksDocument}.
+ */
+export interface ExportPublicKeyJwkOptions {
+  /**
+   * When true, annotate the exported JWK with its signing purpose:
+   * `use: "sig"` and `key_ops: ["verify"]` (RFC 7517 §4.2/§4.3) — the
+   * same declaration the importers (#1560) and `JwksKeyStore.refresh()`
+   * (#940) accept for a verification key, so a strict consumer that
+   * filters published keys on `use` no longer drops a key this library
+   * published as "purpose unknown". Defaults to false: the bare shape
+   * is unchanged for callers that pin it (snapshot envelopes, golden
+   * fixtures), and a JWK carrying neither field is still accepted on
+   * the import side.
+   */
+  includeUsage?: boolean;
+}
+
+/**
+ * Read the opt-in usage flag out of an exporter options object,
+ * fail-fast on a malformed options value (same style as the `alg` /
+ * `kid` checks in {@link exportSymmetricKeyJwk}).
+ */
+function includeUsageFrom(
+  opts: { includeUsage?: boolean } | undefined,
+  fnName: string,
+): boolean {
+  if (opts === undefined) return false;
+  if (typeof opts !== "object" || opts === null || Array.isArray(opts))
+    throw new Error(
+      `${fnName}: \`opts\` must be an object, got ${
+        Array.isArray(opts)
+          ? "an array"
+          : opts === null
+            ? "null"
+            : typeof opts
+      }`,
+    );
+  if (opts.includeUsage !== undefined && typeof opts.includeUsage !== "boolean")
+    throw new Error(
+      `${fnName}: \`includeUsage\` must be a boolean, got ${JSON.stringify(opts.includeUsage)}`,
+    );
+  return opts.includeUsage === true;
 }
 
 /**
@@ -523,8 +582,16 @@ export interface Ed25519PublicJwk {
  * from reading `key.type` — the import side
  * ({@link importPublicKeyJwk}) already rejects a `null` JWK this way,
  * and the export side now matches it.
+ *
+ * Pass `{ includeUsage: true }` to annotate the JWK with
+ * `use: "sig"` + `key_ops: ["verify"]` (see
+ * {@link ExportPublicKeyJwkOptions}); by default the bare
+ * `{ kty, crv, x }` shape is emitted, unchanged.
  */
-export function exportPublicKeyJwk(key: KeyObject): Ed25519PublicJwk {
+export function exportPublicKeyJwk(
+  key: KeyObject,
+  opts: ExportPublicKeyJwkOptions = {},
+): Ed25519PublicJwk {
   if (key === null || key === undefined)
     throw new Error(
       `exportPublicKeyJwk: expected an ed25519 public KeyObject, got ` +
@@ -551,7 +618,12 @@ export function exportPublicKeyJwk(key: KeyObject): Ed25519PublicJwk {
       "exportPublicKeyJwk: node:crypto returned an unexpected JWK shape " +
         `for an ed25519 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  return { kty: "OKP", crv: "Ed25519", x: raw["x"] };
+  const jwk: Ed25519PublicJwk = { kty: "OKP", crv: "Ed25519", x: raw["x"] };
+  if (includeUsageFrom(opts, "exportPublicKeyJwk")) {
+    jwk.use = "sig";
+    jwk.key_ops = ["verify"];
+  }
+  return jwk;
 }
 
 /**
@@ -743,6 +815,16 @@ export interface P256PublicJwk {
   x: string;
   /** Base64url-encoded 32-byte y coordinate. */
   y: string;
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the JWK's declared purpose, `"sig"` (RFC 7517 §4.2).
+   */
+  use?: "sig";
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the permitted operations, `["verify"]` (RFC 7517 §4.3).
+   */
+  key_ops?: ["verify"];
 }
 
 /**
@@ -758,8 +840,16 @@ export interface P256PublicJwk {
  * from reading `key.asymmetricKeyDetails` — the import side
  * ({@link importPublicKeyJwkP256}) already rejects a `null` JWK this way,
  * and the export side now matches it.
+ *
+ * Pass `{ includeUsage: true }` to annotate the JWK with
+ * `use: "sig"` + `key_ops: ["verify"]` (see
+ * {@link ExportPublicKeyJwkOptions}); by default the bare shape
+ * is emitted, unchanged.
  */
-export function exportPublicKeyJwkP256(key: KeyObject): P256PublicJwk {
+export function exportPublicKeyJwkP256(
+  key: KeyObject,
+  opts: ExportPublicKeyJwkOptions = {},
+): P256PublicJwk {
   if (key === null || key === undefined)
     throw new Error(
       `exportPublicKeyJwkP256: expected a P-256 public KeyObject, got ` +
@@ -793,7 +883,12 @@ export function exportPublicKeyJwkP256(key: KeyObject): P256PublicJwk {
       "exportPublicKeyJwkP256: node:crypto returned an unexpected JWK shape " +
         `for a P-256 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  return { kty: "EC", crv: "P-256", x: raw["x"], y: raw["y"] };
+  const jwk: P256PublicJwk = { kty: "EC", crv: "P-256", x: raw["x"], y: raw["y"] };
+  if (includeUsageFrom(opts, "exportPublicKeyJwkP256")) {
+    jwk.use = "sig";
+    jwk.key_ops = ["verify"];
+  }
+  return jwk;
 }
 
 /**
@@ -951,6 +1046,16 @@ export interface P384PublicJwk {
   x: string;
   /** Base64url-encoded 48-byte y coordinate. */
   y: string;
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the JWK's declared purpose, `"sig"` (RFC 7517 §4.2).
+   */
+  use?: "sig";
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the permitted operations, `["verify"]` (RFC 7517 §4.3).
+   */
+  key_ops?: ["verify"];
 }
 
 /**
@@ -966,8 +1071,16 @@ export interface P384PublicJwk {
  * from reading `key.asymmetricKeyDetails` — the import side
  * ({@link importPublicKeyJwkP384}) already rejects a `null` JWK this way,
  * and the export side now matches it.
+ *
+ * Pass `{ includeUsage: true }` to annotate the JWK with
+ * `use: "sig"` + `key_ops: ["verify"]` (see
+ * {@link ExportPublicKeyJwkOptions}); by default the bare shape
+ * is emitted, unchanged.
  */
-export function exportPublicKeyJwkP384(key: KeyObject): P384PublicJwk {
+export function exportPublicKeyJwkP384(
+  key: KeyObject,
+  opts: ExportPublicKeyJwkOptions = {},
+): P384PublicJwk {
   if (key === null || key === undefined)
     throw new Error(
       `exportPublicKeyJwkP384: expected a P-384 public KeyObject, got ` +
@@ -1001,7 +1114,12 @@ export function exportPublicKeyJwkP384(key: KeyObject): P384PublicJwk {
       "exportPublicKeyJwkP384: node:crypto returned an unexpected JWK shape " +
         `for a P-384 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  return { kty: "EC", crv: "P-384", x: raw["x"], y: raw["y"] };
+  const jwk: P384PublicJwk = { kty: "EC", crv: "P-384", x: raw["x"], y: raw["y"] };
+  if (includeUsageFrom(opts, "exportPublicKeyJwkP384")) {
+    jwk.use = "sig";
+    jwk.key_ops = ["verify"];
+  }
+  return jwk;
 }
 
 /**
@@ -1161,6 +1279,16 @@ export interface P521PublicJwk {
   x: string;
   /** Base64url-encoded 66-byte y coordinate. */
   y: string;
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the JWK's declared purpose, `"sig"` (RFC 7517 §4.2).
+   */
+  use?: "sig";
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the permitted operations, `["verify"]` (RFC 7517 §4.3).
+   */
+  key_ops?: ["verify"];
 }
 
 /**
@@ -1176,8 +1304,16 @@ export interface P521PublicJwk {
  * from reading `key.asymmetricKeyDetails` — the import side
  * ({@link importPublicKeyJwkP521}) already rejects a `null` JWK this way,
  * and the export side now matches it.
+ *
+ * Pass `{ includeUsage: true }` to annotate the JWK with
+ * `use: "sig"` + `key_ops: ["verify"]` (see
+ * {@link ExportPublicKeyJwkOptions}); by default the bare shape
+ * is emitted, unchanged.
  */
-export function exportPublicKeyJwkP521(key: KeyObject): P521PublicJwk {
+export function exportPublicKeyJwkP521(
+  key: KeyObject,
+  opts: ExportPublicKeyJwkOptions = {},
+): P521PublicJwk {
   if (key === null || key === undefined)
     throw new Error(
       `exportPublicKeyJwkP521: expected a P-521 public KeyObject, got ` +
@@ -1211,7 +1347,12 @@ export function exportPublicKeyJwkP521(key: KeyObject): P521PublicJwk {
       "exportPublicKeyJwkP521: node:crypto returned an unexpected JWK shape " +
         `for a P-521 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  return { kty: "EC", crv: "P-521", x: raw["x"], y: raw["y"] };
+  const jwk: P521PublicJwk = { kty: "EC", crv: "P-521", x: raw["x"], y: raw["y"] };
+  if (includeUsageFrom(opts, "exportPublicKeyJwkP521")) {
+    jwk.use = "sig";
+    jwk.key_ops = ["verify"];
+  }
+  return jwk;
 }
 
 /**
@@ -1380,6 +1521,16 @@ export interface RsaPublicJwk {
   n: string;
   /** Base64url-encoded public exponent (typically "AQAB" = 65537). */
   e: string;
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the JWK's declared purpose, `"sig"` (RFC 7517 §4.2).
+   */
+  use?: "sig";
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the permitted operations, `["verify"]` (RFC 7517 §4.3).
+   */
+  key_ops?: ["verify"];
 }
 
 /**
@@ -1399,8 +1550,16 @@ export interface RsaPublicJwk {
  * from reading `key.type` — the import side
  * ({@link importPublicKeyJwkRsa}) already rejects a `null` JWK this way,
  * and the export side now matches it.
+ *
+ * Pass `{ includeUsage: true }` to annotate the JWK with
+ * `use: "sig"` + `key_ops: ["verify"]` (see
+ * {@link ExportPublicKeyJwkOptions}); by default the bare shape
+ * is emitted, unchanged.
  */
-export function exportPublicKeyJwkRsa(key: KeyObject): RsaPublicJwk {
+export function exportPublicKeyJwkRsa(
+  key: KeyObject,
+  opts: ExportPublicKeyJwkOptions = {},
+): RsaPublicJwk {
   if (key === null || key === undefined)
     throw new Error(
       `exportPublicKeyJwkRsa: expected an RSA public KeyObject, got ` +
@@ -1427,7 +1586,12 @@ export function exportPublicKeyJwkRsa(key: KeyObject): RsaPublicJwk {
       "exportPublicKeyJwkRsa: node:crypto returned an unexpected JWK shape " +
         `for an RSA public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  return { kty: "RSA", n: raw["n"], e: raw["e"] };
+  const jwk: RsaPublicJwk = { kty: "RSA", n: raw["n"], e: raw["e"] };
+  if (includeUsageFrom(opts, "exportPublicKeyJwkRsa")) {
+    jwk.use = "sig";
+    jwk.key_ops = ["verify"];
+  }
+  return jwk;
 }
 
 /**
@@ -1621,6 +1785,16 @@ export interface HmacJwk {
   k: string;
   kid?: string;
   alg?: "HS256" | "HS512";
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the JWK's declared purpose, `"sig"` (RFC 7517 §4.2).
+   */
+  use?: "sig";
+  /**
+   * Present only when the exporter ran with `includeUsage: true`:
+   * the permitted operations, `["verify"]` (RFC 7517 §4.3).
+   */
+  key_ops?: ["verify"];
 }
 
 /** Options for {@link exportSymmetricKeyJwk}. */
@@ -1641,6 +1815,14 @@ export interface ExportSymmetricKeyJwkOptions {
    * string when given.
    */
   kid?: string;
+  /**
+   * When true, annotate the exported JWK with its signing purpose:
+   * `use: "sig"` and `key_ops: ["verify"]` (RFC 7517 §4.2/§4.3) —
+   * the same declaration `importSymmetricKeyJwk` (#1560) and
+   * `JwksKeyStore.refresh()` (#940) accept for a verification key.
+   * Defaults to false: the bare shape is unchanged.
+   */
+  includeUsage?: boolean;
 }
 
 /**
@@ -1668,7 +1850,9 @@ export interface ExportSymmetricKeyJwkOptions {
  * from reading `key.type` — the import side
  * ({@link importSymmetricKeyJwk}) already rejects a `null` JWK this
  * way, and the export side now matches it. The null guard runs first,
- * before the `alg` / `kid` checks below.
+ * before the `alg` / `kid` checks below. Pass `{ includeUsage: true }`
+ * to annotate the JWK with `use: "sig"` + `key_ops: ["verify"]`
+ * (RFC 7517 §4.2/§4.3); by default the bare shape is emitted.
  */
 export function exportSymmetricKeyJwk(
   key: KeyObject,
@@ -1679,7 +1863,11 @@ export function exportSymmetricKeyJwk(
       `exportSymmetricKeyJwk: expected a secret (symmetric) KeyObject, got ` +
         `${key === null ? "null" : "undefined"}`,
     );
-  const { alg, kid } = opts;
+  const { alg, kid, includeUsage } = opts;
+  if (includeUsage !== undefined && typeof includeUsage !== "boolean")
+    throw new Error(
+      `exportSymmetricKeyJwk: \`includeUsage\` must be a boolean, got ${JSON.stringify(includeUsage)}`,
+    );
   if (alg !== undefined && alg !== "HS256" && alg !== "HS512")
     throw new Error(
       `exportSymmetricKeyJwk: \`alg\` must be "HS256" or "HS512", got ${JSON.stringify(alg)}`,
@@ -1709,6 +1897,10 @@ export function exportSymmetricKeyJwk(
   const jwk: HmacJwk = { kty: "oct", k: raw["k"] };
   if (kid !== undefined) jwk.kid = kid;
   if (alg !== undefined) jwk.alg = alg;
+  if (includeUsage === true) {
+    jwk.use = "sig";
+    jwk.key_ops = ["verify"];
+  }
   return jwk;
 }
 
@@ -1831,6 +2023,22 @@ export interface JwksDocument {
 }
 
 /**
+ * Options for {@link buildJwksDocument}.
+ */
+export interface BuildJwksDocumentOptions {
+  /**
+   * When true, annotate every entry with its signing purpose:
+   * `use: "sig"` and `key_ops: ["verify"]` (RFC 7517 §4.2/§4.3),
+   * passed through to the per-key exporters (see
+   * {@link ExportPublicKeyJwkOptions}) — so a strict consumer that
+   * filters published keys on `use` no longer drops a key this
+   * library published as "purpose unknown". Defaults to false: the
+   * bare document shape is unchanged.
+   */
+  includeUsage?: boolean;
+}
+
+/**
  * Build the JWKS document a signer publishes at
  * `/.well-known/jwks.json` — the publishing half of
  * {@link JwksKeyStore}'s consuming half. Each entry's public key is
@@ -1858,6 +2066,14 @@ export interface JwksDocument {
  * signal to check. The bare `exportPublicKeyJwk*` helpers still
  * emit no `alg` (they are also the snapshot-export shape, which
  * stays `alg`-free); only the published document gains it.
+ *
+ * Pass `{ includeUsage: true }` and every entry additionally carries
+ * `use: "sig"` + `key_ops: ["verify"]` (RFC 7517 §4.2/§4.3), via the
+ * exporters' `includeUsage` option — the declaration a strict
+ * consumer filters on, and the one this library's own importers and
+ * `JwksKeyStore.refresh()` accept for a verification key. By default
+ * the document carries neither field, so existing consumers that pin
+ * the bare entry shape are unaffected.
  *
  * Fail-fast, at build time: `kid` must be a non-empty string and
  * unique across the document (a duplicate would make the published
@@ -1888,7 +2104,9 @@ export interface JwksDocument {
  */
 export function buildJwksDocument(
   entries: readonly JwksDocumentEntry[],
+  opts: BuildJwksDocumentOptions = {},
 ): JwksDocument {
+  const includeUsage = includeUsageFrom(opts, "buildJwksDocument");
   if (!Array.isArray(entries))
     throw new Error(
       `buildJwksDocument: \`entries\` must be an array, got ${
@@ -1942,15 +2160,15 @@ export function buildJwksDocument(
       );
     const curve = k.asymmetricKeyDetails?.namedCurve;
     if (k.asymmetricKeyType === "ed25519")
-      return { ...exportPublicKeyJwk(k), kid, alg: "EdDSA" };
+      return { ...exportPublicKeyJwk(k, { includeUsage }), kid, alg: "EdDSA" };
     if (k.asymmetricKeyType === "ec" && curve === "prime256v1")
-      return { ...exportPublicKeyJwkP256(k), kid, alg: "ES256" };
+      return { ...exportPublicKeyJwkP256(k, { includeUsage }), kid, alg: "ES256" };
     if (k.asymmetricKeyType === "ec" && curve === "secp384r1")
-      return { ...exportPublicKeyJwkP384(k), kid, alg: "ES384" };
+      return { ...exportPublicKeyJwkP384(k, { includeUsage }), kid, alg: "ES384" };
     if (k.asymmetricKeyType === "ec" && curve === "secp521r1")
-      return { ...exportPublicKeyJwkP521(k), kid, alg: "ES512" };
+      return { ...exportPublicKeyJwkP521(k, { includeUsage }), kid, alg: "ES512" };
     if (k.asymmetricKeyType === "rsa")
-      return { ...exportPublicKeyJwkRsa(k), kid, alg: "PS512" };
+      return { ...exportPublicKeyJwkRsa(k, { includeUsage }), kid, alg: "PS512" };
     throw new Error(
       `buildJwksDocument: ${where} (kid ${JSON.stringify(kid)}) is an unsupported key shape: ` +
         `${describeKey(k)} — only ed25519, P-256, P-384, P-521 and RSA public keys can be published`,

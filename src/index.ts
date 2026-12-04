@@ -93,8 +93,10 @@ export {
   secretKey,
 } from "./keys.js";
 export type {
+  BuildJwksDocumentOptions,
   Ed25519PrivateJwk,
   Ed25519PublicJwk,
+  ExportPublicKeyJwkOptions,
   ExportSymmetricKeyJwkOptions,
   HmacJwk,
   JwksDocument,
