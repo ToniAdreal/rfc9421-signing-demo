@@ -1168,6 +1168,7 @@
  */
 import {
   createHmac,
+  createPublicKey,
   createSecretKey,
   createSign,
   generateKeyPairSync,
@@ -22216,6 +22217,136 @@ function benchmarkSignRequest(): number {
 }
 
 /**
+ * `signRequest` with `alg: "infer"` steady state: one measured pass
+ * signs the shared fixture once per supported key shape with the
+ * algorithm derived from the key instead of named — the inference
+ * branch (`inferAlgFromKeyShape` plus shape validation) a gateway
+ * pays on every sign when it lets the key pick the algorithm,
+ * priced apart from the `inferAlgFromKeyShape` row (which times the
+ * mapping alone) and from the end-to-end row (which names `ed25519`
+ * outright). The per-shape wire `alg` is re-pinned on every
+ * measured pass against the hand-pinned expectations in
+ * {@link keyShapeExpectations}, so a pass that infers the wrong
+ * algorithm, or writes the wrong `alg` into `signature-input`,
+ * fails the bench instead of timing a wrong shape.
+ *
+ * Fixture caliber: the shared six-shape set from
+ * {@link keyShapeFixtures}, generated once outside timing; the
+ * shared `fixture` request and `SIGNREQ_CREATED` timestamp from
+ * the end-to-end row, so the only difference from that row is the
+ * `alg: "infer"` option. Outside timing, an unmappable shape (a
+ * secp256k1 EC key) must throw the pinned `signRequest`
+ * cannot-infer configuration error; for the two deterministic
+ * algorithms (ed25519, hmac-sha256) the inferred wire bytes are
+ * identical to the explicit-alg wire bytes with the same key
+ * (ECDSA and RSA-PSS randomize their signatures, so byte equality
+ * is not pinned for them); and every shape's inferred signing
+ * verifies under the matching key with the inferred algorithm.
+ * Zero network, the only randomness is the key pairs generated
+ * outside timing, no wall-clock assertions, no key bytes printed.
+ */
+function benchmarkSignRequestAlgInfer(): number {
+  const expected = keyShapeExpectations(keyShapeFixtures());
+  const secp256k1 = generateKeyPairSync("ec", { namedCurve: "secp256k1" });
+  let thrown: unknown;
+  try {
+    signRequest(fixture, {
+      keyId: "bench-key",
+      alg: "infer",
+      key: secp256k1.privateKey,
+      created: SIGNREQ_CREATED,
+    });
+  } catch (e) {
+    thrown = e;
+  }
+  if (
+    !(thrown instanceof Error) ||
+    !thrown.message.startsWith(
+      'signRequest: alg "infer" cannot infer an algorithm',
+    )
+  )
+    throw new Error(
+      `benchmark self-check failed: signRequest with alg "infer" on a secp256k1 key did not throw ` +
+        `"signRequest: alg \\"infer\\" cannot infer an algorithm" ` +
+        `(got ${thrown instanceof Error ? JSON.stringify(thrown.message) : "no throw"})`,
+    );
+  for (const e of expected) {
+    if (e.alg === "ed25519" || e.alg === "hmac-sha256") {
+      const inferred = signRequest(fixture, {
+        keyId: "bench-key",
+        alg: "infer",
+        key: e.key,
+        created: SIGNREQ_CREATED,
+      });
+      const explicit = signRequest(fixture, {
+        keyId: "bench-key",
+        alg: e.alg,
+        key: e.key,
+        created: SIGNREQ_CREATED,
+      });
+      if (
+        inferred.headers["signature-input"] !==
+          explicit.headers["signature-input"] ||
+        inferred.headers["signature"] !== explicit.headers["signature"]
+      )
+        throw new Error(
+          `benchmark self-check failed: signRequest with alg "infer" on ${e.name} diverged from explicit alg ${JSON.stringify(e.alg)}`,
+        );
+    }
+    const inferred = signRequest(fixture, {
+      keyId: "bench-key",
+      alg: "infer",
+      key: e.key,
+      created: SIGNREQ_CREATED,
+    });
+    const verifyKey =
+      e.name === "secret" ? e.key : createPublicKey(e.key);
+    const verified = verifyRequest(inferred, {
+      key: verifyKey,
+      now: SIGNREQ_CREATED + 60,
+    });
+    if (
+      !verified.ok ||
+      verified.alg !== e.alg ||
+      verified.keyId !== "bench-key"
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyRequest(signRequest alg "infer" on ${e.name}) gave ${JSON.stringify(verified)} ` +
+          `(expected ok with alg ${JSON.stringify(e.alg)})`,
+      );
+  }
+  return measure(() => {
+    for (const e of expected) {
+      const signed = signRequest(fixture, {
+        keyId: "bench-key",
+        alg: "infer",
+        key: e.key,
+        created: SIGNREQ_CREATED,
+      });
+      const input = signed.headers["signature-input"];
+      if (typeof input !== "string")
+        throw new Error(
+          `benchmark self-check failed: signRequest alg "infer" (${e.name}) output is missing signature-input`,
+        );
+      const parsed = parseSignatureInput(input, SIGNREQ_EXPECTED_LABEL);
+      if (parsed.params.alg !== e.alg)
+        throw new Error(
+          `benchmark self-check failed: signRequest alg "infer" (${e.name}) wrote alg ${JSON.stringify(parsed.params.alg)} ` +
+            `(expected ${JSON.stringify(e.alg)})`,
+        );
+      const signature = signed.headers["signature"];
+      const m = /^sig1=:([A-Za-z0-9+/=]+):$/.exec(
+        typeof signature === "string" ? signature : "",
+      );
+      if (m === null || Buffer.from(m[1]!, "base64").length === 0)
+        throw new Error(
+          `benchmark self-check failed: signRequest alg "infer" (${e.name}) signature is not a single non-empty member`,
+        );
+    }
+  }, ITERATIONS);
+}
+
+/**
  * Fixed dual-label wire fixture for the standalone-parser paths —
  * written out literally here, NOT produced by `signRequest` at
  * bench time, so the expected parse shapes pinned below are
@@ -25354,6 +25485,11 @@ results.push({
   alg: "signRequest (ed25519, end-to-end)",
   op: "sign",
   ops: benchmarkSignRequest(),
+});
+results.push({
+  alg: "signRequest alg infer (6 key shapes)",
+  op: "sign",
+  ops: benchmarkSignRequestAlgInfer(),
 });
 results.push({
   alg: "listSignatureLabels (2 labels)",
