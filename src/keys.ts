@@ -1735,6 +1735,20 @@ export function importPublicKeyJwkRsa(jwk: unknown): KeyObject {
     throw new Error(
       `importPublicKeyJwkRsa: invalid JWK: missing or empty "e" (the base64url public exponent)`,
     );
+  // A degenerate exponent: node:crypto's JWK import accepts an
+  // exponent that decodes to zero bytes (`"A"`) or to all-zero
+  // bytes (`"AA"`), but its JWK export then emits `"e": ""` for
+  // that key — and this importer rejects an empty `"e"`. A refresh
+  // that installed such a key would therefore produce a snapshot
+  // its own restore path refuses, so the exponent is rejected
+  // here, fail-closed, before the key is created. Only the
+  // round-trip-breaking forms are refused: `"AQ"` (exponent 1)
+  // re-exports as `"AQ"` and still imports, so it stays accepted.
+  const eBytes = Buffer.from(e, "base64url");
+  if (eBytes.length === 0 || eBytes.every((b) => b === 0))
+    fail(
+      `"e" must decode to a non-zero public exponent (got ${JSON.stringify(e)})`,
+    );
   let key: KeyObject;
   try {
     key = createPublicKey({
