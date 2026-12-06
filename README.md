@@ -3561,7 +3561,7 @@ asynchronous response verification, asynchronous multi-label request
 verification, asynchronous multi-label response verification, header-lookup, header-value combination, digest-algorithm identification, HMAC secret-length guard, RSA modulus-length guard, signature-input value building, content-digest algorithm guard, algorithm-whitelist verification, response algorithm-whitelist verification, response content-digest-presence verification, response nonce-presence verification, response key-resolution verification, response replay-cache verification, per-label response replay-cache verification, per-label response candidate-keys verification, response signing and verification, verified-handler end-to-end receive, verified-handler unsigned rejection, verified-fetch end-to-end round trip, verified-fetch multi-label end-to-end round trip, verified-fetch redirect-policy rejection, verified-fetch async-keyResolver end-to-end round trip, verified-fetch-handler end-to-end receive, createVerifiedHandlerAsync end-to-end receive, createVerifiedFetchHandlerAsync end-to-end receive, and component-resolution paths below
 (3000 timed iterations per op after 200 warmup, printing the Node
 version and CPU).
-All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, and the `verifyResponse requireContentDigest` row, measured 2026-12-02, and the `JwksKeyStore.refresh (signal, pre-aborted)` row, measured 2026-12-02, and the `verifiedFetch timeout (hang, loopback, 10ms)` row, measured 2026-12-02, and the `verifyRequest candidateKeys (2 keys)` row, measured 2026-12-02, and the `verifyResponse keyResolver (2 keyids)` row, measured 2026-12-03, and the `verifyAllResponseLabels candidateKeysByLabel (2 labels)` row, measured 2026-12-03, and the `verifiedFetch maxBodyBytes (reject oversized, loopback, 64B cap)` row, measured 2026-12-03, and the `signRequest alg infer (6 key shapes)` row, measured 2026-12-04, and the `signResponse alg infer (6 key shapes)` row, measured 2026-12-06, and the `verifyResponse requireNonce` row, measured 2026-12-06, all on the same host (Node v24.22.1, AMD EPYC 9D25):
+All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.resolve (maxStaleSec cutoff)` row and the `verifiedFetch redirect (default error, loopback 302)` row, both measured 2026-11-27, and the `verifyRequest custom NonceStore (2 keyids)` row, measured 2026-11-28, and the `verifyRequest JwksKeyStore (1 label)` row, measured 2026-11-28, and the `verifyRequestAsync (ed25519)` and `verifyResponseAsync (ed25519, @status)` rows, measured 2026-11-29, and the `verifyAllLabelsAsync (2 labels)` and `verifyAllResponseLabelsAsync (2 labels)` rows, measured 2026-11-29, and the `memoizeAsyncKeyResolver (hit)` and `memoizeAsyncKeyResolver (miss)` rows, measured 2026-11-30, and the `verifyRequestOrThrowAsync (ed25519)` and `verifyAllLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `verifyResponseOrThrowAsync (ed25519, @status)` and `verifyAllResponseLabelsOrThrowAsync (2 labels)` rows, measured 2026-11-30, and the `memoizeAsyncKeyResolver stats (3 keys)` row, measured 2026-11-30, and the `createVerifiedHandlerAsync (signed POST, loopback)` and `createVerifiedFetchHandlerAsync (signed POST, in-process)` rows, measured 2026-11-30, and the `verifiedFetch async keyResolver (signed POST, loopback)` row, measured 2026-11-30, and the `fromFetchRequest + verifyRequest (inbound, gateway)` row, measured 2026-12-01, and the `verifyRequest requireContentDigest` row, measured 2026-12-02, and the `verifyResponse requireContentDigest` row, measured 2026-12-02, and the `JwksKeyStore.refresh (signal, pre-aborted)` row, measured 2026-12-02, and the `verifiedFetch timeout (hang, loopback, 10ms)` row, measured 2026-12-02, and the `verifyRequest candidateKeys (2 keys)` row, measured 2026-12-02, and the `verifyResponse keyResolver (2 keyids)` row, measured 2026-12-03, and the `verifyAllResponseLabels candidateKeysByLabel (2 labels)` row, measured 2026-12-03, and the `verifiedFetch maxBodyBytes (reject oversized, loopback, 64B cap)` row, measured 2026-12-03, and the `signRequest alg infer (6 key shapes)` row, measured 2026-12-04, and the `signResponse alg infer (6 key shapes)` row, measured 2026-12-06, and the `verifyResponse requireNonce` row, measured 2026-12-06, and the `verifyResponse requireTag` row, measured 2026-12-06, all on the same host (Node v24.22.1, AMD EPYC 9D25):
 
 | alg | op | throughput |
 |-----|--------|------------|
@@ -3651,6 +3651,7 @@ All rows below are from one real run on 2026-11-23, except the `JwksKeyStore.res
 | verifyResponse keyResolver (2 keyids) | verify | 4,592 ops/sec (217.76 µs/op) |
 | verifyResponse requireContentDigest | verify | 4,365 ops/sec (229.10 µs/op) |
 | verifyResponse requireNonce | verify | 4,874 ops/sec (205.15 µs/op) |
+| verifyResponse requireTag | verify | 5,947 ops/sec (168.16 µs/op) |
 | addResponseSignature + verifyResponse (2 labels) | verify | 5,015 ops/sec (199.40 µs/op) |
 | verifyAllResponseLabels (2 labels) | verify | 3,910 ops/sec (255.73 µs/op) |
 | verifyAllResponseLabelsAsync (2 labels) | verify | 3,637 ops/sec (274.99 µs/op) |
@@ -4088,6 +4089,36 @@ opt-in. In this run it measured 4,874 ops/sec (205.15
 µs/op), in the same band as the same run's plain
 `verifyResponse` row (3,463 ops/sec) and the same run's
 `verifyResponse requireContentDigest` row (4,636 ops/sec) —
+slightly faster than the plain row, which is within the
+shared host's run-to-run noise (the gate itself is a
+post-cryptographic string-presence check and adds no
+verification work; the per-pass self-check here is also
+lighter than the plain row's exact covered-components
+comparison). The bench performs zero network I/O and makes
+no wall-clock assertions (every verify instant is injected).
+
+The `verifyResponse requireTag` row is new: it measures
+`verifyResponse` with the opt-in `requireTag` — the
+tag-presence form a receiver runs on the response side to
+refuse a settlement callback whose signature carries no tag,
+which the existing response verify rows never timed (they
+pass no such requirement, so the post-cryptographic
+presence check was never a measured cost on the response
+path; the request side has the twin row). One measured op
+verifies one pinned ed25519 fixture (signed outside timing
+over the same response fixture as the `verifyResponse` row
+above, with `created` pinned at 1700000000 and a pinned
+`tag`) with `requireTag: true`, self-checking that the
+result is ok and the returned tag is the pinned value.
+Outside timing the bench also pins the rejecting half of
+the contract: a tag-less response under the option returns
+exactly `MISSING_TAG` with the pinned reason (so the
+measured path cannot be an empty one), and the same
+tag-less response still verifies with the option unset —
+the requirement is opt-in. In this run it measured 5,947
+ops/sec (168.16 µs/op), in the same band as the same run's
+plain `verifyResponse` row (5,784 ops/sec) and the same
+run's `verifyResponse requireNonce` row (6,106 ops/sec) —
 slightly faster than the plain row, which is within the
 shared host's run-to-run noise (the gate itself is a
 post-cryptographic string-presence check and adds no

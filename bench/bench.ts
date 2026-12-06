@@ -1058,7 +1058,17 @@
  * `MISSING_NONCE` result (code and reason) and that same
  * response's acceptance without the option asserted outside
  * timing, so the measured path cannot be an empty one, plus the
- * dual-label response path a gateway runs to verify a
+ * tag-presence verify path a receiver runs on the response side to
+ * refuse a settlement callback whose signature carries no tag:
+ * `verifyResponse` with `requireTag` over the same ed25519
+ * response fixture signed outside timing with `created` pinned
+ * and a pinned `tag` (see RESPONSE_BENCH_* below) — the tagged
+ * fixture verifies with the option set, self-checked on every
+ * measured pass (the result is ok and the returned tag is the
+ * pinned value), with a tag-less response's pinned `MISSING_TAG`
+ * result (code and reason) and that same response's acceptance
+ * without the option asserted outside timing, so the measured
+ * path cannot be an empty one, plus the dual-label response path a gateway runs to verify a
  * merchant-plus-gateway double-signed settlement response:
  * `signResponse` (merchant ed25519) with `addResponseSignature`
  * appending the gateway hmac-sha256 label, built outside timing
@@ -12755,6 +12765,103 @@ function benchmarkVerifyResponseRequireNonce(): number {
   if (!defaulted.ok)
     throw new Error(
       `benchmark self-check failed: nonce-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
+const RESPONSE_REQUIRE_TAG_VALUE = "bench-response-require-tag-1";
+const RESPONSE_REQUIRE_TAG_CODE = "MISSING_TAG";
+const RESPONSE_REQUIRE_TAG_REASON =
+  "signature carries no `tag` but requireTag is set";
+
+/**
+ * `verifyResponse` with `requireTag` steady state: the
+ * tag-presence form a receiver runs on the response side
+ * to refuse a settlement callback whose signature carries
+ * no (non-empty) tag — every measured call runs the
+ * post-cryptographic `tag === undefined || tag === ""`
+ * presence check the plain response verify rows above
+ * never pay, because they set no requirement. One measured
+ * op verifies the one pinned tagged response fixture with
+ * `requireTag: true` and re-pins that the result is ok and
+ * the returned tag is the pinned value. Outside timing,
+ * the rejecting half is pinned once: a tag-less response
+ * under the option returns exactly `{ ok: false, code:
+ * "MISSING_TAG" }` with the pinned reason — so the measured
+ * path cannot be an empty one — and the same tag-less
+ * response still verifies with the option unset, because
+ * the requirement is opt-in. (A forged tag-less response
+ * reports `SIGNATURE_MISMATCH`, not `MISSING_TAG` — the
+ * cryptographic check runs first — pinned request-side in
+ * `test/requireTag.test.ts`; `verifyResponse` delegates
+ * to `verifyRequest`.) Zero network, zero randomness in
+ * the measured assertions, no wall clock (every verify
+ * instant is injected).
+ */
+function benchmarkVerifyResponseRequireTag(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+      tag: RESPONSE_REQUIRE_TAG_VALUE,
+    },
+  );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+    requireTag: true,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (!r.ok || r.tag !== RESPONSE_REQUIRE_TAG_VALUE)
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with requireTag (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the tagged fixture verifies under the
+  // requirement and the returned tag is the pinned value.
+  assertAccepted("outside timing");
+
+  // Outside timing: a tag-less response under the option
+  // is rejected with the pinned code and reason.
+  const tagLess = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+    },
+  );
+  const missing = verifyResponse(tagLess, verifyOpts);
+  if (
+    missing.ok ||
+    missing.code !== RESPONSE_REQUIRE_TAG_CODE ||
+    missing.reason !== RESPONSE_REQUIRE_TAG_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: tag-less result ${JSON.stringify(missing)} ` +
+        `(expected MISSING_TAG)`,
+    );
+
+  // Outside timing: without the option the same
+  // tag-less response verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyResponse(tagLess, {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: tag-less default gave ${JSON.stringify(defaulted)}`,
     );
 
   return measure(() => {
@@ -25391,6 +25498,11 @@ results.push({
   alg: "verifyResponse requireNonce",
   op: "verify",
   ops: benchmarkVerifyResponseRequireNonce(),
+});
+results.push({
+  alg: "verifyResponse requireTag",
+  op: "verify",
+  ops: benchmarkVerifyResponseRequireTag(),
 });
 results.push({
   alg: "addResponseSignature + verifyResponse (2 labels)",
