@@ -12222,6 +12222,148 @@ function benchmarkSignResponse(): number {
   }, ITERATIONS);
 }
 
+/**
+ * `signResponse` with `alg: "infer"` steady state: one measured pass
+ * signs the shared response fixture once per supported key shape with
+ * the algorithm derived from the key instead of named — the inference
+ * branch (`inferAlgFromKeyShape` plus shape validation) a gateway
+ * pays on every settlement-callback sign when it lets the key pick
+ * the algorithm, priced apart from the `inferAlgFromKeyShape` row
+ * (which times the mapping alone) and from the end-to-end response
+ * row (which names `ed25519` outright). The per-shape wire `alg` is
+ * re-pinned on every measured pass against the hand-pinned
+ * expectations in {@link keyShapeExpectations}, so a pass that infers
+ * the wrong algorithm, or writes the wrong `alg` into
+ * `signature-input`, fails the bench instead of timing a wrong shape.
+ * The response shape is also re-pinned on every pass
+ * (`assertSignedResponseShape`): the row cannot be timing a sign
+ * that dropped the `@status` binding.
+ *
+ * Fixture caliber: the shared six-shape set from
+ * {@link keyShapeFixtures}, generated once outside timing; the shared
+ * 200 JSON settlement response (`RESPONSE_BENCH_BODY`) and
+ * `RESPONSE_BENCH_CREATED` timestamp from the end-to-end response
+ * row, so the only difference from that row is the `alg: "infer"`
+ * option. Outside timing, an unmappable shape (a secp256k1 EC key)
+ * must throw the pinned cannot-infer configuration error — note the
+ * message keeps the shared core's `signRequest:` prefix even through
+ * the response wrapper, because `signResponse` delegates to
+ * `signRequestCore`; for the two deterministic algorithms (ed25519,
+ * hmac-sha256) the inferred wire bytes are identical to the
+ * explicit-alg wire bytes with the same key (ECDSA and RSA-PSS
+ * randomize their signatures, so byte equality is not pinned for
+ * them); and every shape's inferred signing verifies under the
+ * matching key with the inferred algorithm. Zero network, the only
+ * randomness is the key pairs generated outside timing, no
+ * wall-clock assertions, no key bytes printed.
+ */
+function benchmarkSignResponseAlgInfer(): number {
+  const expected = keyShapeExpectations(keyShapeFixtures());
+  const response: {
+    status: number;
+    headers: Record<string, string>;
+    body: string;
+  } = { status: 200, headers: {}, body: RESPONSE_BENCH_BODY };
+  const secp256k1 = generateKeyPairSync("ec", { namedCurve: "secp256k1" });
+  let thrown: unknown;
+  try {
+    signResponse(response, {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "infer",
+      key: secp256k1.privateKey,
+      created: RESPONSE_BENCH_CREATED,
+    });
+  } catch (e) {
+    thrown = e;
+  }
+  if (
+    !(thrown instanceof Error) ||
+    !thrown.message.startsWith(
+      'signRequest: alg "infer" cannot infer an algorithm',
+    )
+  )
+    throw new Error(
+      `benchmark self-check failed: signResponse with alg "infer" on a secp256k1 key did not throw ` +
+        `"signRequest: alg \\"infer\\" cannot infer an algorithm" ` +
+        `(got ${thrown instanceof Error ? JSON.stringify(thrown.message) : "no throw"})`,
+    );
+  for (const e of expected) {
+    if (e.alg === "ed25519" || e.alg === "hmac-sha256") {
+      const inferred = signResponse(response, {
+        keyId: RESPONSE_BENCH_KID,
+        alg: "infer",
+        key: e.key,
+        created: RESPONSE_BENCH_CREATED,
+      });
+      const explicit = signResponse(response, {
+        keyId: RESPONSE_BENCH_KID,
+        alg: e.alg,
+        key: e.key,
+        created: RESPONSE_BENCH_CREATED,
+      });
+      if (
+        inferred.headers["signature-input"] !==
+          explicit.headers["signature-input"] ||
+        inferred.headers["signature"] !== explicit.headers["signature"]
+      )
+        throw new Error(
+          `benchmark self-check failed: signResponse with alg "infer" on ${e.name} diverged from explicit alg ${JSON.stringify(e.alg)}`,
+        );
+    }
+    const inferred = signResponse(response, {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "infer",
+      key: e.key,
+      created: RESPONSE_BENCH_CREATED,
+    });
+    const verifyKey =
+      e.name === "secret" ? e.key : createPublicKey(e.key);
+    const verified = verifyResponse(inferred, {
+      key: verifyKey,
+      now: RESPONSE_BENCH_NOW,
+    });
+    if (
+      !verified.ok ||
+      verified.alg !== e.alg ||
+      verified.keyId !== RESPONSE_BENCH_KID
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyResponse(signResponse alg "infer" on ${e.name}) gave ${JSON.stringify(verified)} ` +
+          `(expected ok with alg ${JSON.stringify(e.alg)})`,
+      );
+  }
+  return measure(() => {
+    for (const e of expected) {
+      const signed = signResponse(response, {
+        keyId: RESPONSE_BENCH_KID,
+        alg: "infer",
+        key: e.key,
+        created: RESPONSE_BENCH_CREATED,
+      });
+      assertSignedResponseShape(signed, "measured pass");
+      const input = signed.headers["signature-input"];
+      if (typeof input !== "string")
+        throw new Error(
+          `benchmark self-check failed: signResponse alg "infer" (${e.name}) output is missing signature-input`,
+        );
+      const parsed = parseSignatureInput(input, SIGNREQ_EXPECTED_LABEL);
+      if (parsed.params.alg !== e.alg)
+        throw new Error(
+          `benchmark self-check failed: signResponse alg "infer" (${e.name}) wrote alg ${JSON.stringify(parsed.params.alg)} ` +
+            `(expected ${JSON.stringify(e.alg)})`,
+        );
+      const signature = signed.headers["signature"];
+      const m = /^sig1=:([A-Za-z0-9+/=]+):$/.exec(
+        typeof signature === "string" ? signature : "",
+      );
+      if (m === null || Buffer.from(m[1]!, "base64").length === 0)
+        throw new Error(
+          `benchmark self-check failed: signResponse alg "infer" (${e.name}) signature is not a single non-empty member`,
+        );
+    }
+  }, ITERATIONS);
+}
+
 function benchmarkVerifyResponse(): number {
   const { signed, publicKey } = responseSigningFixture();
   const verifyOpts = { key: publicKey, now: RESPONSE_BENCH_NOW };
@@ -25114,6 +25256,11 @@ results.push({
   alg: "signResponse (ed25519, @status)",
   op: "sign",
   ops: benchmarkSignResponse(),
+});
+results.push({
+  alg: "signResponse alg infer (6 key shapes)",
+  op: "sign",
+  ops: benchmarkSignResponseAlgInfer(),
 });
 results.push({
   alg: "verifyResponse (ed25519, @status)",
