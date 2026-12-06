@@ -1045,7 +1045,19 @@
  * response's pinned `MISSING_CONTENT_DIGEST` result (code
  * and reason) and that same response's acceptance without
  * the option asserted outside timing, so the measured path
- * cannot be an empty one, plus the
+ * cannot be an empty one, plus the nonce-presence verify
+ * path a receiver runs on the response side to refuse a
+ * settlement callback whose signature carries no nonce:
+ * `verifyResponse` with `requireNonce` over the same
+ * ed25519 response fixture signed outside timing with
+ * `created` pinned and a pinned `nonce` (see
+ * RESPONSE_BENCH_* below) — the nonced fixture verifies
+ * with the option set, self-checked on every measured pass
+ * (the result is ok and the returned nonce is the pinned
+ * value), with a nonce-less response's pinned
+ * `MISSING_NONCE` result (code and reason) and that same
+ * response's acceptance without the option asserted outside
+ * timing, so the measured path cannot be an empty one, plus the
  * dual-label response path a gateway runs to verify a
  * merchant-plus-gateway double-signed settlement response:
  * `signResponse` (merchant ed25519) with `addResponseSignature`
@@ -12645,6 +12657,104 @@ function benchmarkVerifyResponseRequireContentDigest(): number {
   if (!defaulted.ok)
     throw new Error(
       `benchmark self-check failed: digest-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
+const RESPONSE_REQUIRE_NONCE_VALUE = "bench-response-require-nonce-1";
+const RESPONSE_REQUIRE_NONCE_CODE = "MISSING_NONCE";
+const RESPONSE_REQUIRE_NONCE_REASON =
+  "signature carries no `nonce` but requireNonce is set";
+
+/**
+ * `verifyResponse` with `requireNonce` steady state: the
+ * nonce-presence form a receiver runs on the response side
+ * to refuse a settlement callback whose signature carries
+ * no (non-empty) nonce before it ever reaches the replay
+ * store — every measured call runs the post-cryptographic
+ * `nonce === undefined || nonce === ""` presence check the
+ * plain response verify rows above never pay, because they
+ * set no requirement. One measured op verifies the one
+ * pinned nonced response fixture with `requireNonce: true`
+ * and re-pins that the result is ok and the returned nonce
+ * is the pinned value. Outside timing, the rejecting half
+ * is pinned once: a nonce-less response under the option
+ * returns exactly `{ ok: false, code: "MISSING_NONCE" }`
+ * with the pinned reason — so the measured path cannot be
+ * an empty one — and the same nonce-less response still
+ * verifies with the option unset, because the requirement
+ * is opt-in. (A forged nonce-less response reports
+ * `SIGNATURE_MISMATCH`, not `MISSING_NONCE` — the
+ * cryptographic check runs first — pinned request-side in
+ * `test/requireNonce.test.ts`; `verifyResponse` delegates
+ * to `verifyRequest`.) Zero network, zero randomness in
+ * the measured assertions, no wall clock (every verify
+ * instant is injected).
+ */
+function benchmarkVerifyResponseRequireNonce(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+      nonce: RESPONSE_REQUIRE_NONCE_VALUE,
+    },
+  );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+    requireNonce: true,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (!r.ok || r.nonce !== RESPONSE_REQUIRE_NONCE_VALUE)
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with requireNonce (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the nonced fixture verifies under the
+  // requirement and the returned nonce is the pinned value.
+  assertAccepted("outside timing");
+
+  // Outside timing: a nonce-less response under the option
+  // is rejected with the pinned code and reason.
+  const nonceLess = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+    },
+  );
+  const missing = verifyResponse(nonceLess, verifyOpts);
+  if (
+    missing.ok ||
+    missing.code !== RESPONSE_REQUIRE_NONCE_CODE ||
+    missing.reason !== RESPONSE_REQUIRE_NONCE_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: nonce-less result ${JSON.stringify(missing)} ` +
+        `(expected MISSING_NONCE)`,
+    );
+
+  // Outside timing: without the option the same
+  // nonce-less response verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyResponse(nonceLess, {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: nonce-less default gave ${JSON.stringify(defaulted)}`,
     );
 
   return measure(() => {
@@ -25276,6 +25386,11 @@ results.push({
   alg: "verifyResponse requireContentDigest",
   op: "verify",
   ops: benchmarkVerifyResponseRequireContentDigest(),
+});
+results.push({
+  alg: "verifyResponse requireNonce",
+  op: "verify",
+  ops: benchmarkVerifyResponseRequireNonce(),
 });
 results.push({
   alg: "addResponseSignature + verifyResponse (2 labels)",
