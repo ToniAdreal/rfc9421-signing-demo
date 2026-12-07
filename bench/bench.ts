@@ -20270,6 +20270,116 @@ async function benchmarkVerifiedFetchResponseBodyBytes(): Promise<number> {
 }
 
 /**
+ * Pinned shape of one `verifiedFetch` `responseBody: "text"` round
+ * trip (backlog #1605): the same 200 status and verification
+ * identity as {@link assertVerifiedFetchResponseBodyBytesRoundTrip},
+ * but the body must come back as the decoded string the default
+ * `"text"` mode returns — `typeof body === "string"` and equal to
+ * `VERIFIED_FETCH_RESPONSE_BODY`, not the raw `Buffer` the
+ * `"bytes"` branch returns. The comparison is against the fixed
+ * settlement string, so a row that silently fell back to bytes (or
+ * re-encoded the string) turns red on every pass.
+ */
+function assertVerifiedFetchResponseBodyTextRoundTrip(
+  result: VerifiedFetchResult<string | Buffer>,
+  where: string,
+): void {
+  const v = result.verifyResult;
+  if (
+    result.response.status !== 200 ||
+    typeof result.body !== "string" ||
+    result.body !== VERIFIED_FETCH_RESPONSE_BODY ||
+    !v.ok ||
+    v.label !== "sig1" ||
+    v.keyId !== VERIFIED_FETCH_KEY_ID ||
+    v.alg !== "ed25519" ||
+    v.nonce !== VERIFIED_FETCH_NONCE ||
+    v.created !== VERIFIED_FETCH_CREATED ||
+    v.coveredComponents?.join(" ") !== "@status content-digest"
+  )
+    throw new Error(
+      `benchmark self-check failed: verifiedFetch responseBody "text" ${where} round trip gave ` +
+        `${result.response.status} ${typeof result.body === "string" ? JSON.stringify(result.body) : `Buffer(${result.body.length} bytes)`} ${JSON.stringify(v)}`,
+    );
+}
+
+/**
+ * `verifiedFetch` `responseBody: "text"` steady state (backlog
+ * #1605): the explicit-text form of the single-label round trip —
+ * the same signed POST over loopback and the same signed
+ * settlement response, but with `responseBody: "text"` spelled out
+ * instead of omitted. The decode branch is the same one the
+ * single-label row times with the option omitted (the option
+ * defaults to `"text"`), so this row pins the exact call shape a
+ * settlement caller runs when it passes the option explicitly,
+ * rather than a new branch: one measured op self-checks on every
+ * pass that the body is the decoded string equal to the signed
+ * settlement body and that the verification identity is the pinned
+ * one (see {@link assertVerifiedFetchResponseBodyTextRoundTrip}).
+ * Asserted outside timing: the same call with `responseBody:
+ * "bytes"` returns the identical bytes as a `Buffer` (the measured
+ * path is the text branch, not the bytes one), and a delivery
+ * whose body was flipped after signing still throws a
+ * `VerifyError` with the pinned `BODY_DIGEST_MISMATCH` code under
+ * `responseBody: "text"` — verification still runs on the text
+ * path, so the row cannot be measuring a path that skips it.
+ */
+async function benchmarkVerifiedFetchResponseBodyText(): Promise<number> {
+  const s = await startVerifiedFetchServer();
+  try {
+    const clientPair = generateEd25519KeyPair();
+    const sign = {
+      keyId: VERIFIED_FETCH_CLIENT_KEY_ID,
+      alg: "ed25519" as const,
+      key: clientPair.privateKey,
+      created: VERIFIED_FETCH_CREATED,
+      nonce: VERIFIED_FETCH_CLIENT_NONCE,
+    };
+    const verify = { key: s.gatewayPublicKey, now: VERIFIED_FETCH_NOW };
+    const base = `http://127.0.0.1:${s.port}`;
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: VERIFIED_FETCH_REQUEST_BODY,
+    };
+    const textOpts = { sign, verify, responseBody: "text" as const };
+    assertVerifiedFetchResponseBodyTextRoundTrip(
+      await verifiedFetch(`${base}/settled`, init, textOpts),
+      "probe",
+    );
+    assertVerifiedFetchResponseBodyBytesRoundTrip(
+      await verifiedFetch(`${base}/settled`, init, {
+        sign,
+        verify,
+        responseBody: "bytes" as const,
+      }),
+      "bytes contrast probe",
+    );
+    let tampered: unknown;
+    try {
+      await verifiedFetch(`${base}/tampered`, init, textOpts);
+    } catch (e) {
+      tampered = e;
+    }
+    if (!isVerifyError(tampered) || tampered.code !== "BODY_DIGEST_MISMATCH")
+      throw new Error(
+        `benchmark self-check failed: tampered verifiedFetch responseBody "text" delivery gave ` +
+          `${tampered instanceof Error ? `${tampered.name}: ${tampered.message}` : "no throw"} ` +
+          `(expected VerifyError BODY_DIGEST_MISMATCH)`,
+      );
+    const ops = await measureAsync(async () => {
+      assertVerifiedFetchResponseBodyTextRoundTrip(
+        await verifiedFetch(`${base}/settled`, init, textOpts),
+        "timed",
+      );
+    }, ITERATIONS);
+    return ops;
+  } finally {
+    await s.close();
+  }
+}
+
+/**
  * Fixed fixture for the multi-label `verifiedFetch` end-to-end row
  * (backlog #1122): the client twin of the `verifyAllResponseLabels`
  * row — the same loopback settlement response, but dual-signed
@@ -26203,6 +26313,11 @@ results.push({
   alg: 'verifiedFetch responseBody "bytes" (signed POST, loopback)',
   op: "sign+fetch+verify",
   ops: await benchmarkVerifiedFetchResponseBodyBytes(),
+});
+results.push({
+  alg: 'verifiedFetch responseBody "text" (signed POST, loopback)',
+  op: "sign+fetch+verify",
+  ops: await benchmarkVerifiedFetchResponseBodyText(),
 });
 results.push({
   alg: "verifiedFetch multi-label (signed POST, loopback, 2 labels)",
