@@ -13945,6 +13945,199 @@ function benchmarkVerifyAllResponseLabelsCandidateKeysByLabel(): number {
 }
 
 /**
+ * Pinned shape of the `verifyAllResponseLabels` requireTagByLabel
+ * benchmark: one ed25519 key pair for the merchant (generated once,
+ * outside timing), one 32-byte HMAC secret for the gateway, and two
+ * dual-label fixtures signed outside timing with `created` pinned
+ * under two pinned keyids (merchant / gateway, the canonical
+ * multi-party labels) over the same settlement response fixture as
+ * the plain `verifyAllResponseLabels` row, with the verifier's
+ * injected `now` at the `created` instant + 60s. The merchant label
+ * carries a pinned tag in one fixture and no tag in the other; the
+ * gateway label carries no tag in either — so the per-label map
+ * `{ merchant: true }` is the only thing deciding the merchant
+ * verdict, and the unmapped gateway label falls back to the unset
+ * global `requireTag`.
+ */
+const RESPONSE_REQUIRE_TAG_BY_LABEL_VALUE =
+  "bench-response-require-tag-by-label-payment-v1";
+const RESPONSE_REQUIRE_TAG_BY_LABEL_OTHER_VALUE =
+  "bench-response-require-tag-by-label-other";
+const RESPONSE_REQUIRE_TAG_BY_LABEL_CODE = "MISSING_TAG";
+const RESPONSE_REQUIRE_TAG_BY_LABEL_REASON =
+  "signature carries no `tag` but requireTag is set";
+
+/**
+ * `verifyAllResponseLabels` with `requireTagByLabel` steady
+ * state: the response-side twin of `benchmarkVerifyAllRequireTagByLabel` —
+ * the per-label tag-presence verify path a multi-party receiver runs
+ * when only one signer must carry a tag (the merchant signature
+ * belongs to the payment protocol, the gateway signature carries no
+ * protocol tag), which the existing response verify rows never timed
+ * (they pass no tag requirement, so the per-label map resolution and
+ * the post-cryptographic tag-presence check were never a measured
+ * cost on the response side; the response path forwards to
+ * `verifyAllLabels`). One measured op verifies two dual-label
+ * fixtures: the tag-carrying dual (both labels ok, the merchant tag
+ * returned at its pinned value) and the tag-less-merchant dual
+ * (merchant exactly `MISSING_TAG` with the pinned reason while the
+ * unmapped gateway label still verifies by falling back to the unset
+ * global). Outside timing, the same tag-less dual's acceptance with
+ * no option passed, an explicit `merchant: false` map entry letting
+ * it through, and a differently-tagged merchant fixture still
+ * verifying are asserted — requireTag checks presence, never value,
+ * and the requirement is opt-in. Zero network, zero randomness in
+ * the measured assertions, no wall clock (every verify instant is
+ * injected).
+ */
+function benchmarkVerifyAllResponseLabelsRequireTagByLabel(): number {
+  const {
+    publicKey: merchantPublic,
+    privateKey: merchantPrivate,
+  } = generateEd25519KeyPair();
+  const gatewaySecret = secretKey("gateway-shared-secret-32-bytes-0!");
+
+  const merchantWithTagSigned = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: merchantPrivate,
+      created: RESPONSE_BENCH_CREATED,
+      label: "merchant",
+      tag: RESPONSE_REQUIRE_TAG_BY_LABEL_VALUE,
+    },
+  );
+  const dualWithTag = addResponseSignature(merchantWithTagSigned, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+  const merchantWithoutTagSigned = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: merchantPrivate,
+      created: RESPONSE_BENCH_CREATED,
+      label: "merchant",
+    },
+  );
+  const dualWithoutTag = addResponseSignature(merchantWithoutTagSigned, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+  const verifyOpts = {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+    requireTagByLabel: { merchant: true },
+  };
+  const assertDual = (where: string): void => {
+    const accepted = verifyAllResponseLabels(dualWithTag, verifyOpts);
+    if (
+      accepted.length !== 2 ||
+      accepted[0]?.label !== "merchant" ||
+      !accepted[0]?.ok ||
+      accepted[0]?.tag !== RESPONSE_REQUIRE_TAG_BY_LABEL_VALUE ||
+      accepted[1]?.label !== "gateway" ||
+      !accepted[1]?.ok
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with requireTagByLabel (${where}, tag-carrying dual) gave ${JSON.stringify(accepted)}`,
+      );
+    const rejected = verifyAllResponseLabels(dualWithoutTag, verifyOpts);
+    if (
+      rejected.length !== 2 ||
+      rejected[0]?.label !== "merchant" ||
+      rejected[0]?.ok ||
+      rejected[0]?.code !== RESPONSE_REQUIRE_TAG_BY_LABEL_CODE ||
+      rejected[0]?.reason !== RESPONSE_REQUIRE_TAG_BY_LABEL_REASON ||
+      rejected[1]?.label !== "gateway" ||
+      !rejected[1]?.ok
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with requireTagByLabel (${where}, tag-less-merchant dual) gave ${JSON.stringify(rejected)}`,
+      );
+  };
+
+  // Outside timing: both fixtures self-check under the
+  // per-label requirement before any timing starts.
+  assertDual("outside timing");
+
+  // Outside timing: with no option the same tag-less
+  // dual verifies — the requirement is opt-in and the
+  // default behaviour is unchanged.
+  const defaulted = verifyAllResponseLabels(dualWithoutTag, {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (defaulted.length !== 2 || defaulted.some((r) => !r.ok))
+    throw new Error(
+      `benchmark self-check failed: tag-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  // Outside timing: an explicit `merchant: false` map
+  // entry likewise lets the tag-less merchant label
+  // through — the map entry, not the label name, drives
+  // the check.
+  const optedOut = verifyAllResponseLabels(dualWithoutTag, {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+    requireTagByLabel: { merchant: false },
+  });
+  if (optedOut.length !== 2 || optedOut.some((r) => !r.ok))
+    throw new Error(
+      `benchmark self-check failed: tag-less merchant:false gave ${JSON.stringify(optedOut)}`,
+    );
+
+  // Outside timing: requireTag checks presence, never
+  // value — a differently-tagged merchant fixture still
+  // verifies and echoes its own tag.
+  const merchantOtherTagSigned = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: merchantPrivate,
+      created: RESPONSE_BENCH_CREATED,
+      label: "merchant",
+      tag: RESPONSE_REQUIRE_TAG_BY_LABEL_OTHER_VALUE,
+    },
+  );
+  const dualOtherTag = addResponseSignature(merchantOtherTagSigned, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+  const otherTagged = verifyAllResponseLabels(dualOtherTag, verifyOpts);
+  if (
+    otherTagged.length !== 2 ||
+    otherTagged[0]?.label !== "merchant" ||
+    !otherTagged[0]?.ok ||
+    otherTagged[0]?.tag !== RESPONSE_REQUIRE_TAG_BY_LABEL_OTHER_VALUE ||
+    otherTagged[1]?.label !== "gateway" ||
+    !otherTagged[1]?.ok
+  )
+    throw new Error(
+      `benchmark self-check failed: differently-tagged dual gave ${JSON.stringify(otherTagged)}`,
+    );
+
+  return measure(() => {
+    assertDual("measured pass");
+  }, ITERATIONS);
+}
+
+/**
  * Pinned shape of the `JwksKeyStore.refreshIfStale` benchmark store:
  * one ed25519 key (generated once, outside timing) published under
  * this kid by the counting fake fetch, a 120-second TTL, and an
@@ -26137,6 +26330,11 @@ results.push({
   alg: "verifyAllResponseLabels candidateKeysByLabel (2 labels)",
   op: "verify",
   ops: benchmarkVerifyAllResponseLabelsCandidateKeysByLabel(),
+});
+results.push({
+  alg: "verifyAllResponseLabels requireTagByLabel (2 labels)",
+  op: "verify",
+  ops: benchmarkVerifyAllResponseLabelsRequireTagByLabel(),
 });
 results.push({
   alg: "JwksKeyStore.refreshIfStale (stale)",
