@@ -13107,6 +13107,115 @@ function benchmarkVerifyResponseRequireCreated(): number {
   }, ITERATIONS);
 }
 
+const RESPONSE_REQUIRE_EXPIRES_CODE = "MISSING_EXPIRES";
+const RESPONSE_REQUIRE_EXPIRES_REASON =
+  "signature carries no `expires` timestamp but requireExpires is set";
+const RESPONSE_REQUIRE_EXPIRES = RESPONSE_BENCH_CREATED + 600;
+
+/**
+ * `verifyResponse` with `requireExpires` steady state: the
+ * expiry-presence form a receiver runs on the response side
+ * to refuse a settlement callback whose signature carries no
+ * bounded lifetime — every measured call runs the
+ * post-cryptographic `expires === undefined` presence check the
+ * plain response verify rows above never pay, because they set
+ * no requirement. One measured op verifies the one pinned
+ * dated fixture with `requireExpires: true` and re-pins that
+ * the result is ok and the returned `expires` is the pinned
+ * value (a 600-second lifetime from the pinned `created`,
+ * verified at `created + 60`, inside the lifetime). Outside
+ * timing, the rejecting half is pinned once: an expires-less
+ * response under the option returns exactly
+ * `{ ok: false, code: "MISSING_EXPIRES" }` with the pinned
+ * reason — so the measured path cannot be an empty one — and
+ * the same expires-less response still verifies with the
+ * option unset, because the requirement is opt-in. Unlike
+ * `created`, `expires` is never auto-minted, so the
+ * expires-less fixture is an ordinary `signResponse` call
+ * with `expires` omitted — no hand-built base is needed (the
+ * contrast with the requireCreated row, whose created-less
+ * fixture had to be hand-built because `signResponse` always
+ * mints `created`). (A forged expires-less response reports
+ * `SIGNATURE_MISMATCH`, not `MISSING_EXPIRES` — the
+ * cryptographic check runs first — pinned in
+ * `test/responseRequireFreshness.test.ts`, not repeated here.)
+ * Zero network, zero randomness in the measured assertions, no
+ * wall clock (every verify instant is injected).
+ */
+function benchmarkVerifyResponseRequireExpires(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+      expires: RESPONSE_REQUIRE_EXPIRES,
+    },
+  );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+    requireExpires: true,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (
+      !r.ok ||
+      r.created !== RESPONSE_BENCH_CREATED ||
+      r.expires !== RESPONSE_REQUIRE_EXPIRES
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with requireExpires (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the dated fixture verifies under the
+  // requirement and the returned expires is the pinned value.
+  assertAccepted("outside timing");
+
+  // Outside timing: an expires-less response under the option
+  // is rejected with the pinned code and reason.
+  // `signResponse` never mints `expires` on its own, so the
+  // fixture is the same call with `expires` omitted.
+  const noExpiresSigned = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+    },
+  );
+  const missing = verifyResponse(noExpiresSigned, verifyOpts);
+  if (
+    missing.ok ||
+    missing.code !== RESPONSE_REQUIRE_EXPIRES_CODE ||
+    missing.reason !== RESPONSE_REQUIRE_EXPIRES_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: expires-less result ${JSON.stringify(missing)} ` +
+        `(expected MISSING_EXPIRES)`,
+    );
+
+  // Outside timing: without the option the same
+  // expires-less response verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyResponse(noExpiresSigned, {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: expires-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
 /**
  * Pinned shape of the `verifyResponse` allowedAlgs benchmark:
  * the same ed25519 response fixture as `benchmarkVerifyResponse`
@@ -25858,6 +25967,11 @@ results.push({
   alg: "verifyResponse requireCreated",
   op: "verify",
   ops: benchmarkVerifyResponseRequireCreated(),
+});
+results.push({
+  alg: "verifyResponse requireExpires",
+  op: "verify",
+  ops: benchmarkVerifyResponseRequireExpires(),
 });
 results.push({
   alg: "addResponseSignature + verifyResponse (2 labels)",
