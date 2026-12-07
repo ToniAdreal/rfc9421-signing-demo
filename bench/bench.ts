@@ -12983,6 +12983,130 @@ function benchmarkVerifyResponseTrailer(): number {
   }, ITERATIONS);
 }
 
+const RESPONSE_REQUIRE_CREATED_CODE = "MISSING_CREATED";
+const RESPONSE_REQUIRE_CREATED_REASON =
+  "signature carries no `created` timestamp but requireCreated is set";
+const RESPONSE_REQUIRE_CREATED_COVERED = ["@status"] as const;
+
+/**
+ * `verifyResponse` with `requireCreated` steady state: the
+ * created-presence form a receiver runs on the response side
+ * to refuse a settlement callback whose signature carries no
+ * `created` timestamp — every measured call runs the
+ * post-cryptographic `created === undefined` presence check the
+ * plain response verify rows above never pay, because they set
+ * no requirement. One measured op verifies the one pinned
+ * dated response fixture with `requireCreated: true` and
+ * re-pins that the result is ok and the returned `created` is
+ * the pinned value. Outside timing, the rejecting half is
+ * pinned once: a created-less response under the option
+ * returns exactly `{ ok: false, code: "MISSING_CREATED" }`
+ * with the pinned reason — so the measured path cannot be an
+ * empty one — and the same created-less response still
+ * verifies with the option unset, because the requirement is
+ * opt-in. (A forged created-less response reports
+ * `SIGNATURE_MISMATCH`, not `MISSING_CREATED` — the
+ * cryptographic check runs first — pinned in
+ * `test/responseRequireFreshness.test.ts`, not repeated here.)
+ * Zero network, zero randomness in the measured assertions, no
+ * wall clock (every verify instant is injected).
+ */
+function benchmarkVerifyResponseRequireCreated(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+    },
+  );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+    requireCreated: true,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (!r.ok || r.created !== RESPONSE_BENCH_CREATED)
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with requireCreated (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the dated fixture verifies under the
+  // requirement and the returned created is the pinned value.
+  assertAccepted("outside timing");
+
+  // Outside timing: a created-less response under the option
+  // is rejected with the pinned code and reason.
+  // `signResponse` always mints `created` (it defaults to now
+  // when omitted), so the fixture is hand-built with
+  // `buildSignatureBase` + `signatureInputValue` + a raw ed25519
+  // sign over the exact `RequestLike` shape `verifyResponse`
+  // synthesizes internally (see `responseToRequestLike` in
+  // `src/response.ts`) — the same shape
+  // `test/responseRequireFreshness.test.ts` uses.
+  const noCreatedReq: RequestLike = {
+    method: "",
+    url: "https://response.invalid/",
+    headers: {},
+    status: 200,
+  };
+  const noCreatedParams: SignatureParams = {
+    keyid: RESPONSE_BENCH_KID,
+    alg: "ed25519",
+  };
+  const noCreatedBase = buildSignatureBase(
+    [...RESPONSE_REQUIRE_CREATED_COVERED],
+    noCreatedReq,
+    noCreatedParams,
+  );
+  const noCreatedSig = edSign(
+    null,
+    Buffer.from(noCreatedBase, "utf8"),
+    privateKey,
+  );
+  const noCreatedSigned: SignedHttpResponse = {
+    status: 200,
+    headers: {
+      "signature-input": signatureInputValue(
+        "sig1",
+        [...RESPONSE_REQUIRE_CREATED_COVERED],
+        noCreatedParams,
+      ),
+      signature: `sig1=:${noCreatedSig.toString("base64")}:`,
+    },
+  };
+  const missing = verifyResponse(noCreatedSigned, verifyOpts);
+  if (
+    missing.ok ||
+    missing.code !== RESPONSE_REQUIRE_CREATED_CODE ||
+    missing.reason !== RESPONSE_REQUIRE_CREATED_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: created-less result ${JSON.stringify(missing)} ` +
+        `(expected MISSING_CREATED)`,
+    );
+
+  // Outside timing: without the option the same
+  // created-less response verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyResponse(noCreatedSigned, {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: created-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
 /**
  * Pinned shape of the `verifyResponse` allowedAlgs benchmark:
  * the same ed25519 response fixture as `benchmarkVerifyResponse`
@@ -25729,6 +25853,11 @@ results.push({
   alg: "verifyResponse (;tr trailer)",
   op: "verify",
   ops: benchmarkVerifyResponseTrailer(),
+});
+results.push({
+  alg: "verifyResponse requireCreated",
+  op: "verify",
+  ops: benchmarkVerifyResponseRequireCreated(),
 });
 results.push({
   alg: "addResponseSignature + verifyResponse (2 labels)",
