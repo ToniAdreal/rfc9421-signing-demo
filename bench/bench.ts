@@ -1310,6 +1310,7 @@ import {
   type SignedHttpResponse,
   type StructuredFieldType,
   type VerifiedFetchFn,
+  type VerifiedFetchResult,
   type VerifyAllOptions,
 } from "../src/index.js";
 
@@ -19816,6 +19817,113 @@ async function benchmarkVerifiedFetch(): Promise<number> {
 }
 
 /**
+ * Pinned shape of one `verifiedFetch` `responseBody: "bytes"` round
+ * trip (backlog #1599): the same 200 status and verification
+ * identity as {@link assertVerifiedFetchRoundTrip}, but the body
+ * must come back as a `Buffer` byte-identical to the signed
+ * settlement bytes — not the decoded string the default `"text"`
+ * mode returns. The comparison is against the fixed UTF-8 bytes of
+ * `VERIFIED_FETCH_RESPONSE_BODY`, so a row that silently fell back
+ * to text (or re-encoded the bytes) turns red on every pass.
+ */
+function assertVerifiedFetchResponseBodyBytesRoundTrip(
+  result: VerifiedFetchResult<string | Buffer>,
+  where: string,
+): void {
+  const v = result.verifyResult;
+  if (
+    result.response.status !== 200 ||
+    !Buffer.isBuffer(result.body) ||
+    !result.body.equals(
+      Buffer.from(VERIFIED_FETCH_RESPONSE_BODY, "utf8"),
+    ) ||
+    !v.ok ||
+    v.label !== "sig1" ||
+    v.keyId !== VERIFIED_FETCH_KEY_ID ||
+    v.alg !== "ed25519" ||
+    v.nonce !== VERIFIED_FETCH_NONCE ||
+    v.created !== VERIFIED_FETCH_CREATED ||
+    v.coveredComponents?.join(" ") !== "@status content-digest"
+  )
+    throw new Error(
+      `benchmark self-check failed: verifiedFetch responseBody "bytes" ${where} round trip gave ` +
+        `${result.response.status} ${Buffer.isBuffer(result.body) ? `Buffer(${result.body.length} bytes)` : JSON.stringify(result.body)} ${JSON.stringify(v)}`,
+    );
+}
+
+/**
+ * `verifiedFetch` `responseBody: "bytes"` steady state (backlog
+ * #1599): the binary-body form a settlement caller runs when the
+ * gateway answers with bytes it must keep verbatim — a signed PDF
+ * receipt, a protobuf payload — instead of the default text mode,
+ * which the existing `verifiedFetch` rows never timed (they call
+ * with no `responseBody`, so the `"bytes"` branch that returns the
+ * raw `Buffer` was never a measured cost). One measured op is the
+ * same signed POST round trip as the single-label row, with
+ * `responseBody: "bytes"`, self-checking on every pass that the
+ * body is a `Buffer` byte-identical to the signed settlement bytes
+ * and that the verification identity is the pinned one (see
+ * {@link assertVerifiedFetchResponseBodyBytesRoundTrip}).
+ * Asserted outside timing: the same call with no `responseBody`
+ * returns the identical bytes as a string (the measured path is
+ * the bytes branch, not the default), and a delivery whose body
+ * was flipped after signing still throws a `VerifyError` with the
+ * pinned `BODY_DIGEST_MISMATCH` code under `responseBody:
+ * "bytes"` — verification still runs on the bytes path, so the row
+ * cannot be measuring a path that skips it.
+ */
+async function benchmarkVerifiedFetchResponseBodyBytes(): Promise<number> {
+  const s = await startVerifiedFetchServer();
+  try {
+    const clientPair = generateEd25519KeyPair();
+    const sign = {
+      keyId: VERIFIED_FETCH_CLIENT_KEY_ID,
+      alg: "ed25519" as const,
+      key: clientPair.privateKey,
+      created: VERIFIED_FETCH_CREATED,
+      nonce: VERIFIED_FETCH_CLIENT_NONCE,
+    };
+    const verify = { key: s.gatewayPublicKey, now: VERIFIED_FETCH_NOW };
+    const base = `http://127.0.0.1:${s.port}`;
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: VERIFIED_FETCH_REQUEST_BODY,
+    };
+    const bytesOpts = { sign, verify, responseBody: "bytes" as const };
+    assertVerifiedFetchResponseBodyBytesRoundTrip(
+      await verifiedFetch(`${base}/settled`, init, bytesOpts),
+      "probe",
+    );
+    assertVerifiedFetchRoundTrip(
+      await verifiedFetch(`${base}/settled`, init, { sign, verify }),
+      "text default probe",
+    );
+    let tampered: unknown;
+    try {
+      await verifiedFetch(`${base}/tampered`, init, bytesOpts);
+    } catch (e) {
+      tampered = e;
+    }
+    if (!isVerifyError(tampered) || tampered.code !== "BODY_DIGEST_MISMATCH")
+      throw new Error(
+        `benchmark self-check failed: tampered verifiedFetch responseBody "bytes" delivery gave ` +
+          `${tampered instanceof Error ? `${tampered.name}: ${tampered.message}` : "no throw"} ` +
+          `(expected VerifyError BODY_DIGEST_MISMATCH)`,
+      );
+    const ops = await measureAsync(async () => {
+      assertVerifiedFetchResponseBodyBytesRoundTrip(
+        await verifiedFetch(`${base}/settled`, init, bytesOpts),
+        "timed",
+      );
+    }, ITERATIONS);
+    return ops;
+  } finally {
+    await s.close();
+  }
+}
+
+/**
  * Fixed fixture for the multi-label `verifiedFetch` end-to-end row
  * (backlog #1122): the client twin of the `verifyAllResponseLabels`
  * row — the same loopback settlement response, but dual-signed
@@ -25729,6 +25837,11 @@ results.push({
   alg: "verifiedFetch (signed POST, loopback)",
   op: "sign+fetch+verify",
   ops: await benchmarkVerifiedFetch(),
+});
+results.push({
+  alg: 'verifiedFetch responseBody "bytes" (signed POST, loopback)',
+  op: "sign+fetch+verify",
+  ops: await benchmarkVerifiedFetchResponseBodyBytes(),
 });
 results.push({
   alg: "verifiedFetch multi-label (signed POST, loopback, 2 labels)",
