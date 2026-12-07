@@ -12870,6 +12870,119 @@ function benchmarkVerifyResponseRequireTag(): number {
   }, ITERATIONS);
 }
 
+const RESPONSE_TRAILER_VALUE = "settle-1600-1";
+const RESPONSE_TRAILER_COVERED = [
+  "@status",
+  "content-digest",
+  "x-settlement-id;tr",
+] as const;
+const RESPONSE_TRAILER_FORGED_CODE = "SIGNATURE_MISMATCH";
+const RESPONSE_TRAILER_FORGED_REASON = "signature mismatch";
+const RESPONSE_TRAILER_DROPPED_CODE = "SIGNATURE_BASE_BUILD_FAILED";
+const RESPONSE_TRAILER_DROPPED_REASON =
+  'cannot rebuild signature base: covered trailer field "x-settlement-id" is missing from the request';
+
+/**
+ * Pinned shape of the single-label `verifyResponse` trailer
+ * benchmark: one ed25519 key pair (generated once, outside
+ * timing), one settlement response fixture signed outside
+ * timing covering `@status` / `content-digest` /
+ * `x-settlement-id;tr` — the trailer-bound form a gateway runs
+ * on the response side when the settlement id arrives as a
+ * chunked trailer rather than a header, so the plain response
+ * verify rows above never timed it (they cover no `;tr`
+ * component, so the trailer lookup and base construction were
+ * never a measured cost on the single-label response path; the
+ * request side has the twin row, and the response side has
+ * only the dual-label trailer rows, which price two labels at
+ * once). One measured op verifies the pinned fixture and
+ * re-pins the identity (alg, keyid, `created`, exact covered
+ * components) on every pass, so a silently dropped trailer
+ * cannot produce a fast-but-meaningless number. Outside
+ * timing, the negative halves are pinned once: a forged
+ * trailer value reports `SIGNATURE_MISMATCH`, and a signature
+ * received without its trailers fails closed with
+ * `SIGNATURE_BASE_BUILD_FAILED` (never silently verified).
+ * Zero network, zero randomness in the measured assertions, no
+ * wall clock (every verify instant is injected).
+ */
+function benchmarkVerifyResponseTrailer(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signResponse(
+    {
+      status: 200,
+      headers: {},
+      body: RESPONSE_BENCH_BODY,
+      trailers: { "x-settlement-id": RESPONSE_TRAILER_VALUE },
+    },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: privateKey,
+      created: RESPONSE_BENCH_CREATED,
+      coveredComponents: [...RESPONSE_TRAILER_COVERED],
+    },
+  );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  };
+  const assertTrailerVerified = (where: string): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (
+      !r.ok ||
+      r.alg !== "ed25519" ||
+      r.keyId !== RESPONSE_BENCH_KID ||
+      r.created !== RESPONSE_BENCH_CREATED ||
+      JSON.stringify(r.coveredComponents) !==
+        JSON.stringify(RESPONSE_TRAILER_COVERED)
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyResponse ;tr trailer (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the trailer-bound fixture verifies with
+  // its pinned identity.
+  assertTrailerVerified("outside timing");
+
+  // Outside timing: a forged trailer value fails with the
+  // pinned code and reason.
+  const forged = verifyResponse(
+    {
+      ...signed,
+      trailers: { "x-settlement-id": "forged-value" },
+    },
+    verifyOpts,
+  );
+  if (
+    forged.ok ||
+    forged.code !== RESPONSE_TRAILER_FORGED_CODE ||
+    forged.reason !== RESPONSE_TRAILER_FORGED_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: forged trailer gave ${JSON.stringify(forged)}`,
+    );
+
+  // Outside timing: a ;tr signature received without its
+  // trailers fails closed, never silently verifies.
+  const dropped: SignedHttpResponse = { ...signed };
+  delete dropped.trailers;
+  const droppedRes = verifyResponse(dropped, verifyOpts);
+  if (
+    droppedRes.ok ||
+    droppedRes.code !== RESPONSE_TRAILER_DROPPED_CODE ||
+    droppedRes.reason !== RESPONSE_TRAILER_DROPPED_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: dropped trailer gave ${JSON.stringify(droppedRes)}`,
+    );
+
+  return measure(() => {
+    assertTrailerVerified("measured pass");
+  }, ITERATIONS);
+}
+
 /**
  * Pinned shape of the `verifyResponse` allowedAlgs benchmark:
  * the same ed25519 response fixture as `benchmarkVerifyResponse`
@@ -25611,6 +25724,11 @@ results.push({
   alg: "verifyResponse requireTag",
   op: "verify",
   ops: benchmarkVerifyResponseRequireTag(),
+});
+results.push({
+  alg: "verifyResponse (;tr trailer)",
+  op: "verify",
+  ops: benchmarkVerifyResponseTrailer(),
 });
 results.push({
   alg: "addResponseSignature + verifyResponse (2 labels)",
