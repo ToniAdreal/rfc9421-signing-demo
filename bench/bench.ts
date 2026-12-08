@@ -15793,6 +15793,245 @@ async function benchmarkJwksRefreshSignal(): Promise<number> {
 }
 
 /**
+ * Pinned kid of the `JwksKeyStore.refresh` `fetchTimeoutMs`
+ * benchmark: one ed25519 key (generated once, outside timing),
+ * published under this kid by a real loopback `http` server.
+ */
+const JWKS_REFRESH_FETCH_TIMEOUT_KID = "bench-refresh-fetch-timeout-key";
+
+/**
+ * Pinned `fetchTimeoutMs` deadline of the
+ * `JwksKeyStore.refresh` timeout benchmark, in milliseconds. Ten,
+ * not the demo's 50ms tiny deadline: at 50ms the standard 3,200
+ * passes would cost ~160s of wall clock for a row whose number is
+ * the deadline floor, while 10ms keeps the row bounded at ~32s and
+ * still sits well above Node's ~1ms timer granularity — the same
+ * call the `verifiedFetch timeout` row makes (see its README
+ * prose). The timeout path itself is deadline-agnostic: the unit
+ * tests pin the 50ms behaviour verbatim (see
+ * `test/jwksFetchTimeout.test.ts`).
+ */
+const JWKS_REFRESH_FETCH_TIMEOUT_MS = 10;
+
+/**
+ * Pinned error of a `JwksKeyStore.refresh` that hits its
+ * `fetchTimeoutMs` deadline: the exact message `refresh()` throws
+ * when the default fetch is aborted by the deadline (see
+ * `src/jwks.ts` `fetchWithTimeout`).
+ */
+const JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE =
+  `JwksKeyStore: JWKS fetch timed out after ${JWKS_REFRESH_FETCH_TIMEOUT_MS}ms`;
+
+/**
+ * Pinned shape of the `JwksKeyStore.refresh` `fetchTimeoutMs`
+ * benchmark: one ed25519 key (generated once, outside timing)
+ * published under this kid by a real loopback `http` server that
+ * serves the pinned JWKS document while `hold` is false and holds
+ * the response — never a byte — while it is true, so a refresh
+ * under the hold can only settle by hitting its deadline.
+ *
+ * Outside timing, three halves of the timeout contract are pinned
+ * once: the priming refresh installs the one-key snapshot (one
+ * fetch, the kid resolves, exactly one `stats().refreshes`, zero
+ * failures); a held refresh rejects with the pinned timeout error,
+ * makes exactly one fetch, counts exactly one more
+ * `stats().refreshFailures` and no more `stats().refreshes`, and
+ * leaves the snapshot and freshness untouched — the timeout is
+ * terminal for retries, so no second attempt is ever started; and
+ * a plain refresh afterwards still succeeds under the same
+ * `fetchTimeoutMs` configuration, so a timeout never wedges the
+ * store — the normal endpoint under the same deadline is the
+ * proof the bench only prices the hung path. Every measured pass
+ * holds the response and re-proves the timeout half: the exact
+ * timeout error, exactly one more fetch, exactly one more
+ * `stats().refreshFailures` and no more `stats().refreshes`, the
+ * snapshot and freshness untouched, and the primed kid still
+ * resolving — so the number prices the hung-endpoint bound a
+ * gateway pays when its JWKS publisher goes quiet, not a refresh.
+ * The timed passes make no wall-clock assertions, only the pinned
+ * message and the counters, so a loaded host moves the ops/sec
+ * figure toward the deadline floor without ever turning the row
+ * red.
+ */
+async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
+  const { publicKey } = generateEd25519KeyPair();
+  const doc = {
+    keys: [
+      {
+        ...exportPublicKeyJwk(publicKey),
+        kid: JWKS_REFRESH_FETCH_TIMEOUT_KID,
+      },
+    ],
+  };
+  const body = JSON.stringify(doc);
+  let hold = false;
+  let requests = 0;
+  const server = createServer((req, res) => {
+    void req;
+    requests++;
+    if (!hold) {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body, "utf8")),
+      });
+      res.end(body);
+      return;
+    }
+    // Hold the response: never a byte, so the only way this refresh
+    // settles is the `fetchTimeoutMs` deadline aborting it. The
+    // socket closes from the client side on abort; nothing is ever
+    // written here.
+    res.on("error", () => {});
+  });
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      server.listen(0, "127.0.0.1", () => {
+        const port = (server.address() as AddressInfo).port;
+        resolve(`http://127.0.0.1:${port}/.well-known/jwks.json`);
+      });
+      server.on("error", reject);
+    });
+    const store = new JwksKeyStore(url, {
+      fetchTimeoutMs: JWKS_REFRESH_FETCH_TIMEOUT_MS,
+    });
+    // Outside timing: the priming refresh installs the snapshot.
+    await store.refresh();
+    const primedAt = store.lastRefreshedAt;
+    // `number`, not the inferred literal `1`: the `!== 1` throws
+    // below would otherwise narrow the counter to `1` and the
+    // `!== 2` check after the timeout would fail to compile
+    // (TS2367) — the expected counts are therefore `number`
+    // constants, the same dodge as
+    // `SIGNAL_ABORT_EXPECTED_REQUESTS` in
+    // benchmarkJwksRefreshSignal.
+    const FETCH_TIMEOUT_PRIMED_REQUESTS: number = 1;
+    const FETCH_TIMEOUT_POST_TIMEOUT_REQUESTS: number = 2;
+    const FETCH_TIMEOUT_POST_RECOVERY_REQUESTS: number = 3;
+    if (
+      requests !== FETCH_TIMEOUT_PRIMED_REQUESTS ||
+      primedAt === null ||
+      store.size !== 1 ||
+      store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
+      store.stats().refreshes !== 1 ||
+      store.stats().refreshFailures !== 0
+    )
+      throw new Error(
+        `benchmark self-check failed: priming fetchTimeoutMs refresh gave requests ${requests}, lastRefreshedAt ${primedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 1, a lastRefreshedAt, size 1, refreshes 1, refreshFailures 0, pinned kid resolving)`,
+      );
+    // Outside timing: a held refresh hits the deadline and rejects
+    // with the pinned timeout error, terminal for retries.
+    hold = true;
+    let timeoutErr: unknown;
+    try {
+      await store.refresh();
+    } catch (e) {
+      timeoutErr = e;
+    }
+    hold = false;
+    if (
+      !(timeoutErr instanceof Error) ||
+      timeoutErr.message !== JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE
+    )
+      throw new Error(
+        `benchmark self-check failed: held fetchTimeoutMs refresh threw ${timeoutErr instanceof Error ? JSON.stringify(timeoutErr.message) : String(timeoutErr)} (expected ${JSON.stringify(JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE)})`,
+      );
+    if (
+      requests !== FETCH_TIMEOUT_POST_TIMEOUT_REQUESTS ||
+      store.lastRefreshedAt !== primedAt ||
+      store.size !== 1 ||
+      store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
+      store.stats().refreshes !== 1 ||
+      store.stats().refreshFailures !== 1
+    )
+      throw new Error(
+        `benchmark self-check failed: held fetchTimeoutMs refresh left requests ${requests}, lastRefreshedAt ${store.lastRefreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 2, lastRefreshedAt ${primedAt}, size 1, refreshes 1, refreshFailures 1, pinned kid resolving)`,
+      );
+    // Outside timing: a plain refresh afterwards still succeeds
+    // under the same `fetchTimeoutMs` configuration — a timeout
+    // never wedges the store, and the normal endpoint under the
+    // same deadline is the proof the bench only prices the hung
+    // path.
+    await store.refresh();
+    const recoveredAt = store.lastRefreshedAt;
+    if (
+      requests !== FETCH_TIMEOUT_POST_RECOVERY_REQUESTS ||
+      recoveredAt === null ||
+      recoveredAt < primedAt ||
+      store.size !== 1 ||
+      store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
+      store.stats().refreshes !== 2 ||
+      store.stats().refreshFailures !== 1
+    )
+      throw new Error(
+        `benchmark self-check failed: post-timeout refresh gave requests ${requests}, lastRefreshedAt ${recoveredAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 3, lastRefreshedAt >= ${primedAt}, size 1, refreshes 2, refreshFailures 1, pinned kid resolving)`,
+      );
+    // Baselines for the timed loop: each timed pass must move the
+    // fetch count and the failure count by exactly one and nothing
+    // else.
+    const timedRequests = requests;
+    const timedRefreshedAt = recoveredAt;
+    const timedStats = store.stats();
+    let timedPasses = 0;
+    const ops = await measureAsync(async () => {
+      hold = true;
+      let timedErr: unknown;
+      try {
+        await store.refresh();
+      } catch (e) {
+        timedErr = e;
+      } finally {
+        hold = false;
+      }
+      timedPasses++;
+      if (
+        !(timedErr instanceof Error) ||
+        timedErr.message !== JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE
+      )
+        throw new Error(
+          `benchmark self-check failed: held fetchTimeoutMs refresh threw ${timedErr instanceof Error ? JSON.stringify(timedErr.message) : String(timedErr)} (expected ${JSON.stringify(JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE)})`,
+        );
+      if (requests - timedRequests !== timedPasses)
+        throw new Error(
+          `benchmark self-check failed: held fetchTimeoutMs refreshes made ${requests - timedRequests} fetches over ${timedPasses} passes (expected exactly one fetch per pass)`,
+        );
+      const stats = store.stats();
+      if (
+        stats.refreshes !== timedStats.refreshes ||
+        stats.refreshFailures !== timedStats.refreshFailures + timedPasses
+      )
+        throw new Error(
+          `benchmark self-check failed: held fetchTimeoutMs refresh counted stats ${JSON.stringify(stats)} after ${timedPasses} passes (expected refreshes ${timedStats.refreshes}, refreshFailures ${timedStats.refreshFailures + timedPasses})`,
+        );
+      if (store.lastRefreshedAt !== timedRefreshedAt)
+        throw new Error(
+          `benchmark self-check failed: held fetchTimeoutMs refresh moved lastRefreshedAt from ${timedRefreshedAt} to ${store.lastRefreshedAt} (expected unchanged)`,
+        );
+      if (
+        store.size !== 1 ||
+        store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined
+      )
+        throw new Error(
+          "benchmark self-check failed: held fetchTimeoutMs refresh dropped the primed kid",
+        );
+    }, ITERATIONS);
+    if (
+      requests - timedRequests !== WARMUP + ITERATIONS ||
+      store.stats().refreshFailures !==
+        timedStats.refreshFailures + WARMUP + ITERATIONS
+    )
+      throw new Error(
+        `benchmark self-check failed: timed fetchTimeoutMs refreshes made ${requests - timedRequests} fetches and counted ${store.stats().refreshFailures - timedStats.refreshFailures} failures (expected ${WARMUP + ITERATIONS} of each)`,
+      );
+    return ops;
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
+  }
+}
+
+/**
  * Pinned shape of the `JwksKeyStore.clear` + `keyIds` benchmark
  * document: the three key shapes the store supports (ed25519 /
  * P-256 / RSA), one freshly generated key pair per shape
@@ -27253,6 +27492,11 @@ results.push({
   alg: "JwksKeyStore.refresh (signal, pre-aborted)",
   op: "refresh",
   ops: await benchmarkJwksRefreshSignal(),
+});
+results.push({
+  alg: "JwksKeyStore.refresh (fetchTimeoutMs 10, loopback hang)",
+  op: "refresh",
+  ops: await benchmarkJwksRefreshFetchTimeout(),
 });
 results.push({
   alg: "JwksKeyStore.refreshIfStale (fresh)",
