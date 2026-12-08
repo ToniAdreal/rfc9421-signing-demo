@@ -14358,6 +14358,291 @@ function benchmarkVerifyAllResponseLabelsRequireTagByLabel(): number {
 }
 
 /**
+ * Pinned shape of the `verifyAllResponseLabels`
+ * requireCreatedByLabel / requireExpiresByLabel benchmark: one
+ * ed25519 key pair for the merchant (generated once, outside
+ * timing), one 32-byte HMAC secret for the gateway, and three
+ * dual-label fixtures signed outside timing with `created` /
+ * `expires` pinned under two pinned keyids (merchant / gateway,
+ * the canonical multi-party labels) over the same settlement
+ * response fixture as the plain `verifyAllResponseLabels` row,
+ * with the verifier's injected `now` at the `created` instant +
+ * 60s. The merchant label is mapped `true` in
+ * `requireCreatedByLabel` and the gateway label is mapped `true`
+ * in `requireExpiresByLabel`, and both globals are left unset,
+ * so each map entry drives only its own label. The merchant
+ * no-created fixture is hand-built with `buildSignatureBase` +
+ * `signatureInputValue` + a raw ed25519 sign over the exact
+ * `RequestLike` shape `verifyResponse` synthesizes internally
+ * (see `responseToRequestLike` in `src/response.ts`) — the same
+ * shape `test/responseRequireFreshness.test.ts` uses — because
+ * `signResponse` always mints `created` (it defaults to now
+ * when omitted); the gateway no-expires fixture needs no
+ * hand-building, since `expires` is never auto-minted.
+ */
+const RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_EXPIRES =
+  RESPONSE_BENCH_CREATED + 600;
+const RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_CREATED_CODE =
+  "MISSING_CREATED";
+const RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_CREATED_REASON =
+  "signature carries no `created` timestamp but requireCreated is set";
+const RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_EXPIRES_CODE =
+  "MISSING_EXPIRES";
+const RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_EXPIRES_REASON =
+  "signature carries no `expires` timestamp but requireExpires is set";
+
+/**
+ * `verifyAllResponseLabels` with `requireCreatedByLabel` /
+ * `requireExpiresByLabel` steady state: the response-side twin of
+ * `benchmarkVerifyAllRequireFreshnessByLabel` — the per-label
+ * freshness-existence form a multi-party receiver runs when each
+ * signer must bound its own signature differently (the merchant
+ * signature must carry a `created` timestamp so its age is
+ * auditable; the gateway signature must carry an `expires`
+ * timestamp so its lifetime is bounded), which the existing
+ * response verify rows never timed (they pass no freshness
+ * requirement, so the per-label map resolution and the
+ * post-cryptographic presence check were never a measured cost
+ * on the response side; the response path forwards to
+ * `verifyAllLabels`). One measured op verifies three dual-label
+ * fixtures: the fully dated dual (both labels ok, with the
+ * pinned `created` / `expires` returned); the no-created-merchant
+ * dual (merchant exactly `MISSING_CREATED` with the pinned
+ * reason while the fully dated gateway label still verifies,
+ * proving the merchant's map entry does not leak into the
+ * gateway); and the no-expires-gateway dual (gateway exactly
+ * `MISSING_EXPIRES` with the pinned reason while the fully
+ * dated merchant label still verifies, proving the gateway's
+ * map entry does not leak into the merchant). Outside timing,
+ * the opt-in halves are pinned once: both undated duals verify
+ * with no option passed, and explicit `merchant: false` /
+ * `gateway: false` map entries likewise let them through — the
+ * map entries, not the label names, drive the checks. Zero
+ * network, zero randomness in the measured assertions, no wall
+ * clock (every verify instant is injected).
+ */
+function benchmarkVerifyAllResponseLabelsRequireCreatedExpiresByLabel(): number {
+  const {
+    publicKey: merchantPublic,
+    privateKey: merchantPrivate,
+  } = generateEd25519KeyPair();
+  const gatewaySecret = secretKey("gateway-shared-secret-32-bytes-0!");
+
+  const merchantDated = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      key: merchantPrivate,
+      created: RESPONSE_BENCH_CREATED,
+      expires: RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_EXPIRES,
+      label: "merchant",
+    },
+  );
+  const dualDated = addResponseSignature(merchantDated, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    expires: RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_EXPIRES,
+    label: "gateway",
+  });
+  const dualNoExpires = addResponseSignature(merchantDated, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    label: "gateway",
+  });
+
+  // The no-created merchant fixture is hand-built: `signResponse`
+  // always mints `created`, so a foreign signer that omits it can
+  // only be minted with the public signature-base primitives over
+  // the exact `RequestLike` shape `verifyResponse` synthesizes
+  // internally. The unsigned headers are the dated merchant
+  // fixture's own headers with the signature dictionaries
+  // stripped, so the `content-digest` value is the one
+  // `signResponse` minted for this body; the covered components
+  // are the dated fixture's own list, so the base cannot drift
+  // from what the sign side covers.
+  const merchantCovered = merchantDated.coveredComponents;
+  if (merchantCovered === undefined)
+    throw new Error(
+      "benchmark self-check failed: signResponse did not return coveredComponents",
+    );
+  const unsignedHeaders: Record<string, string> = {};
+  for (const [k, v] of Object.entries(merchantDated.headers)) {
+    const lower = k.toLowerCase();
+    if (lower === "signature-input" || lower === "signature") continue;
+    unsignedHeaders[k] = v;
+  }
+  const noCreatedParams: SignatureParams = {
+    keyid: RESPONSE_BENCH_KID,
+    alg: "ed25519",
+    expires: RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_EXPIRES,
+  };
+  const noCreatedReq: RequestLike = {
+    method: "",
+    url: "https://response.invalid/",
+    headers: unsignedHeaders,
+    body: RESPONSE_BENCH_BODY,
+    status: 200,
+  };
+  const noCreatedBase = buildSignatureBase(
+    [...merchantCovered],
+    noCreatedReq,
+    noCreatedParams,
+  );
+  const noCreatedSig = edSign(
+    null,
+    Buffer.from(noCreatedBase, "utf8"),
+    merchantPrivate,
+  );
+  const merchantNoCreated: SignedHttpResponse = {
+    status: 200,
+    headers: {
+      ...unsignedHeaders,
+      "signature-input": signatureInputValue(
+        "merchant",
+        [...merchantCovered],
+        noCreatedParams,
+      ),
+      signature: `merchant=:${noCreatedSig.toString("base64")}:`,
+    },
+    body: RESPONSE_BENCH_BODY,
+  };
+  const dualNoCreated = addResponseSignature(merchantNoCreated, {
+    keyId: RESPONSE_BENCH_GATEWAY_KID,
+    alg: "hmac-sha256",
+    key: gatewaySecret,
+    created: RESPONSE_BENCH_CREATED,
+    expires: RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_EXPIRES,
+    label: "gateway",
+  });
+
+  const verifyOpts = {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+    requireCreatedByLabel: { merchant: true },
+    requireExpiresByLabel: { gateway: true },
+  };
+  const assertTriple = (where: string): void => {
+    const dated = verifyAllResponseLabels(dualDated, verifyOpts);
+    if (
+      dated.length !== 2 ||
+      dated[0]?.label !== "merchant" ||
+      !dated[0]?.ok ||
+      dated[0]?.created !== RESPONSE_BENCH_CREATED ||
+      dated[0]?.expires !== RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_EXPIRES ||
+      dated[1]?.label !== "gateway" ||
+      !dated[1]?.ok ||
+      dated[1]?.created !== RESPONSE_BENCH_CREATED ||
+      dated[1]?.expires !== RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_EXPIRES
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with requireCreatedByLabel/requireExpiresByLabel (${where}, dated dual) gave ${JSON.stringify(dated)}`,
+      );
+    const noCreated = verifyAllResponseLabels(dualNoCreated, verifyOpts);
+    if (
+      noCreated.length !== 2 ||
+      noCreated[0]?.label !== "merchant" ||
+      noCreated[0]?.ok ||
+      noCreated[0]?.code !==
+        RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_CREATED_CODE ||
+      noCreated[0]?.reason !==
+        RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_CREATED_REASON ||
+      noCreated[1]?.label !== "gateway" ||
+      !noCreated[1]?.ok
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with requireCreatedByLabel/requireExpiresByLabel (${where}, no-created-merchant dual) gave ${JSON.stringify(noCreated)}`,
+      );
+    const noExpires = verifyAllResponseLabels(dualNoExpires, verifyOpts);
+    if (
+      noExpires.length !== 2 ||
+      noExpires[0]?.label !== "merchant" ||
+      !noExpires[0]?.ok ||
+      noExpires[1]?.label !== "gateway" ||
+      noExpires[1]?.ok ||
+      noExpires[1]?.code !==
+        RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_EXPIRES_CODE ||
+      noExpires[1]?.reason !==
+        RESPONSE_REQUIRE_FRESHNESS_BY_LABEL_MISSING_EXPIRES_REASON
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyAllResponseLabels with requireCreatedByLabel/requireExpiresByLabel (${where}, no-expires-gateway dual) gave ${JSON.stringify(noExpires)}`,
+      );
+  };
+
+  // Outside timing: all three fixtures self-check under the
+  // per-label requirements before any timing starts.
+  assertTriple("outside timing");
+
+  // Outside timing: with no option both undated duals verify —
+  // the requirements are opt-in and the default behaviour is
+  // unchanged.
+  const defaultedNoCreated = verifyAllResponseLabels(dualNoCreated, {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (
+    defaultedNoCreated.length !== 2 ||
+    defaultedNoCreated.some((r) => !r.ok)
+  )
+    throw new Error(
+      `benchmark self-check failed: no-created default gave ${JSON.stringify(defaultedNoCreated)}`,
+    );
+  const defaultedNoExpires = verifyAllResponseLabels(dualNoExpires, {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (
+    defaultedNoExpires.length !== 2 ||
+    defaultedNoExpires.some((r) => !r.ok)
+  )
+    throw new Error(
+      `benchmark self-check failed: no-expires default gave ${JSON.stringify(defaultedNoExpires)}`,
+    );
+
+  // Outside timing: explicit `false` map entries likewise let
+  // both undated duals through — the map entries, not the label
+  // names, drive the checks.
+  const optedOutNoCreated = verifyAllResponseLabels(dualNoCreated, {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+    requireCreatedByLabel: { merchant: false },
+  });
+  if (
+    optedOutNoCreated.length !== 2 ||
+    optedOutNoCreated.some((r) => !r.ok)
+  )
+    throw new Error(
+      `benchmark self-check failed: no-created merchant:false gave ${JSON.stringify(optedOutNoCreated)}`,
+    );
+  const optedOutNoExpires = verifyAllResponseLabels(dualNoExpires, {
+    key: merchantPublic,
+    keys: { gateway: gatewaySecret },
+    now: RESPONSE_BENCH_NOW,
+    requireExpiresByLabel: { gateway: false },
+  });
+  if (
+    optedOutNoExpires.length !== 2 ||
+    optedOutNoExpires.some((r) => !r.ok)
+  )
+    throw new Error(
+      `benchmark self-check failed: no-expires gateway:false gave ${JSON.stringify(optedOutNoExpires)}`,
+    );
+
+  return measure(() => {
+    assertTriple("measured pass");
+  }, ITERATIONS);
+}
+
+/**
  * Pinned shape of the `JwksKeyStore.refreshIfStale` benchmark store:
  * one ed25519 key (generated once, outside timing) published under
  * this kid by the counting fake fetch, a 120-second TTL, and an
@@ -27452,6 +27737,11 @@ results.push({
   alg: "verifyAllResponseLabels requireTagByLabel (2 labels)",
   op: "verify",
   ops: benchmarkVerifyAllResponseLabelsRequireTagByLabel(),
+});
+results.push({
+  alg: "verifyAllResponseLabels requireCreatedByLabel/requireExpiresByLabel (2 labels)",
+  op: "verify",
+  ops: benchmarkVerifyAllResponseLabelsRequireCreatedExpiresByLabel(),
 });
 results.push({
   alg: "JwksKeyStore.refreshIfStale (stale)",
