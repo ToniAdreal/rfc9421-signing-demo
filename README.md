@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3348 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3358 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2163,8 +2163,21 @@ or `"manual"` to receive the 3xx response itself for verification, and
 `allowCrossOriginRedirect: true` to also accept a followed redirect
 that lands on a different origin — without it, a response whose final
 URL has a different origin than the requested URL is refused before
-any verification runs. The result exposes that final URL as
-`finalUrl` (the requested URL when no redirect was followed). The CLI
+any verification runs. Pass `opts.maxRedirects` with `"follow"` to
+cap how many hops the helper follows itself: it passes `"manual"` to
+the fetch implementation and walks the chain hop by hop, rejecting
+with `verifiedFetch: redirect limit exceeded after <n> redirect(s) —
+…` once the cap is hit instead of silently truncating the chain —
+the same signed request is re-sent unchanged to each hop, and
+verification still anchors on the request this call signed. A 3xx
+with no `location` header, or one whose `location` cannot be parsed,
+ends the chain and is verified as the final response; a
+`maxRedirects` passed with `"error"` or `"manual"` is a
+configuration error, and omitting it keeps the implementation's own
+limit (the default fetch follows up to 20). A configured `timeoutMs`
+bounds the whole redirect chain, not each hop. The result exposes
+that final URL as `finalUrl` (the requested URL when no redirect
+was followed). The CLI
 demo (`npm run demo`) shows the policy end to end in its
 verified-fetch redirect segment: the default refuses a 302 before
 the signed request reaches the target, `"follow"` follows a
@@ -6948,7 +6961,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3348 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3358 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

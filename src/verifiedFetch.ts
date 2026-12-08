@@ -109,7 +109,14 @@
  *   origin — without it, a response whose final URL (the native
  *   `Response.url`, exposed as `finalUrl` on the result) has a
  *   different origin than the requested URL is refused before any
- *   verification runs. A caller-supplied `init.redirect` is a
+ *   verification runs. Pass `maxRedirects` with `"follow"` to cap
+ *   how many hops the helper follows itself (backlog #1617): it
+ *   passes `"manual"` to the fetch implementation and walks the
+ *   chain hop by hop, rejecting with a pinned message instead of
+ *   silently truncating once the cap is hit — a cap passed with
+ *   `"error"` or `"manual"` is a configuration error, and omitting
+ *   it keeps the implementation's own limit (the default fetch
+ *   follows up to 20). A caller-supplied `init.redirect` is a
  *   configuration error: the redirect policy lives on `opts`,
  *   never in `init`, so it can never be silently dropped again.
  *   The response signature is still verified against the request
@@ -165,6 +172,7 @@ const VERIFIED_FETCH_OPTION_KEYS: readonly string[] = [
   "responseBody",
   "redirect",
   "allowCrossOriginRedirect",
+  "maxRedirects",
 ];
 
 /**
@@ -472,6 +480,39 @@ export interface VerifiedFetchOptions {
    * this check.
    */
   allowCrossOriginRedirect?: boolean;
+  /**
+   * Maximum number of redirects to follow (backlog #1617). Only
+   * meaningful with `redirect: "follow"`: with `"error"` or
+   * `"manual"` it is a configuration error, thrown before any
+   * network happens — a cap on a policy that never follows is a
+   * caller contradiction, not a silent no-op. Must be a
+   * non-negative integer when present (`0` refuses the first
+   * 3xx); anything else throws a configuration `Error` at call
+   * time, before any network happens. Omitted, the cap is the
+   * implementation's own: the default fetch follows up to 20
+   * (undici's default) and a custom `fetchImpl` follows whatever
+   * it follows. When set, this helper takes over following
+   * itself — it passes `"manual"` to the fetch implementation
+   * and walks the chain hop by hop, counting each 3xx with a
+   * usable `location` header, so the count is exact and the call
+   * rejects with `verifiedFetch: redirect limit exceeded after
+   * <n> redirect(s) — …` instead of silently truncating the
+   * chain. The same signed request (method, headers, body) is
+   * re-sent unchanged to each hop — exactly what the default
+   * fetch does when it follows on its own — and verification
+   * still anchors on the request this call signed. A 3xx with no
+   * `location` header, or one whose `location` cannot be parsed
+   * as a URL, ends the chain and is verified as the final
+   * response, the same as `"manual"` would hand it back. A
+   * configured `timeoutMs` bounds the whole chain, not each hop,
+   * and each hop's body is read under the `maxBodyBytes` cap and
+   * discarded. Honest limit: the cap counts only hops this
+   * helper itself follows — a `fetchImpl` that follows redirects
+   * on its own, ignoring the `"manual"` it is passed, bypasses
+   * the count, exactly as it bypasses the cross-origin refusal
+   * when it never reports a final URL.
+   */
+  maxRedirects?: number;
 }
 
 /**
@@ -489,7 +530,8 @@ export interface VerifiedFetchResult<Body extends string | Buffer = string> {
   /**
    * The final URL the response was fetched from, after any
    * redirects (backlog #1413): the native `Response.url` when the
-   * implementation reports one, else the URL that was requested.
+   * implementation reports one, else the URL of the final hop
+   * (the requested URL when no redirect was followed).
    * With the default `redirect: "error"` this is always the
    * requested URL, since no redirect is ever followed; with
    * `"follow"` it is where the response actually came from, so
@@ -974,6 +1016,81 @@ function assertAllowCrossOriginRedirect(value: unknown): boolean {
 }
 
 /**
+ * Resolve `opts.maxRedirects` (backlog #1617): only meaningful
+ * with `redirect: "follow"` — with `"error"` or `"manual"` a cap
+ * is a caller contradiction and a configuration error, like the
+ * other `opts` guards. A non-negative integer when present;
+ * anything else is a configuration error, thrown before any
+ * network happens.
+ */
+function assertMaxRedirects(
+  value: unknown,
+  redirect: VerifiedFetchRedirect,
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isInteger(value) || (value as number) < 0)
+    throw new Error(
+      `verifiedFetch: opts.maxRedirects must be a non-negative integer, got ${String(value)}`,
+    );
+  if (redirect !== "follow")
+    throw new Error(
+      `verifiedFetch: opts.maxRedirects only applies with opts.redirect "follow", got redirect ${JSON.stringify(redirect)} — pass "follow" to cap the redirects, or drop maxRedirects`,
+    );
+  return value as number;
+}
+
+/**
+ * Whether a status is a redirect the fetch spec follows (backlog
+ * #1617): 301, 302, 303, 307, 308. Any other 3xx is not followed
+ * even under `redirect: "follow"` — it is verified as the final
+ * response, the same as `"manual"` would hand it back.
+ */
+function isRedirectStatus(status: number): boolean {
+  return (
+    status === 301 ||
+    status === 302 ||
+    status === 303 ||
+    status === 307 ||
+    status === 308
+  );
+}
+
+/**
+ * The `location` header of a fetch response (backlog #1617): the
+ * first `location` entry, case-insensitive, over the `[name,
+ * value]` pairs `FetchResponseLike.headers` exposes — a real
+ * `Headers` instance and a plain pair list both work, and no
+ * `.get()` is assumed. `undefined` when the response carries no
+ * `location` header, which ends the redirect chain.
+ */
+function redirectLocation(res: VerifiedFetchResponse): string | undefined {
+  for (const [name, value] of res.headers) {
+    if (name.toLowerCase() === "location") return value;
+  }
+  return undefined;
+}
+
+/**
+ * Resolve a redirect target against the URL it was fetched from
+ * (backlog #1617): relative targets resolve against the current
+ * hop, absolute ones stand on their own — the `URL`
+ * constructor's own rule. `undefined` when the target cannot be
+ * parsed, which ends the chain (the 3xx is verified as the final
+ * response) instead of failing the call on a peer's malformed
+ * header.
+ */
+function resolveRedirectTarget(
+  currentUrl: string,
+  location: string,
+): string | undefined {
+  try {
+    return new URL(location, currentUrl).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Whether two URLs sit on different origins (backlog #1413): the
  * `URL.origin` comparison, so a different port or scheme counts as
  * cross-origin, exactly as the fetch spec treats it. An
@@ -1186,8 +1303,10 @@ async function readResponseBodyCapped(
  * their own entry points, in the pre-flight dry runs below, before
  * any network happens), a verifier with no key source, a
  * non-positive-integer `maxBodyBytes` or `timeoutMs`, an illegal `responseBody`
- * value, an illegal `redirect` value or a non-boolean
- * `allowCrossOriginRedirect`, a caller-supplied `init.redirect`
+ * value, an illegal `redirect` value, a non-boolean
+ * `allowCrossOriginRedirect`, or an illegal `maxRedirects`
+ * value — or a `maxRedirects` passed without `redirect:
+ * "follow"` — a caller-supplied `init.redirect`
  * (the policy lives on `opts.redirect` — pass it there, not in
  * `init`), a caller-supplied
  * `verify.request` (managed by this helper — pass no `request`),
@@ -1333,6 +1452,7 @@ export async function verifiedFetch(
   const allowCrossOriginRedirect = assertAllowCrossOriginRedirect(
     opts.allowCrossOriginRedirect,
   );
+  const maxRedirects = assertMaxRedirects(opts.maxRedirects, redirect);
 
   const url = input.toString();
   const method = init?.method ?? "GET";
@@ -1432,41 +1552,81 @@ export async function verifiedFetch(
       timeoutController.abort();
     }, timeoutMs as number);
   }
+  // With `maxRedirects` set (backlog #1617) the helper takes over
+  // following itself: it passes `"manual"` to the fetch
+  // implementation and walks the chain hop by hop, so the count is
+  // exact — the default fetch would follow up to its own 20 and
+  // report only the final URL, which cannot price a tighter cap.
+  // Without it, the resolved policy is forwarded unchanged, exactly
+  // as before, and the loop below runs exactly once.
+  const effectiveRedirect =
+    maxRedirects !== undefined ? "manual" : redirect;
   let res: VerifiedFetchResponse;
+  let bodyBuf: Buffer;
+  let currentUrl = url;
+  let redirectsFollowed = 0;
   try {
-    const fetchPromise = fetchImpl(url, {
-      method: signed.method,
-      headers: signed.headers,
-      ...(signed.body !== undefined ? { body: signed.body } : {}),
-      ...(fetchSignal !== undefined ? { signal: fetchSignal } : {}),
-      redirect,
-    });
-    // The caller's signal rides along, so the fetch itself can be
-    // cancelled in flight: an abort here rejects with the fetch's own
-    // abort error, passed through untouched — never wrapped as a
-    // verification failure. With a deadline configured the timer
-    // races the fetch as well, so a hung peer cannot hold the call
-    // past `timeoutMs` even when the implementation ignores its
-    // signal.
-    res =
-      timeoutPromise !== undefined
-        ? await Promise.race([fetchPromise, timeoutPromise])
-        : await fetchPromise;
+    for (;;) {
+      const fetchPromise = fetchImpl(currentUrl, {
+        method: signed.method,
+        headers: signed.headers,
+        ...(signed.body !== undefined ? { body: signed.body } : {}),
+        ...(fetchSignal !== undefined ? { signal: fetchSignal } : {}),
+        redirect: effectiveRedirect,
+      });
+      // The caller's signal rides along, so the fetch itself can be
+      // cancelled in flight: an abort here rejects with the fetch's own
+      // abort error, passed through untouched — never wrapped as a
+      // verification failure. With a deadline configured the timer
+      // races the fetch as well, so a hung peer cannot hold the call
+      // past `timeoutMs` even when the implementation ignores its
+      // signal. The timer spans the whole redirect chain: it is
+      // created once above and cleared in the `finally` below, so a
+      // configured `timeoutMs` bounds the chain, not each hop — and
+      // a slow body read after a fast first response is still
+      // governed by the caller's signal alone (see
+      // `readResponseBodyCapped`).
+      res =
+        timeoutPromise !== undefined
+          ? await Promise.race([fetchPromise, timeoutPromise])
+          : await fetchPromise;
+      // The hop's body is read under the cap and kept only when
+      // this is the final response: an intermediate 3xx body is
+      // discarded, but it is still drained under the cap, so the
+      // peer cannot make the client buffer an unbounded body on a
+      // hop nobody verifies.
+      bodyBuf = await readResponseBodyCapped(res, maxBodyBytes, signal);
+      // The chain continues only when a cap is set, the response is
+      // a redirect status, and it carries a usable `location`: a
+      // 3xx with no `location`, or one whose target cannot be
+      // parsed, ends the chain and is verified as the final
+      // response, the same as `"manual"` would hand it back.
+      if (maxRedirects === undefined) break;
+      const location = redirectLocation(res);
+      if (location === undefined || !isRedirectStatus(res.status)) break;
+      const nextUrl = resolveRedirectTarget(currentUrl, location);
+      if (nextUrl === undefined) break;
+      if (redirectsFollowed >= maxRedirects)
+        throw new Error(
+          `verifiedFetch: redirect limit exceeded after ${maxRedirects} redirect(s) — the response at ${currentUrl} redirects to ${nextUrl}; raise opts.maxRedirects to follow further`,
+        );
+      redirectsFollowed++;
+      currentUrl = nextUrl;
+    }
   } finally {
     if (timeoutTimer !== undefined) clearTimeout(timeoutTimer);
     if (signal !== undefined)
       signal.removeEventListener("abort", onCallerAbort);
   }
 
-  const bodyBuf = await readResponseBodyCapped(res, maxBodyBytes, signal);
-
   // The final URL the response was fetched from: the native
   // `Response.url` when the implementation reports one (the default
-  // fetch always does), else the URL that was requested — a double
+  // fetch always does), else the URL of the final hop — a double
   // that reports no final URL cannot be checked on this path, and
-  // the result says so by echoing the requested URL.
+  // the result says so by echoing the last hop. With no redirect
+  // followed that is the requested URL.
   const finalUrl =
-    typeof res.url === "string" && res.url !== "" ? res.url : url;
+    typeof res.url === "string" && res.url !== "" ? res.url : currentUrl;
   // A response that claims a different origin than the requested
   // URL is refused before any verification runs, unless the caller
   // explicitly opted into cross-origin redirects. Same-origin
