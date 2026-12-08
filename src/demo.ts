@@ -1653,10 +1653,13 @@ import {
   verifyAllLabels,
   verifyAllLabelsOrThrow,
   verifyAllResponseLabels,
+  verifyAllResponseLabelsAsync,
   verifyAllResponseLabelsOrThrow,
+  verifyAllResponseLabelsOrThrowAsync,
   verifyRequest,
   verifyRequestAsync,
   verifyRequestOrThrow,
+  verifyRequestOrThrowAsync,
   verifyResponse,
   verifyResponseAsync,
   verifyResponseOrThrow,
@@ -4756,6 +4759,21 @@ export const DEMO_ASYNC_KEY_RESOLVER_THROWING_CODE = "VERIFICATION_ERROR";
 /** Pinned `reason` for the throwing async resolver (the library's own wording, never the resolver's error). */
 export const DEMO_ASYNC_KEY_RESOLVER_THROWING_REASON =
   "key resolver threw an error";
+
+/** Key id the async-OrThrow segment's request and response carry. */
+export const DEMO_OR_THROW_ASYNC_KEY_ID = "demo-async-orthrow-1";
+/** Nonce of the async-OrThrow segment's signed request. */
+export const DEMO_OR_THROW_ASYNC_REQUEST_NONCE =
+  "demo-async-orthrow-request-nonce-001";
+/** Nonce of the async-OrThrow segment's signed response. */
+export const DEMO_OR_THROW_ASYNC_RESPONSE_NONCE =
+  "demo-async-orthrow-response-nonce-001";
+/**
+ * Hand-pinned failure code for the async-OrThrow segment's
+ * 200 -> 500 status flip (`SIGNATURE_MISMATCH`).
+ */
+export const DEMO_OR_THROW_ASYNC_TAMPER_CODE: VerifyFailureCode =
+  "SIGNATURE_MISMATCH";
 
 /** Key id the async-memoized-keyResolver segment's request carries. */
 export const DEMO_ASYNC_MEMOIZED_KEY_ID = "demo-async-memoized-1";
@@ -8890,6 +8908,45 @@ export interface DemoResult {
   asyncKeyResolverCallsAfterUnknown: number;
   /** Async-keyResolver segment: call count of the throwing async resolver. */
   asyncKeyResolverThrowingCalls: number;
+  /**
+   * Async-OrThrow segment: the identity returned by
+   * `verifyRequestOrThrowAsync` for the signed request (label,
+   * keyid, alg, nonce, created — the request-side async
+   * throwing twin).
+   */
+  orThrowAsyncVerification: {
+    label: string;
+    keyId?: string | undefined;
+    alg?: string | undefined;
+    nonce?: string | undefined;
+    tag?: string | undefined;
+    created?: number | undefined;
+    expires?: number | undefined;
+    coveredComponents?: string[] | undefined;
+  };
+  /**
+   * Async-OrThrow segment: per-label results returned by
+   * `verifyAllResponseLabelsOrThrowAsync` for the signed
+   * response (one ok label `sig1`).
+   */
+  orThrowAsyncResponseVerification: VerifyResult[];
+  /**
+   * The `VerifyError` thrown by
+   * `verifyAllResponseLabelsOrThrowAsync` for the
+   * status-tampered response (code
+   * `DEMO_OR_THROW_ASYNC_TAMPER_CODE`, label `sig1`, with the
+   * per-label array attached as `verifyResults`).
+   */
+  orThrowAsyncTamperedError: VerifyError;
+  /** Whether the caught tamper error passed the `isVerifyError` guard. */
+  orThrowAsyncTamperedIsVerifyError: boolean;
+  /**
+   * Per-label results for the status-tampered response under
+   * `verifyAllResponseLabelsAsync` (one label failing with
+   * `DEMO_OR_THROW_ASYNC_TAMPER_CODE` — the contrast the
+   * throwing variant's attached `verifyResults` must equal).
+   */
+  orThrowAsyncTamperedVerification: VerifyResult[];
   /**
    * Async-memoized-keyResolver segment: the first of three
    * consecutive verifications of the same keyid through the
@@ -22455,6 +22512,207 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Asynchronous throwing-verification segment (backlog #1616):
+  // the async throwing twins of the segments above —
+  // `verifyRequestOrThrowAsync` is the async twin of the
+  // `verifyRequestOrThrow` segment (it returns the verified
+  // identity instead of a result object) and
+  // `verifyAllResponseLabelsOrThrowAsync` is the async twin of
+  // the `verifyAllResponseLabelsOrThrow` segment (it returns the
+  // per-label results on success and throws the first failing
+  // label's `VerifyError`). Both await the async entry points,
+  // so a settlement-webhook receiver whose keys live behind a
+  // remote keystore calls them instead of branching on result
+  // objects. A fixed ed25519 key signs one request and one
+  // settlement response (the response covers `@status` and
+  // `content-digest`); the request verifies through
+  // `verifyRequestOrThrowAsync`, the response through
+  // `verifyAllResponseLabelsOrThrowAsync`, and the same response
+  // with `@status` flipped 200 -> 500 throws with
+  // `SIGNATURE_MISMATCH`. Outside the printed lines the demo
+  // asserts the returned identity and the thrown code/label/
+  // `verifyResults` both equal the hand-pinned expectations
+  // (label `sig1`, `DEMO_OR_THROW_ASYNC_KEY_ID`/`ed25519`,
+  // request/response nonces, `DEMO_OR_THROW_ASYNC_TAMPER_CODE`)
+  // and that the caught error passes the `isVerifyError` guard —
+  // a mismatch throws instead of printing a misleading segment.
+  const orThrowAsyncKeyPair = generateEd25519KeyPair();
+  const orThrowAsyncSigned = signRequest(
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEMO_BODY,
+    },
+    {
+      keyId: DEMO_OR_THROW_ASYNC_KEY_ID,
+      alg: "ed25519",
+      key: orThrowAsyncKeyPair.privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_OR_THROW_ASYNC_REQUEST_NONCE,
+    },
+  );
+  const orThrowAsyncVerification = await verifyRequestOrThrowAsync(
+    orThrowAsyncSigned,
+    {
+      key: orThrowAsyncKeyPair.publicKey,
+      now: DEMO_CREATED + 60,
+    },
+  );
+  if (
+    orThrowAsyncVerification.label !== "sig1" ||
+    orThrowAsyncVerification.keyId !== DEMO_OR_THROW_ASYNC_KEY_ID ||
+    orThrowAsyncVerification.alg !== "ed25519" ||
+    orThrowAsyncVerification.nonce !==
+      DEMO_OR_THROW_ASYNC_REQUEST_NONCE ||
+    orThrowAsyncVerification.created !== DEMO_CREATED ||
+    orThrowAsyncVerification.tag !== undefined
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyRequestOrThrowAsync identity ${JSON.stringify(orThrowAsyncVerification)} ` +
+        `does not match the pinned label "sig1", keyid "${DEMO_OR_THROW_ASYNC_KEY_ID}", alg "ed25519", nonce "${DEMO_OR_THROW_ASYNC_REQUEST_NONCE}"`,
+    );
+  }
+  const orThrowAsyncResponse = signResponse(
+    {
+      status: DEMO_GATEWAY_RESPONSE_STATUS,
+      headers: {},
+      body: DEMO_GATEWAY_RESPONSE_BODY,
+    },
+    {
+      keyId: DEMO_OR_THROW_ASYNC_KEY_ID,
+      alg: "ed25519",
+      key: orThrowAsyncKeyPair.privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_OR_THROW_ASYNC_RESPONSE_NONCE,
+      coveredComponents: ["@status", "content-digest"],
+    },
+  );
+  const orThrowAsyncResponseVerification =
+    await verifyAllResponseLabelsOrThrowAsync(orThrowAsyncResponse, {
+      key: orThrowAsyncKeyPair.publicKey,
+      now: DEMO_CREATED + 60,
+      requiredComponents: ["@status"],
+    });
+  if (
+    orThrowAsyncResponseVerification.length !== 1 ||
+    orThrowAsyncResponseVerification[0]?.label !== "sig1" ||
+    !orThrowAsyncResponseVerification[0]?.ok ||
+    orThrowAsyncResponseVerification[0]?.keyId !==
+      DEMO_OR_THROW_ASYNC_KEY_ID ||
+    orThrowAsyncResponseVerification[0]?.alg !== "ed25519" ||
+    orThrowAsyncResponseVerification[0]?.nonce !==
+      DEMO_OR_THROW_ASYNC_RESPONSE_NONCE
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyAllResponseLabelsOrThrowAsync on the signed response ` +
+        `returned ${JSON.stringify(orThrowAsyncResponseVerification.map((r) => ({ label: r.label, ok: r.ok, keyId: r.keyId, alg: r.alg, code: r.code })))} ` +
+        `instead of one ok label "sig1" with the pinned keyid/alg/nonce`,
+    );
+  }
+  let orThrowAsyncTamperedError: VerifyError | null = null;
+  let orThrowAsyncTamperedIsVerifyError = false;
+  try {
+    await verifyAllResponseLabelsOrThrowAsync(
+      {
+        ...orThrowAsyncResponse,
+        status: DEMO_GATEWAY_RESPONSE_TAMPERED_STATUS,
+      },
+      {
+        key: orThrowAsyncKeyPair.publicKey,
+        now: DEMO_CREATED + 60,
+        requiredComponents: ["@status"],
+      },
+    );
+  } catch (err) {
+    orThrowAsyncTamperedIsVerifyError = isVerifyError(err);
+    if (orThrowAsyncTamperedIsVerifyError && isVerifyError(err)) {
+      orThrowAsyncTamperedError = err;
+    }
+  }
+  if (
+    !orThrowAsyncTamperedIsVerifyError ||
+    orThrowAsyncTamperedError === null ||
+    orThrowAsyncTamperedError.code !==
+      DEMO_OR_THROW_ASYNC_TAMPER_CODE ||
+    orThrowAsyncTamperedError.label !== "sig1" ||
+    orThrowAsyncTamperedError.keyId !== DEMO_OR_THROW_ASYNC_KEY_ID ||
+    orThrowAsyncTamperedError.alg !== "ed25519" ||
+    orThrowAsyncTamperedError.nonce !==
+      DEMO_OR_THROW_ASYNC_RESPONSE_NONCE ||
+    orThrowAsyncTamperedError.verifyResults === undefined ||
+    orThrowAsyncTamperedError.verifyResults.length !== 1 ||
+    orThrowAsyncTamperedError.verifyResults[0]?.label !== "sig1" ||
+    orThrowAsyncTamperedError.verifyResults[0]?.ok ||
+    orThrowAsyncTamperedError.verifyResults[0]?.code !==
+      DEMO_OR_THROW_ASYNC_TAMPER_CODE
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyAllResponseLabelsOrThrowAsync on the status-tampered response ` +
+        `did not throw a VerifyError with the pinned code "${DEMO_OR_THROW_ASYNC_TAMPER_CODE}" ` +
+        `for label "sig1" with one failing label in verifyResults ` +
+        `(isVerifyError=${orThrowAsyncTamperedIsVerifyError}, code=${orThrowAsyncTamperedError?.code}, label=${orThrowAsyncTamperedError?.label})`,
+    );
+  }
+  // The thrown error's attached verifyResults, captured while the
+  // fail-fast assert above still narrows it to a defined array —
+  // the printed line reads the error's own attachment, not a
+  // re-derived copy.
+  const orThrowAsyncTamperedVerifyResults =
+    orThrowAsyncTamperedError.verifyResults;
+  const orThrowAsyncTamperedVerification =
+    await verifyAllResponseLabelsAsync(
+      {
+        ...orThrowAsyncResponse,
+        status: DEMO_GATEWAY_RESPONSE_TAMPERED_STATUS,
+      },
+      {
+        key: orThrowAsyncKeyPair.publicKey,
+        now: DEMO_CREATED + 60,
+        requiredComponents: ["@status"],
+      },
+    );
+  if (
+    orThrowAsyncTamperedVerification.length !== 1 ||
+    orThrowAsyncTamperedVerification[0]?.label !== "sig1" ||
+    orThrowAsyncTamperedVerification[0]?.ok ||
+    orThrowAsyncTamperedVerification[0]?.code !==
+      DEMO_OR_THROW_ASYNC_TAMPER_CODE
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyAllResponseLabelsAsync contrast on the status-tampered response ` +
+        `returned ${JSON.stringify(orThrowAsyncTamperedVerification.map((r) => ({ label: r.label, ok: r.ok, code: r.code })))} ` +
+        `instead of one label failing with ${DEMO_OR_THROW_ASYNC_TAMPER_CODE}`,
+    );
+  }
+  // The thrown error's attached verifyResults must be the same
+  // per-label outcome the non-throwing call returns — a caller
+  // reading the attachment must see the real merchant verdict,
+  // not a stub.
+  if (
+    JSON.stringify(
+      orThrowAsyncTamperedVerifyResults.map((r) => [
+        r.label,
+        r.ok,
+        r.code,
+      ]),
+    ) !==
+    JSON.stringify(
+      orThrowAsyncTamperedVerification.map((r) => [
+        r.label,
+        r.ok,
+        r.code,
+      ]),
+    )
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyAllResponseLabelsOrThrowAsync's attached verifyResults ` +
+        `${JSON.stringify(orThrowAsyncTamperedVerifyResults.map((r) => ({ label: r.label, ok: r.ok, code: r.code })))} ` +
+        `differs from the verifyAllResponseLabelsAsync contrast ` +
+        `${JSON.stringify(orThrowAsyncTamperedVerification.map((r) => ({ label: r.label, ok: r.ok, code: r.code })))}`,
+    );
+  }
+
   // Asynchronous key-resolver memoization segment (backlog
   // #1501): the async twin of the closing sync `memoizeKeyResolver`
   // segment — the async entry points (`verifyRequestAsync`) are
@@ -23888,6 +24146,11 @@ export async function runDemo(): Promise<DemoResult> {
       ? `Throwing async resolver: FAILED (code ${asyncKeyResolverThrowingVerification.code}: ${asyncKeyResolverThrowingVerification.reason}) — the resolver's own error is never copied into the verdict`
       : `Throwing async resolver: ${asyncKeyResolverThrowingVerification.ok ? "OK (unexpected — the throwing resolver was not supposed to verify)" : `code ${asyncKeyResolverThrowingVerification.code}`}`,
     "",
+    "Asynchronous throwing verification: verifyRequestOrThrowAsync and verifyAllResponseLabelsOrThrowAsync are the async throwing twins — a settlement-webhook receiver whose keys live behind a remote keystore awaits them instead of branching on result objects",
+    `verifyRequestOrThrowAsync on the signed request: OK (label ${orThrowAsyncVerification.label}, keyid="${orThrowAsyncVerification.keyId}", alg="${orThrowAsyncVerification.alg}", nonce="${orThrowAsyncVerification.nonce}")`,
+    `verifyAllResponseLabelsOrThrowAsync on the signed response: OK (label ${orThrowAsyncResponseVerification[0]?.label}, keyid="${orThrowAsyncResponseVerification[0]?.keyId}", alg="${orThrowAsyncResponseVerification[0]?.alg}")`,
+    `verifyAllResponseLabelsOrThrowAsync on the status-tampered response: FAILED (threw VerifyError for label "${orThrowAsyncTamperedError.label}", code ${orThrowAsyncTamperedError.code}: ${orThrowAsyncTamperedError.message})`,
+    "",
     "Asynchronous key-resolver memoization: memoizeAsyncKeyResolver caches each keyid's resolved key for a TTL, so a gateway verifying through an async keystore pays the keystore lookup once per keyid instead of once per request",
     asyncMemoizedFirstVerification.ok
       ? `Async memoized keyResolver, first verification of keyid "${DEMO_ASYNC_MEMOIZED_KEY_ID}": OK (label ${asyncMemoizedFirstVerification.label}, keyid="${asyncMemoizedFirstVerification.keyId}", alg="ed25519", nonce="${asyncMemoizedFirstVerification.nonce}") — resolved after ${asyncMemoizedResolverCallsAfterRepeat} async call`
@@ -24528,6 +24791,11 @@ export async function runDemo(): Promise<DemoResult> {
     asyncKeyResolverCallsAfterRetired,
     asyncKeyResolverCallsAfterUnknown,
     asyncKeyResolverThrowingCalls,
+    orThrowAsyncVerification,
+    orThrowAsyncResponseVerification,
+    orThrowAsyncTamperedError,
+    orThrowAsyncTamperedIsVerifyError,
+    orThrowAsyncTamperedVerification,
     asyncMemoizedFirstVerification,
     asyncMemoizedSecondVerification,
     asyncMemoizedThirdVerification,

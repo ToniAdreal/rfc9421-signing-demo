@@ -291,6 +291,10 @@ import {
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_KEY_ID,
   DEMO_ASYNC_KEY_RESOLVER_UNKNOWN_NONCE,
   DEMO_ASYNC_KEY_RESOLVER_UNRESOLVED_CODE,
+  DEMO_OR_THROW_ASYNC_KEY_ID,
+  DEMO_OR_THROW_ASYNC_REQUEST_NONCE,
+  DEMO_OR_THROW_ASYNC_RESPONSE_NONCE,
+  DEMO_OR_THROW_ASYNC_TAMPER_CODE,
   DEMO_ASYNC_MEMOIZED_CALLS_AFTER_EXPIRY,
   DEMO_ASYNC_MEMOIZED_CALLS_AFTER_REPEAT,
   DEMO_ASYNC_MEMOIZED_EXPIRY_ADVANCE_SEC,
@@ -15188,12 +15192,17 @@ test("demo async keyResolver segment lines print the rotation, the retired and u
     `Throwing async resolver: FAILED (code VERIFICATION_ERROR: key resolver threw an error) — the resolver's own error is never copied into the verdict`,
   ]);
   assert.equal(lines[headerIdx + 6], "");
-  // The async-memoized-keyResolver segment follows it (backlog
-  // #1501), and the response-side async-keyResolver twin follows
-  // that (backlog #1463) — the request segment is no longer
-  // adjacent to the response twin.
+  // The async-OrThrow segment follows it (backlog #1616), and
+  // the async-memoized-keyResolver segment follows that (backlog
+  // #1501) — the request segment is no longer adjacent to the
+  // memoized twin.
   assert.ok(
     lines[headerIdx + 7]!.startsWith(
+      "Asynchronous throwing verification:",
+    ),
+  );
+  assert.ok(
+    lines[headerIdx + 12]!.startsWith(
       "Asynchronous key-resolver memoization:",
     ),
   );
@@ -15208,6 +15217,143 @@ test("demo async keyResolver segment lines print the rotation, the retired and u
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 6),
     lines.slice(headerIdx, headerIdx + 6),
+  );
+});
+
+test("demo async OrThrow segment returns the async throwing identity and throws the first label's VerifyError on a status-tampered response", async () => {
+  const {
+    orThrowAsyncVerification,
+    orThrowAsyncResponseVerification,
+    orThrowAsyncTamperedError,
+    orThrowAsyncTamperedIsVerifyError,
+    orThrowAsyncTamperedVerification,
+  } = await runDemo();
+
+  // The fixtures are the literals pinned in src/demo.ts — the
+  // test pins them again here so a drift in either place fails
+  // loudly.
+  assert.equal(DEMO_OR_THROW_ASYNC_KEY_ID, "demo-async-orthrow-1");
+  assert.equal(
+    DEMO_OR_THROW_ASYNC_REQUEST_NONCE,
+    "demo-async-orthrow-request-nonce-001",
+  );
+  assert.equal(
+    DEMO_OR_THROW_ASYNC_RESPONSE_NONCE,
+    "demo-async-orthrow-response-nonce-001",
+  );
+  assert.equal(DEMO_OR_THROW_ASYNC_TAMPER_CODE, "SIGNATURE_MISMATCH");
+
+  // The async throwing request entry point returns the identity.
+  assert.equal(orThrowAsyncVerification.label, "sig1");
+  assert.equal(
+    orThrowAsyncVerification.keyId,
+    DEMO_OR_THROW_ASYNC_KEY_ID,
+  );
+  assert.equal(orThrowAsyncVerification.alg, "ed25519");
+  assert.equal(
+    orThrowAsyncVerification.nonce,
+    DEMO_OR_THROW_ASYNC_REQUEST_NONCE,
+  );
+  assert.equal(orThrowAsyncVerification.created, DEMO_CREATED);
+  assert.equal(orThrowAsyncVerification.tag, undefined);
+
+  // The async throwing response entry point returns the
+  // per-label results on success.
+  assert.equal(orThrowAsyncResponseVerification.length, 1);
+  assert.equal(orThrowAsyncResponseVerification[0]?.label, "sig1");
+  assert.equal(orThrowAsyncResponseVerification[0]?.ok, true);
+  assert.equal(
+    orThrowAsyncResponseVerification[0]?.keyId,
+    DEMO_OR_THROW_ASYNC_KEY_ID,
+  );
+  assert.equal(orThrowAsyncResponseVerification[0]?.alg, "ed25519");
+  assert.equal(
+    orThrowAsyncResponseVerification[0]?.nonce,
+    DEMO_OR_THROW_ASYNC_RESPONSE_NONCE,
+  );
+
+  // The status-tampered response throws the first label's
+  // VerifyError, with the per-label array attached.
+  assert.equal(orThrowAsyncTamperedIsVerifyError, true);
+  assert.equal(
+    orThrowAsyncTamperedError.code,
+    DEMO_OR_THROW_ASYNC_TAMPER_CODE,
+  );
+  assert.equal(orThrowAsyncTamperedError.label, "sig1");
+  assert.equal(
+    orThrowAsyncTamperedError.keyId,
+    DEMO_OR_THROW_ASYNC_KEY_ID,
+  );
+  assert.equal(orThrowAsyncTamperedError.alg, "ed25519");
+  assert.equal(
+    orThrowAsyncTamperedError.nonce,
+    DEMO_OR_THROW_ASYNC_RESPONSE_NONCE,
+  );
+  assert.equal(orThrowAsyncTamperedError.verifyResults?.length, 1);
+  assert.equal(
+    orThrowAsyncTamperedError.verifyResults?.[0]?.label,
+    "sig1",
+  );
+  assert.equal(orThrowAsyncTamperedError.verifyResults?.[0]?.ok, false);
+  assert.equal(
+    orThrowAsyncTamperedError.verifyResults?.[0]?.code,
+    DEMO_OR_THROW_ASYNC_TAMPER_CODE,
+  );
+
+  // The non-throwing contrast returns the same one failure.
+  assert.deepEqual(
+    orThrowAsyncTamperedVerification.map((r) => [r.label, r.ok, r.code]),
+    orThrowAsyncTamperedError.verifyResults?.map((r) => [
+      r.label,
+      r.ok,
+      r.code,
+    ]),
+  );
+});
+
+test("demo async OrThrow segment lines print the async throwing identity and the status-tamper rejection — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const out = lines.join("\n");
+
+  assert.match(
+    out,
+    /Asynchronous throwing verification: verifyRequestOrThrowAsync and verifyAllResponseLabelsOrThrowAsync/,
+  );
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous throwing verification:"),
+  );
+  const keyResolverIdx = lines.findIndex((l) =>
+    l.startsWith("Asynchronous keyResolver:"),
+  );
+  assert.ok(keyResolverIdx !== -1 && headerIdx !== -1);
+  // The segment sits after the async keyResolver segment and
+  // before the async-memoized-keyResolver segment.
+  assert.ok(keyResolverIdx < headerIdx);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 4), [
+    "Asynchronous throwing verification: verifyRequestOrThrowAsync and verifyAllResponseLabelsOrThrowAsync are the async throwing twins — a settlement-webhook receiver whose keys live behind a remote keystore awaits them instead of branching on result objects",
+    `verifyRequestOrThrowAsync on the signed request: OK (label sig1, keyid="${DEMO_OR_THROW_ASYNC_KEY_ID}", alg="ed25519", nonce="${DEMO_OR_THROW_ASYNC_REQUEST_NONCE}")`,
+    `verifyAllResponseLabelsOrThrowAsync on the signed response: OK (label sig1, keyid="${DEMO_OR_THROW_ASYNC_KEY_ID}", alg="ed25519")`,
+    `verifyAllResponseLabelsOrThrowAsync on the status-tampered response: FAILED (threw VerifyError for label "sig1", code SIGNATURE_MISMATCH: signature mismatch)`,
+  ]);
+  assert.equal(lines[headerIdx + 4], "");
+  assert.ok(
+    lines[headerIdx + 5]!.startsWith(
+      "Asynchronous key-resolver memoization:",
+    ),
+  );
+
+  // Deterministic double run: only keyids, nonces and outcomes
+  // are printed — never fresh key material — so the segment's
+  // lines are byte-identical between runs.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Asynchronous throwing verification:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 4),
+    lines.slice(headerIdx, headerIdx + 4),
   );
 });
 
