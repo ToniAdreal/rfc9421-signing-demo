@@ -1141,6 +1141,13 @@
  * on the same server with the handler never called (the unsigned
  * row) — these two rows time a full HTTP round trip per op, TCP
  * loopback included, unlike the adapter-only rows above, plus the
+ * keyResolver twin of the signed row: the same loopback server and
+ * pinned POST, except the key comes from a counting sync resolver
+ * over a fixed `keyid`→key map (current plus one retired keyid),
+ * so the row prices the `keyid` resolution a gateway pays per
+ * delivery while rotating keys — one probe per keyid pins the map
+ * resolves by `keyid`, and an unknown keyid is answered 401
+ * `KEY_RESOLUTION_FAILED` outside timing, plus the
  * client-side mirror of that receive path: `verifiedFetch` over
  * the same loopback shape (one gateway ed25519 key signing the
  * settlement response, one client ed25519 key signing the request,
@@ -1189,7 +1196,11 @@
  * the resolver call count self-checked, and a throwing async
  * resolver pinned outside timing to be answered 401
  * `VERIFICATION_ERROR` (never a throw), so the rows price the
- * awaited lookup, not a path that skips it.
+ * awaited lookup, not a path that skips it, plus the async twin of
+ * the keyResolver row above: `createVerifiedHandlerAsync` over the
+ * same loopback shape with the key from a counting async resolver
+ * over the same fixed `keyid`→key map, and an unknown keyid
+ * answered 401 `KEY_RESOLUTION_FAILED` outside timing.
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -20346,6 +20357,239 @@ async function benchmarkCreateVerifiedHandlerUnsigned(): Promise<number> {
 }
 
 /**
+ * A sync resolver with a call counter: the bench rows for the sync
+ * handler measure the `keyid`→key lookup a gateway pays per
+ * delivery when its keys live in a local map (rotated on a schedule),
+ * not behind an async store.
+ */
+function countingSyncResolver(
+  calls: { count: number },
+  keyFor: (keyId: string) => KeyObject | undefined,
+): (keyId: string) => KeyObject | undefined {
+  return (keyId: string) => {
+    calls.count++;
+    return keyFor(keyId);
+  };
+}
+
+/**
+ * Shared harness for the `createVerifiedHandler` keyResolver row:
+ * the same loopback server and pre-signed POST shape as
+ * `startCreateVerifiedHandlerServer`, except the key comes from a
+ * caller-supplied sync resolver over a fixed `keyid`→key map (the
+ * current gateway key plus one retired key), so the row prices the
+ * `keyid` resolution a gateway pays per delivery while rotating
+ * keys. Returns the port, the signed wire headers, a live count of
+ * business-handler calls, and a close that drains connections first
+ * so `server.close` cannot hang on a keep-alive socket.
+ */
+async function startCreateVerifiedHandlerKeyResolverServer(
+  keyResolver: (keyId: string) => KeyObject | undefined,
+  pair: { publicKey: KeyObject; privateKey: KeyObject },
+): Promise<{
+  port: number;
+  signedHeaders: Record<string, string | undefined>;
+  calls: () => number;
+  close: () => Promise<void>;
+}> {
+  let calls = 0;
+  const server = createServer(
+    createVerifiedHandler(
+      { keyResolver, now: HANDLER_NOW },
+      (_req, res, result) => {
+        calls++;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, keyId: result.keyId ?? null }));
+      },
+    ),
+  );
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", resolve),
+  );
+  const port = (server.address() as AddressInfo).port;
+  const signed = signRequest(
+    {
+      method: "POST",
+      url: `http://127.0.0.1:${port}/webhook`,
+      headers: { "content-type": "application/json" },
+      body: HANDLER_BODY,
+    },
+    {
+      keyId: "gateway-key",
+      alg: "ed25519",
+      key: pair.privateKey,
+      created: HANDLER_CREATED,
+    },
+  );
+  return {
+    port,
+    signedHeaders: {
+      "Content-Type": "application/json",
+      "Signature-Input": signed.headers["signature-input"] as string,
+      Signature: signed.headers["signature"] as string,
+      "Content-Digest": signed.headers["content-digest"] as string,
+    },
+    calls: () => calls,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/** Wire headers for a POST signed under an arbitrary `keyId`. */
+function signHandlerPostHeaders(
+  port: number,
+  keyId: string,
+  privateKey: KeyObject,
+): Record<string, string | undefined> {
+  const signed = signRequest(
+    {
+      method: "POST",
+      url: `http://127.0.0.1:${port}/webhook`,
+      headers: { "content-type": "application/json" },
+      body: HANDLER_BODY,
+    },
+    {
+      keyId,
+      alg: "ed25519",
+      key: privateKey,
+      created: HANDLER_CREATED,
+    },
+  );
+  return {
+    "Content-Type": "application/json",
+    "Signature-Input": signed.headers["signature-input"] as string,
+    Signature: signed.headers["signature"] as string,
+    "Content-Digest": signed.headers["content-digest"] as string,
+  };
+}
+
+/**
+ * `createVerifiedHandler` keyResolver steady state (backlog #1613):
+ * the receive path with the key resolved per delivery from a fixed
+ * `keyid`→key map — the shape a gateway runs while rotating keys.
+ * One measured op sends the pinned signed POST and awaits the full
+ * 200 response; self-checks on every measured pass pin the 200
+ * status and the exact body (keyid `gateway-key`); asserted outside
+ * timing: one probe delivery returns 200 with that pinned body and
+ * exactly one handler call and one resolver call, a delivery signed
+ * under the retired keyid still verifies (the map resolves by
+ * `keyid`, not by position), a delivery signed under an unknown
+ * keyid is answered 401 `KEY_RESOLUTION_FAILED` with the exact
+ * error body and never reaches the business handler, and after the
+ * timed loop the handler-call count equals 2 + WARMUP + ITERATIONS
+ * and the resolver-call count equals 3 + WARMUP + ITERATIONS (the
+ * two verified probes plus the unknown-keyid probe all resolved
+ * their key exactly once, and every warmup and timed delivery
+ * reached the business handler exactly once).
+ */
+async function benchmarkCreateVerifiedHandlerKeyResolver(): Promise<number> {
+  const pair = generateEd25519KeyPair();
+  const oldPair = generateEd25519KeyPair();
+  const resolverCounter = { count: 0 };
+  const resolverCalls = () => resolverCounter.count;
+  const keyFor = (keyId: string): KeyObject | undefined =>
+    keyId === "gateway-key"
+      ? pair.publicKey
+      : keyId === "gateway-key-old"
+        ? oldPair.publicKey
+        : undefined;
+  const h = await startCreateVerifiedHandlerKeyResolverServer(
+    countingSyncResolver(resolverCounter, keyFor),
+    pair,
+  );
+  try {
+    const probe = await postToVerifiedHandler(
+      h.port,
+      h.signedHeaders,
+      HANDLER_BODY,
+    );
+    if (
+      probe.status !== 200 ||
+      probe.body !== JSON.stringify({ ok: true, keyId: "gateway-key" })
+    )
+      throw new Error(
+        `benchmark self-check failed: keyResolver probe delivery gave ${probe.status} ${JSON.stringify(probe.body)}`,
+      );
+    if (h.calls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: keyResolver probe called the handler ${h.calls()} times (expected 1)`,
+      );
+    if (resolverCalls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: keyResolver probe called the resolver ${resolverCalls()} times (expected 1)`,
+      );
+    const retired = await postToVerifiedHandler(
+      h.port,
+      signHandlerPostHeaders(h.port, "gateway-key-old", oldPair.privateKey),
+      HANDLER_BODY,
+    );
+    if (
+      retired.status !== 200 ||
+      retired.body !== JSON.stringify({ ok: true, keyId: "gateway-key-old" })
+    )
+      throw new Error(
+        `benchmark self-check failed: retired-keyid delivery gave ${retired.status} ${JSON.stringify(retired.body)} (expected 200 gateway-key-old)`,
+      );
+    const unknown = await postToVerifiedHandler(
+      h.port,
+      signHandlerPostHeaders(
+        h.port,
+        "unknown-key",
+        generateEd25519KeyPair().privateKey,
+      ),
+      HANDLER_BODY,
+    );
+    if (
+      unknown.status !== 401 ||
+      unknown.body !==
+        JSON.stringify({
+          error: "signature verification failed",
+          code: "KEY_RESOLUTION_FAILED",
+        })
+    )
+      throw new Error(
+        `benchmark self-check failed: unknown-keyid delivery gave ${unknown.status} ${JSON.stringify(unknown.body)} (expected 401 KEY_RESOLUTION_FAILED)`,
+      );
+    if (h.calls() !== 2)
+      throw new Error(
+        `benchmark self-check failed: unknown-keyid delivery called the handler ${h.calls()} times (expected 2)`,
+      );
+    if (resolverCalls() !== 3)
+      throw new Error(
+        `benchmark self-check failed: unknown-keyid probe called the resolver ${resolverCalls()} times (expected 3)`,
+      );
+    const ops = await measureAsync(async () => {
+      const res = await postToVerifiedHandler(
+        h.port,
+        h.signedHeaders,
+        HANDLER_BODY,
+      );
+      if (
+        res.status !== 200 ||
+        res.body !== JSON.stringify({ ok: true, keyId: "gateway-key" })
+      )
+        throw new Error(
+          `benchmark self-check failed: keyResolver verified handler answered ${res.status} ${JSON.stringify(res.body)} (expected 200 gateway-key)`,
+        );
+    }, ITERATIONS);
+    if (h.calls() !== 2 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: keyResolver handler called ${h.calls()} times (expected ${2 + WARMUP + ITERATIONS})`,
+      );
+    if (resolverCalls() !== 3 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: keyResolver resolver called ${resolverCalls()} times (expected ${3 + WARMUP + ITERATIONS})`,
+      );
+    return ops;
+  } finally {
+    await h.close();
+  }
+}
+
+/**
  * An async resolver with a real await in the path: one tick, then the
  * key. The bench rows for the async handlers use this shape (the
  * `nodeHttpVerifiedHandlerAsync` test's `tickingResolver`) so the
@@ -20539,6 +20783,120 @@ async function benchmarkCreateVerifiedHandlerAsync(): Promise<number> {
     if (resolverCalls() !== 1 + WARMUP + ITERATIONS)
       throw new Error(
         `benchmark self-check failed: async resolver called ${resolverCalls()} times (expected ${1 + WARMUP + ITERATIONS})`,
+      );
+    return ops;
+  } finally {
+    await h.close();
+  }
+}
+
+/**
+ * `createVerifiedHandlerAsync` keyResolver steady state (backlog
+ * #1613): the async twin of `benchmarkCreateVerifiedHandlerKeyResolver`
+ * — the same loopback receive path with the key resolved per
+ * delivery from a fixed `keyid`→key map behind a counting async
+ * resolver that yields one `setImmediate` tick per lookup. One
+ * measured op sends the pinned signed POST and awaits the full 200
+ * response; self-checks on every measured pass pin the 200 status
+ * and the exact body (label `sig1`, keyid `gateway-key`); asserted
+ * outside timing: one probe delivery returns 200 with that pinned
+ * body and exactly one handler call and one resolver call, a
+ * delivery signed under an unknown keyid is answered 401
+ * `KEY_RESOLUTION_FAILED` with the exact error body and never
+ * reaches the business handler, and after the timed loop the
+ * handler-call count equals 1 + WARMUP + ITERATIONS and the
+ * resolver-call count equals 2 + WARMUP + ITERATIONS (the unknown-
+ * keyid probe resolved once without reaching the handler, and every
+ * warmup and timed delivery resolved its key exactly once and
+ * reached the business handler exactly once).
+ */
+async function benchmarkCreateVerifiedHandlerAsyncKeyResolver(): Promise<number> {
+  const pair = generateEd25519KeyPair();
+  const oldPair = generateEd25519KeyPair();
+  const resolverCounter = { count: 0 };
+  const resolverCalls = () => resolverCounter.count;
+  const keyFor = (keyId: string): KeyObject | undefined =>
+    keyId === "gateway-key"
+      ? pair.publicKey
+      : keyId === "gateway-key-old"
+        ? oldPair.publicKey
+        : undefined;
+  const h = await startCreateVerifiedHandlerAsyncServer(
+    countingAsyncResolver(resolverCounter, keyFor),
+    pair,
+  );
+  try {
+    const probe = await postToVerifiedHandler(
+      h.port,
+      h.signedHeaders,
+      HANDLER_BODY,
+    );
+    if (
+      probe.status !== 200 ||
+      probe.body !==
+        JSON.stringify({ ok: true, label: "sig1", keyId: "gateway-key" })
+    )
+      throw new Error(
+        `benchmark self-check failed: async keyResolver probe delivery gave ${probe.status} ${JSON.stringify(probe.body)}`,
+      );
+    if (h.calls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: async keyResolver probe called the handler ${h.calls()} times (expected 1)`,
+      );
+    if (resolverCalls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: async keyResolver probe called the resolver ${resolverCalls()} times (expected 1)`,
+      );
+    const unknown = await postToVerifiedHandler(
+      h.port,
+      signHandlerPostHeaders(
+        h.port,
+        "unknown-key",
+        generateEd25519KeyPair().privateKey,
+      ),
+      HANDLER_BODY,
+    );
+    if (
+      unknown.status !== 401 ||
+      unknown.body !==
+        JSON.stringify({
+          error: "signature verification failed",
+          code: "KEY_RESOLUTION_FAILED",
+        })
+    )
+      throw new Error(
+        `benchmark self-check failed: async unknown-keyid delivery gave ${unknown.status} ${JSON.stringify(unknown.body)} (expected 401 KEY_RESOLUTION_FAILED)`,
+      );
+    if (h.calls() !== 1)
+      throw new Error(
+        `benchmark self-check failed: async unknown-keyid delivery called the handler ${h.calls()} times (expected 1)`,
+      );
+    if (resolverCalls() !== 2)
+      throw new Error(
+        `benchmark self-check failed: async unknown-keyid probe called the resolver ${resolverCalls()} times (expected 2)`,
+      );
+    const ops = await measureAsync(async () => {
+      const res = await postToVerifiedHandler(
+        h.port,
+        h.signedHeaders,
+        HANDLER_BODY,
+      );
+      if (
+        res.status !== 200 ||
+        res.body !==
+          JSON.stringify({ ok: true, label: "sig1", keyId: "gateway-key" })
+      )
+        throw new Error(
+          `benchmark self-check failed: async keyResolver verified handler answered ${res.status} ${JSON.stringify(res.body)} (expected 200 sig1 gateway-key)`,
+        );
+    }, ITERATIONS);
+    if (h.calls() !== 1 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: async keyResolver handler called ${h.calls()} times (expected ${1 + WARMUP + ITERATIONS})`,
+      );
+    if (resolverCalls() !== 2 + WARMUP + ITERATIONS)
+      throw new Error(
+        `benchmark self-check failed: async keyResolver resolver called ${resolverCalls()} times (expected ${2 + WARMUP + ITERATIONS})`,
       );
     return ops;
   } finally {
@@ -27028,6 +27386,11 @@ results.push({
   ops: await benchmarkCreateVerifiedHandlerUnsigned(),
 });
 results.push({
+  alg: "createVerifiedHandler keyResolver (signed POST, loopback)",
+  op: "verify",
+  ops: await benchmarkCreateVerifiedHandlerKeyResolver(),
+});
+results.push({
   alg: "verifiedFetch (signed POST, loopback)",
   op: "sign+fetch+verify",
   ops: await benchmarkVerifiedFetch(),
@@ -27076,6 +27439,11 @@ results.push({
   alg: "createVerifiedHandlerAsync (signed POST, loopback)",
   op: "verify",
   ops: await benchmarkCreateVerifiedHandlerAsync(),
+});
+results.push({
+  alg: "createVerifiedHandlerAsync keyResolver (signed POST, loopback)",
+  op: "verify",
+  ops: await benchmarkCreateVerifiedHandlerAsyncKeyResolver(),
 });
 results.push({
   alg: "createVerifiedFetchHandlerAsync (signed POST, in-process)",
