@@ -664,8 +664,15 @@
  * still reporting a replay on `check`), with the expired-at-
  * restore drop and the corrupt-envelope rejections (wrong
  * version, malformed entry) asserted outside timing, plus the
- * sealed multi-label snapshot path a multi-signature deployment
- * runs to persist every label's replay cache at once:
+ * sealed single-label snapshot path a single-process verifier runs
+ * to restore the same four nonces from the HMAC-signed envelope:
+ * `ReplayCache.restoreSignedSnapshot` over the same pinned fixture
+ * sealed under one fixed secret (see REPLAY_SIGNED_RESTORE_* below),
+ * self-checked on every measured pass the same way, with the
+ * expired-at-restore drop and the tampered-envelope and wrong-secret
+ * rejections asserted outside timing, plus the sealed multi-label
+ * snapshot path a multi-signature deployment runs to persist every
+ * label's replay cache at once:
  * `exportSignedSnapshotsByLabel` over two fixed-clock caches
  * holding eight live nonces each (see REPLAY_SIGNED_BY_LABEL_*
  * below), each measured op sealing both envelopes under one
@@ -17476,6 +17483,172 @@ function benchmarkReplayCacheFromSnapshot(): number {
   }, ITERATIONS);
 }
 
+/** Fixed secret sealing the single-label signed snapshot envelope (bench-only; never a production secret). */
+const REPLAY_SIGNED_RESTORE_SECRET = "bench-signed-restore-secret";
+/**
+ * Pinned MAC-mismatch refusal for a tampered single-label signed
+ * snapshot envelope (the same message the by-label restore throws —
+ * restore cannot tell tampering from a wrong secret).
+ */
+const REPLAY_SIGNED_RESTORE_MAC_MISMATCH =
+  "ReplayCache: signed snapshot MAC mismatch: the snapshot was tampered with or the secret is wrong";
+
+/**
+ * Build the pinned signed envelope for the restore benchmark: the
+ * same fixed-clock source cache as the unsigned restore fixture
+ * (see REPLAY_RESTORE_* above — four live nonces at pinned `seenAt`
+ * values 3,500, 30, 20 and 10 seconds before the export instant,
+ * under a 3,600-second TTL) seals its snapshot under the fixed
+ * secret. Every recording must report not-a-replay, and the sealed
+ * snapshot must equal the unsigned fixture snapshot item by item.
+ */
+function replaySignedRestoreFixtureEnvelope(): ReturnType<
+  ReplayCache["exportSignedSnapshot"]
+> {
+  let clock = REPLAY_RESTORE_EXPECTED[0]![2];
+  const source = new ReplayCache({
+    maxEntries: 10_000,
+    ttlSec: REPLAY_RESTORE_TTL_SEC,
+    now: () => clock,
+  });
+  for (const [, nonce, seenAt] of REPLAY_RESTORE_EXPECTED) {
+    clock = seenAt;
+    if (source.check(nonce) !== false)
+      throw new Error(
+        `benchmark self-check failed: signed-restore-fixture nonce ${nonce} reported as replay`,
+      );
+  }
+  clock = REPLAY_RESTORE_NOW;
+  const envelope = source.exportSignedSnapshot(REPLAY_SIGNED_RESTORE_SECRET);
+  assertReplayRestoreSnapshot(envelope.snapshot);
+  if (envelope.v !== 1)
+    throw new Error(
+      `benchmark self-check failed: signed restore envelope v ${String(envelope.v)} (expected 1)`,
+    );
+  if (!/^[0-9a-f]{64}$/.test(envelope.mac))
+    throw new Error(
+      "benchmark self-check failed: signed restore envelope mac is not a 64-hex HMAC-SHA256 digest",
+    );
+  return envelope;
+}
+
+/**
+ * `ReplayCache.restoreSignedSnapshot` steady state: every measured
+ * call restores the pinned signed envelope under a clock frozen at
+ * the export instant and re-pins the rebuilt cache (see
+ * {@link assertReplayRestored}), then checks every restored nonce —
+ * each must still report a replay, so the restart does not reopen
+ * the replay window — and the hit counter must advance by exactly
+ * the entry count. The measured op is the restore alone: the
+ * envelope is sealed outside timing, so the HMAC-SHA256
+ * verification over the canonical JSON of the four-entry snapshot
+ * plus the strict snapshot validation and map rebuild are the timed
+ * cost. Outside timing, a restore under a clock advanced past the
+ * oldest entry's TTL drops exactly that entry (its nonce records as
+ * fresh again while a surviving nonce still replays), and tampered
+ * envelopes — a rewritten entry nonce, a rewritten `seenAt`, and a
+ * wrong secret — all throw the pinned MAC-mismatch error instead of
+ * silently disabling replay protection, leaving the input envelope
+ * untouched.
+ */
+function benchmarkReplayCacheRestoreSignedSnapshot(): number {
+  const envelope = replaySignedRestoreFixtureEnvelope();
+  const restoreOpts = {
+    ttlSec: REPLAY_RESTORE_TTL_SEC,
+    now: () => REPLAY_RESTORE_NOW,
+  };
+  const pre = ReplayCache.restoreSignedSnapshot(
+    envelope,
+    REPLAY_SIGNED_RESTORE_SECRET,
+    restoreOpts,
+  );
+  assertReplayRestored(pre);
+  for (const [, nonce] of REPLAY_RESTORE_EXPECTED) {
+    if (pre.check(nonce) !== true)
+      throw new Error(
+        `benchmark self-check failed: restored nonce ${nonce} not a replay`,
+      );
+  }
+  const expired = ReplayCache.restoreSignedSnapshot(
+    envelope,
+    REPLAY_SIGNED_RESTORE_SECRET,
+    {
+      ttlSec: REPLAY_RESTORE_TTL_SEC,
+      now: () => REPLAY_RESTORE_EXPIRED_AT,
+    },
+  );
+  if (expired.size !== REPLAY_RESTORE_EXPECTED.length - 1)
+    throw new Error(
+      `benchmark self-check failed: expired-at-restore size ${expired.size} ` +
+        `(expected ${REPLAY_RESTORE_EXPECTED.length - 1})`,
+    );
+  if (expired.check(REPLAY_RESTORE_EXPECTED[0]![1]) !== false)
+    throw new Error(
+      "benchmark self-check failed: nonce expired at restore reported as replay",
+    );
+  if (expired.check(REPLAY_RESTORE_EXPECTED[1]![1]) !== true)
+    throw new Error(
+      "benchmark self-check failed: surviving nonce after expiry drop not a replay",
+    );
+
+  // Outside timing: tamper and wrong secret are rejected, input untouched.
+  const before = JSON.stringify(envelope);
+  const tamperedEntry = JSON.parse(JSON.stringify(envelope)) as ReturnType<
+    ReplayCache["exportSignedSnapshot"]
+  >;
+  tamperedEntry.snapshot.entries[0]![1] = "bench-signed-restore-evil";
+  const tamperedSeenAt = JSON.parse(JSON.stringify(envelope)) as ReturnType<
+    ReplayCache["exportSignedSnapshot"]
+  >;
+  tamperedSeenAt.snapshot.entries[0]![2] = 1;
+  for (const attempt of [
+    { envelope: tamperedEntry, secret: REPLAY_SIGNED_RESTORE_SECRET },
+    { envelope: tamperedSeenAt, secret: REPLAY_SIGNED_RESTORE_SECRET },
+    { envelope, secret: "a-different-secret" },
+  ]) {
+    let refusal: string | undefined;
+    try {
+      ReplayCache.restoreSignedSnapshot(
+        attempt.envelope,
+        attempt.secret,
+        restoreOpts,
+      );
+    } catch (err) {
+      refusal = err instanceof Error ? err.message : String(err);
+    }
+    if (refusal !== REPLAY_SIGNED_RESTORE_MAC_MISMATCH)
+      throw new Error(
+        `benchmark self-check failed: signed restore tamper refusal ${JSON.stringify(refusal)} ` +
+          `(expected ${JSON.stringify(REPLAY_SIGNED_RESTORE_MAC_MISMATCH)})`,
+      );
+  }
+  if (JSON.stringify(envelope) !== before)
+    throw new Error(
+      "benchmark self-check failed: a rejected signed restore changed the input envelope",
+    );
+
+  return measure(() => {
+    const restored = ReplayCache.restoreSignedSnapshot(
+      envelope,
+      REPLAY_SIGNED_RESTORE_SECRET,
+      restoreOpts,
+    );
+    assertReplayRestored(restored);
+    for (const [, nonce] of REPLAY_RESTORE_EXPECTED) {
+      if (restored.check(nonce) !== true)
+        throw new Error(
+          `benchmark self-check failed: restored nonce ${nonce} not a replay`,
+        );
+    }
+    const stats = restored.stats();
+    if (stats.hits !== REPLAY_RESTORE_EXPECTED.length || stats.misses !== 0)
+      throw new Error(
+        `benchmark self-check failed: restored replay counters ${JSON.stringify(stats)} ` +
+          `(expected hits=${REPLAY_RESTORE_EXPECTED.length}, misses=0)`,
+      );
+  }, ITERATIONS);
+}
+
 /** Fixed secret sealing the by-label signed snapshot envelopes (bench-only; never a production secret). */
 const REPLAY_SIGNED_BY_LABEL_SECRET = "bench-signed-snapshots-by-label-secret";
 /** Fixed instant for the by-label signed snapshot fixture (no wall clock). */
@@ -26425,6 +26598,11 @@ results.push({
   alg: "ReplayCache.exportSignedSnapshotsByLabel (2 labels, 8 nonces each)",
   op: "export+restore",
   ops: benchmarkReplayCacheExportSignedSnapshotsByLabel(),
+});
+results.push({
+  alg: "ReplayCache.restoreSignedSnapshot (4 live)",
+  op: "restore",
+  ops: benchmarkReplayCacheRestoreSignedSnapshot(),
 });
 results.push({
   alg: "ReplayCache.release (check+release+has, 8 nonces)",
