@@ -6938,6 +6938,7 @@ and `addResponseSignature` inherit the check through delegation.
 | `MISSING_EXPIRES` | `requireExpires` is set but the signature carries no `expires` |
 | `INVALID_TIME_WINDOW` | both timestamps present but `expires` is earlier than `created` (signature already expired at birth; `expires === created` is allowed) |
 | `NONCE_REPLAY` | nonce already seen within the replay-cache TTL (`VerifyOptions.replayCache`) |
+| `NONCE_TOO_LONG` | `nonce` longer than `MAX_NONCE_LENGTH` (256 characters, the same cap the signer enforces in `signRequest`); checked before any cryptographic work and before the replay cache is consulted, so an over-long nonce never reaches the store; a nonce at exactly 256 characters still verifies (`tag` and `keyid` carry no such verify-side cap) |
 | `MISSING_NONCE` | `requireNonce` is set but the signature carries no `nonce` (or an empty-string one) |
 | `MISSING_TAG` | `requireTag` is set but the signature carries no `tag` (or an empty-string one) |
 | `MISSING_REQUIRED_COMPONENT` | the signature omits a component required by `VerifyOptions.requiredComponents` (or, per label, by `VerifyAllOptions.requiredComponentsByLabel`) |
