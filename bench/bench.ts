@@ -13224,6 +13224,208 @@ function benchmarkVerifyResponseRequireExpires(): number {
 }
 
 /**
+ * Pinned shape of the `verifyResponse` candidateKeys
+ * benchmark: two ed25519 key pairs (old + new, generated
+ * once, outside timing) under one pinned keyid — the
+ * rotation window a gateway runs while a signer rolls
+ * keys — one response fixture signed outside timing under the
+ * new key with `created` pinned, one under the old key,
+ * one under a retired third key that is in neither list,
+ * and the verifier's injected `now` at the `created + 60`
+ * instant. The measured steady state is the accepting
+ * path with the ordered candidate walk included: the
+ * new-key fixture verifies against
+ * `candidateKeys: [old, new]`, so every measured call
+ * pays one failed cryptographic attempt against the
+ * stale entry before the second candidate passes — the
+ * cost the plain single-`key` response row never pays.
+ */
+const RESPONSE_CANDIDATE_KEYS_KID = "bench-response-candidate-keys-key-1";
+const RESPONSE_CANDIDATE_KEYS_MISMATCH_CODE = "SIGNATURE_MISMATCH";
+const RESPONSE_CANDIDATE_KEYS_EMPTY_MESSAGE =
+  "verifyRequest: `candidateKeys` must be a non-empty array of KeyObjects";
+const RESPONSE_CANDIDATE_KEYS_EXCLUSION_MESSAGE =
+  "verifyRequest: `key`, `keyResolver`, and `candidateKeys` are mutually exclusive — pass exactly one";
+
+/**
+ * `verifyResponse` with `candidateKeys` steady state: the
+ * key-rotation form a receiver runs on the response side
+ * while a signer rolls keys (the Stripe-style rollover
+ * window) — every measured call runs the ordered candidate
+ * walk for the one label, which the plain single-`key`
+ * response row and the resolver row above never pay (one
+ * lookup, no walk). One measured op verifies the one
+ * pinned new-key fixture with `candidateKeys: [old, new]`
+ * and re-pins that the result is ok and the returned
+ * `keyId` is the pinned kid. The walk provably reaches
+ * the second candidate: outside timing the same fixture
+ * against `candidateKeys: [old]` alone returns exactly
+ * `{ ok: false, code: "SIGNATURE_MISMATCH" }`, so the
+ * measured acceptance can only come from the second
+ * entry — and the old-key fixture still verifies against
+ * the same `[old, new]` list, pinning that the window
+ * accepts the outgoing key at the first candidate.
+ * Outside timing, the fail-closed and configuration halves
+ * are pinned once: a fixture signed under a retired key
+ * that is in neither entry returns exactly
+ * `SIGNATURE_MISMATCH`; the old-key fixture against a list
+ * the old key was removed from is rejected the same way;
+ * an empty `candidateKeys` list throws the pinned
+ * configuration error instead of verifying against
+ * nothing; and passing `candidateKeys` together with
+ * `key` throws the pinned mutual-exclusion configuration
+ * error instead of silently picking one key source. Zero
+ * network, zero randomness in the measured assertions, no
+ * wall clock (every verify instant is injected).
+ */
+function benchmarkVerifyResponseCandidateKeys(): number {
+  const { publicKey: oldPublic, privateKey: oldPrivate } =
+    generateEd25519KeyPair();
+  const { publicKey: newPublic, privateKey: newPrivate } =
+    generateEd25519KeyPair();
+  const { publicKey: otherPublic, privateKey: retiredPrivate } =
+    generateEd25519KeyPair();
+  const signedNew = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_CANDIDATE_KEYS_KID,
+      alg: "ed25519",
+      key: newPrivate,
+      created: RESPONSE_BENCH_CREATED,
+    },
+  );
+  const signedOld = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_CANDIDATE_KEYS_KID,
+      alg: "ed25519",
+      key: oldPrivate,
+      created: RESPONSE_BENCH_CREATED,
+    },
+  );
+  const signedRetired = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      keyId: RESPONSE_CANDIDATE_KEYS_KID,
+      alg: "ed25519",
+      key: retiredPrivate,
+      created: RESPONSE_BENCH_CREATED,
+    },
+  );
+  const verifyOpts = {
+    candidateKeys: [oldPublic, newPublic],
+    now: RESPONSE_BENCH_NOW,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyResponse(signedNew, verifyOpts);
+    if (
+      !r.ok ||
+      r.keyId !== RESPONSE_CANDIDATE_KEYS_KID ||
+      r.alg !== "ed25519" ||
+      r.created !== RESPONSE_BENCH_CREATED ||
+      JSON.stringify(r.coveredComponents) !==
+        JSON.stringify(RESPONSE_BENCH_COVERED)
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with candidateKeys (${where}, new-key fixture) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the new-key fixture verifies against
+  // the rotation list.
+  assertAccepted("outside timing");
+
+  // Outside timing: the same fixture against only the old
+  // key mismatches — so the measured acceptance can only
+  // come from the walk reaching the second candidate.
+  const oldOnly = verifyResponse(signedNew, {
+    candidateKeys: [oldPublic],
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (oldOnly.ok || oldOnly.code !== RESPONSE_CANDIDATE_KEYS_MISMATCH_CODE)
+    throw new Error(
+      `benchmark self-check failed: new-key fixture against [old] gave ${JSON.stringify(oldOnly)} ` +
+        `(expected SIGNATURE_MISMATCH)`,
+    );
+
+  // Outside timing: the old-key fixture still verifies
+  // against the same list — the window accepts the
+  // outgoing key at the first candidate.
+  const windowed = verifyResponse(signedOld, verifyOpts);
+  if (!windowed.ok)
+    throw new Error(
+      `benchmark self-check failed: old-key fixture against [old, new] gave ${JSON.stringify(windowed)}`,
+    );
+
+  // Outside timing: a retired key that is in neither
+  // entry mismatches instead of falling through.
+  const retired = verifyResponse(signedRetired, verifyOpts);
+  if (retired.ok || retired.code !== RESPONSE_CANDIDATE_KEYS_MISMATCH_CODE)
+    throw new Error(
+      `benchmark self-check failed: retired-key fixture gave ${JSON.stringify(retired)} ` +
+        `(expected SIGNATURE_MISMATCH)`,
+    );
+
+  // Outside timing: the old key removed from the list is
+  // rejected — the rotation window closes when the key
+  // leaves the list.
+  const removed = verifyResponse(signedOld, {
+    candidateKeys: [newPublic, otherPublic],
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (removed.ok || removed.code !== RESPONSE_CANDIDATE_KEYS_MISMATCH_CODE)
+    throw new Error(
+      `benchmark self-check failed: old-key fixture against [new, other] gave ${JSON.stringify(removed)} ` +
+        `(expected SIGNATURE_MISMATCH)`,
+    );
+
+  // Outside timing: an empty candidateKeys list is a
+  // caller configuration error, not a verification
+  // failure.
+  let emptyError: unknown;
+  try {
+    verifyResponse(signedNew, {
+      candidateKeys: [],
+      now: RESPONSE_BENCH_NOW,
+    });
+  } catch (e) {
+    emptyError = e;
+  }
+  if (
+    !(emptyError instanceof Error) ||
+    emptyError.message !== RESPONSE_CANDIDATE_KEYS_EMPTY_MESSAGE
+  )
+    throw new Error(
+      `benchmark self-check failed: empty candidateKeys did not throw the pinned error, got ${emptyError instanceof Error ? JSON.stringify(emptyError.message) : String(emptyError)}`,
+    );
+
+  // Outside timing: `candidateKeys` together with `key`
+  // is a caller configuration error, not a verification
+  // failure.
+  let exclusionError: unknown;
+  try {
+    verifyResponse(signedNew, {
+      key: newPublic,
+      candidateKeys: [oldPublic, newPublic],
+      now: RESPONSE_BENCH_NOW,
+    });
+  } catch (e) {
+    exclusionError = e;
+  }
+  if (
+    !(exclusionError instanceof Error) ||
+    exclusionError.message !== RESPONSE_CANDIDATE_KEYS_EXCLUSION_MESSAGE
+  )
+    throw new Error(
+      `benchmark self-check failed: candidateKeys + key did not throw the pinned error, got ${exclusionError instanceof Error ? JSON.stringify(exclusionError.message) : String(exclusionError)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
+/**
  * Pinned shape of the `verifyResponse` allowedAlgs benchmark:
  * the same ed25519 response fixture as `benchmarkVerifyResponse`
  * (see RESPONSE_BENCH_* above), measured twice. The hit row
@@ -26448,6 +26650,11 @@ results.push({
   alg: "verifyResponse requireExpires",
   op: "verify",
   ops: benchmarkVerifyResponseRequireExpires(),
+});
+results.push({
+  alg: "verifyResponse candidateKeys (2 keys)",
+  op: "verify",
+  ops: benchmarkVerifyResponseCandidateKeys(),
 });
 results.push({
   alg: "addResponseSignature + verifyResponse (2 labels)",
