@@ -25111,6 +25111,146 @@ async function benchmarkVerifyResponseAsync(): Promise<number> {
 }
 
 /**
+ * Async twin of `benchmarkVerifyResponseKeyResolver`: the same
+ * two-keyid counting-resolver shape over `verifyResponseAsync` —
+ * the key-rotation form a gateway runs on the response side when
+ * its keys live behind an async store (KMS, Vault, JWKS fetch).
+ * One measured op verifies one fixture, alternating keyids by
+ * pass parity, through an async resolver that yields one
+ * `setImmediate` tick per lookup, and re-pins ok and the matching
+ * `keyId` on every pass; the counting resolver must be called
+ * exactly once per measured op, so the row cannot be measuring a
+ * path that skips the lookup or resolves twice. Outside timing,
+ * the fail-closed half is pinned: a fixture signed under an
+ * unknown kid returns exactly `{ ok: false, code:
+ * "KEY_RESOLUTION_FAILED" }` carrying that kid and the pinned
+ * reason, and a throwing async resolver is contained to
+ * `VERIFICATION_ERROR` with the fixed reason "key resolver threw
+ * an error" — the resolver's own error text (here a fake secret
+ * token) never reaches the verdict. Zero network, zero
+ * randomness in the measured assertions, no wall clock (the
+ * verifier clock is the pinned `created` instant).
+ */
+async function benchmarkVerifyResponseAsyncKeyResolver(): Promise<number> {
+  const k1 = generateEd25519KeyPair();
+  const k2 = generateEd25519KeyPair();
+  const store = new Map<string, KeyObject>([
+    [RESPONSE_KEY_RESOLVER_KIDS[0], k1.publicKey],
+    [RESPONSE_KEY_RESOLVER_KIDS[1], k2.publicKey],
+  ]);
+  const calls = { total: 0, kid1: 0, kid2: 0 };
+  const keyResolver: AsyncKeyResolver = async (id: string) => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    calls.total++;
+    if (id === RESPONSE_KEY_RESOLVER_KIDS[0]) calls.kid1++;
+    else if (id === RESPONSE_KEY_RESOLVER_KIDS[1]) calls.kid2++;
+    return store.get(id);
+  };
+  const response = { status: 200, headers: {}, body: RESPONSE_BENCH_BODY };
+  const signed1 = signResponse(response, {
+    keyId: RESPONSE_KEY_RESOLVER_KIDS[0],
+    alg: "ed25519",
+    key: k1.privateKey,
+    created: RESPONSE_BENCH_CREATED,
+  });
+  const signed2 = signResponse(response, {
+    keyId: RESPONSE_KEY_RESOLVER_KIDS[1],
+    alg: "ed25519",
+    key: k2.privateKey,
+    created: RESPONSE_BENCH_CREATED,
+  });
+  const verifyOpts = { keyResolver, now: RESPONSE_BENCH_NOW };
+  const assertResolved = async (
+    signed: SignedHttpResponse,
+    kid: string,
+    where: string,
+  ): Promise<void> => {
+    const r = await verifyResponseAsync(signed, verifyOpts);
+    if (!r.ok || r.keyId !== kid)
+      throw new Error(
+        `benchmark self-check failed: verifyResponseAsync via keyResolver (${where}) gave ${JSON.stringify(r)} (expected ok for ${kid})`,
+      );
+  };
+
+  // Outside timing: both keyids verify through the resolver.
+  await assertResolved(
+    signed1,
+    RESPONSE_KEY_RESOLVER_KIDS[0],
+    "outside timing",
+  );
+  await assertResolved(
+    signed2,
+    RESPONSE_KEY_RESOLVER_KIDS[1],
+    "outside timing",
+  );
+
+  // Outside timing: an unknown keyid fails closed.
+  const unknownSigned = signResponse(response, {
+    keyId: RESPONSE_KEY_RESOLVER_UNKNOWN_KID,
+    alg: "ed25519",
+    key: k1.privateKey,
+    created: RESPONSE_BENCH_CREATED,
+  });
+  const unknown = await verifyResponseAsync(unknownSigned, verifyOpts);
+  if (
+    unknown.ok ||
+    unknown.code !== "KEY_RESOLUTION_FAILED" ||
+    unknown.keyId !== RESPONSE_KEY_RESOLVER_UNKNOWN_KID ||
+    unknown.reason !==
+      `keyid "${RESPONSE_KEY_RESOLVER_UNKNOWN_KID}" could not be resolved to a key`
+  )
+    throw new Error(
+      `benchmark self-check failed: unknown keyid result ${JSON.stringify(unknown)} ` +
+        `(expected KEY_RESOLUTION_FAILED for ${RESPONSE_KEY_RESOLVER_UNKNOWN_KID})`,
+    );
+
+  // Outside timing: a throwing async resolver is contained to
+  // VERIFICATION_ERROR with no leak of its own error text.
+  const throwing = await verifyResponseAsync(signed1, {
+    keyResolver: async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      throw new Error(`vault exploded: ${RESPONSE_KEY_RESOLVER_SECRET}`);
+    },
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (
+    throwing.ok ||
+    throwing.code !== "VERIFICATION_ERROR" ||
+    throwing.reason !== "key resolver threw an error" ||
+    JSON.stringify(throwing).includes(RESPONSE_KEY_RESOLVER_SECRET)
+  )
+    throw new Error(
+      `benchmark self-check failed: throwing-resolver result ${JSON.stringify(throwing)} ` +
+        `(expected VERIFICATION_ERROR "key resolver threw an error", no leak)`,
+    );
+
+  const outsideTimingCalls = calls.total;
+  let pass = 0;
+  const ops = await measureAsync(async () => {
+    const before = calls.total;
+    const first = pass++ % 2 === 0;
+    await assertResolved(
+      first ? signed1 : signed2,
+      first ? RESPONSE_KEY_RESOLVER_KIDS[0] : RESPONSE_KEY_RESOLVER_KIDS[1],
+      "measured pass",
+    );
+    if (calls.total - before !== 1)
+      throw new Error(
+        `benchmark self-check failed: verifyResponseAsync via keyResolver (measured pass) called the resolver ${calls.total - before} times (expected 1)`,
+      );
+  }, ITERATIONS);
+  if (calls.total !== outsideTimingCalls + WARMUP + ITERATIONS)
+    throw new Error(
+      `benchmark self-check failed: verifyResponseAsync via keyResolver called the resolver ${calls.total - outsideTimingCalls} times in the timed loop (expected ${WARMUP + ITERATIONS})`,
+    );
+  if (calls.kid1 === 0 || calls.kid2 === 0)
+    throw new Error(
+      `benchmark self-check failed: verifyResponseAsync via keyResolver never resolved one kid (kid1 ${calls.kid1}, kid2 ${calls.kid2})`,
+    );
+  return ops;
+}
+
+/**
  * Async throwing twin of `benchmarkVerifyResponseAsync`: the same
  * ed25519-signed settlement response (same keys, same pinned
  * `created`, same `@status` + content-digest coverage) verified in
@@ -27116,6 +27256,11 @@ results.push({
   alg: "verifyResponseAsync (ed25519, @status)",
   op: "verify",
   ops: await benchmarkVerifyResponseAsync(),
+});
+results.push({
+  alg: "verifyResponseAsync keyResolver (2 keyids)",
+  op: "verify",
+  ops: await benchmarkVerifyResponseAsyncKeyResolver(),
 });
 results.push({
   alg: "verifyResponseOrThrowAsync (ed25519, @status)",
