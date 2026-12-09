@@ -52,6 +52,7 @@ import {
 } from "./components.js";
 import { contentDigestAlgOf } from "./digest.js";
 import { VerifyError } from "./errors.js";
+import { extractSignatureAgent } from "./signatureAgent.js";
 import { signRequestCore, assertCoveredComponentsShape, assertLabelShape, assertNoDuplicateCoveredComponents, assertNoUnknownOptions, SIGN_OPTION_KEYS, type SignOptions } from "./sign.js";
 import {
   checkSignatureHeaderLengths,
@@ -344,10 +345,14 @@ function requireStatusForLabel(
  * wire fields a post-crypto failure would carry (`keyId`, `alg`,
  * `nonce`, `tag`, `created`, `expires`, `coveredComponents`), so a
  * receiver audits a policy rejection with the same record as an
- * authenticity rejection.
+ * authenticity rejection. `signatureAgent` is the member for this
+ * label, read from the response headers by the call sites — a
+ * `MISSING_STATUS` response still names where its signer pointed,
+ * exactly as a post-crypto failure would.
  */
 function missingStatusResult(
   parsed: ParsedSignatureInput,
+  signatureAgent?: string | undefined,
 ): VerifyResult {
   return {
     ok: false,
@@ -358,6 +363,7 @@ function missingStatusResult(
     alg: parsed.params.alg,
     nonce: parsed.params.nonce,
     tag: parsed.params.tag,
+    signatureAgent,
     created: parsed.params.created,
     expires: parsed.params.expires,
     coveredComponents: [...parsed.componentIds],
@@ -684,7 +690,10 @@ export function verifyResponse(
       // request-component guard above runs first: a caller
       // configuration error outranks a wire policy failure.
       if (opts.requireStatus === true && !coversStatus(parsed.componentIds))
-        return missingStatusResult(parsed);
+        return missingStatusResult(
+          parsed,
+          extractSignatureAgent(res.headers, parsed.label).value,
+        );
     } catch (e) {
       // Our own guard error propagates; a parse failure means the
       // header is malformed, which verifyRequest reports properly.
@@ -780,7 +789,10 @@ export async function verifyResponseAsync(
       // the sync twin — before the signature base is rebuilt and
       // before any crypto work.
       if (opts.requireStatus === true && !coversStatus(parsed.componentIds))
-        return missingStatusResult(parsed);
+        return missingStatusResult(
+          parsed,
+          extractSignatureAgent(res.headers, parsed.label).value,
+        );
     } catch (e) {
       // Our own guard error propagates; a parse failure means the
       // header is malformed, which verifyRequestAsync reports properly.
@@ -818,14 +830,14 @@ export async function verifyResponseAsync(
 export function verifyResponseOrThrow(
   res: HttpResponseLike,
   opts: VerifyResponseOptions,
-): { label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined } {
+): { label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; signatureAgent?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined } {
   const result = verifyResponse(res, opts);
   if (result.ok)
-    return { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, created: result.created, expires: result.expires, coveredComponents: result.coveredComponents };
+    return { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, signatureAgent: result.signatureAgent, created: result.created, expires: result.expires, coveredComponents: result.coveredComponents };
   throw new VerifyError(
     result.code ?? "VERIFICATION_ERROR",
     result.reason ?? "verification failed",
-    { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, created: result.created, expires: result.expires },
+    { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, signatureAgent: result.signatureAgent, created: result.created, expires: result.expires },
   );
 }
 
@@ -845,14 +857,14 @@ export function verifyResponseOrThrow(
 export async function verifyResponseOrThrowAsync(
   res: HttpResponseLike,
   opts: VerifyResponseOptionsAsync,
-): Promise<{ label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined }> {
+): Promise<{ label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; signatureAgent?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined }> {
   const result = await verifyResponseAsync(res, opts);
   if (result.ok)
-    return { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, created: result.created, expires: result.expires, coveredComponents: result.coveredComponents };
+    return { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, signatureAgent: result.signatureAgent, created: result.created, expires: result.expires, coveredComponents: result.coveredComponents };
   throw new VerifyError(
     result.code ?? "VERIFICATION_ERROR",
     result.reason ?? "verification failed",
-    { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, created: result.created, expires: result.expires },
+    { label: result.label, keyId: result.keyId, alg: result.alg, nonce: result.nonce, tag: result.tag, signatureAgent: result.signatureAgent, created: result.created, expires: result.expires },
   );
 }
 
@@ -1198,6 +1210,7 @@ export function verifyAllResponseLabelsOrThrow(
           alg: result.alg,
           nonce: result.nonce,
           tag: result.tag,
+          signatureAgent: result.signatureAgent,
           created: result.created,
           expires: result.expires,
           verifyResults: [...results],
@@ -1252,6 +1265,7 @@ export async function verifyAllResponseLabelsOrThrowAsync(
           alg: result.alg,
           nonce: result.nonce,
           tag: result.tag,
+          signatureAgent: result.signatureAgent,
           created: result.created,
           expires: result.expires,
           verifyResults: [...results],

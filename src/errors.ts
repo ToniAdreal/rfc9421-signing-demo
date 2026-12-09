@@ -159,6 +159,20 @@ export type VerifyFailureCode =
    */
   | "MISSING_TAG"
   /**
+   * The `Signature-Agent` member for this signature's label (Web Bot
+   * Auth draft §5.2.1) is present but not a usable `https` URI: the
+   * header is malformed as a whole, the member value is not a String
+   * Item, or the string is not an absolute `https` URI. A member that
+   * carries parameters is NOT this code — the draft says a verifier
+   * MUST ignore such a member, so it is treated as absent instead.
+   * Checked only *after* the cryptographic check (and after the
+   * `keyid` / `tag` pinning checks), so forgeries still report
+   * `SIGNATURE_MISMATCH`. A request with no `Signature-Agent` header
+   * at all never triggers this: the member is optional here, and
+   * `VerifyResult.signatureAgent` is simply `undefined` for it.
+   */
+  | "INVALID_SIGNATURE_AGENT"
+  /**
    * The signature did not cover one or more components demanded by
    * `VerifyOptions.requiredComponents` (e.g. a payment-gateway verifier
    * requiring `content-digest` or `@path`). Only possible when the
@@ -212,6 +226,16 @@ export interface VerifyErrorOptions {
   alg?: string | undefined;
   nonce?: string | undefined;
   tag?: string | undefined;
+  /**
+   * The `Signature-Agent` member for this label, as seen on the wire
+   * (see `VerifyResult.signatureAgent`): the `https` URI the signer
+   * pointed at, or `undefined` when the header/member was absent or
+   * the member was ignored (it carried parameters). Echoed even on
+   * failure results, like `nonce` / `tag` — including on an
+   * `INVALID_SIGNATURE_AGENT` failure, where it carries the rejected
+   * member string.
+   */
+  signatureAgent?: string | undefined;
   created?: number | undefined;
   expires?: number | undefined;
   /**

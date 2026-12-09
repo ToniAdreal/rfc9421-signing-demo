@@ -27,6 +27,11 @@ import {
   assertStructuredFieldTypes,
   type StructuredFieldType,
 } from "./structuredFields.js";
+import {
+  extractSignatureAgent,
+  isSignatureAgentCovered,
+  type ParsedSignatureAgent,
+} from "./signatureAgent.js";
 
 /**
  * Default cap on the `signature-input` header, in UTF-8 bytes
@@ -619,6 +624,36 @@ export interface VerifyResult {
    * its authenticity). Absent when the signer did not send one.
    */
   tag?: string | undefined;
+  /**
+   * The `Signature-Agent` member for this signature's label (IETF Web
+   * Bot Auth draft §5.2.1): the `https` URI the signer pointed at as
+   * the place its key material can be found. Parsed from the
+   * `Signature-Agent` header — the dictionary member keyed by this
+   * label, or the legacy bare-String form, which is treated as a
+   * single member keyed by this label. Like `nonce` / `tag`, it is
+   * the wire value even on failure results, so a caller auditing a
+   * rejection sees what was claimed. Absent (`undefined`) when the
+   * request carries no `Signature-Agent` header, when the header has
+   * no member for this label, or when the member carries parameters
+   * (the draft says a verifier MUST ignore such a member — see
+   * `src/signatureAgent.ts` for the -00 `type`-parameter history).
+   * On an `INVALID_SIGNATURE_AGENT` failure it carries the rejected
+   * member string. Never fetched: the URI only names where keys live.
+   * Attribution on a *successful* result follows the draft's §5.2.2
+   * rule: the member is reported here only when the signature
+   * actually covers it (`"signature-agent";key="<label>"`, or the
+   * bare `signature-agent` field, which binds the whole header
+   * value). A well-formed member the signature never covered is not
+   * attributed — it stays `undefined` on `ok: true` even though the
+   * header is on the wire. On failure results the field is the wire
+   * claim (see `extractSignatureAgent`), so a rejection stays
+   * auditable; a failed verification attributes nothing. The
+   * `INVALID_SIGNATURE_AGENT` rejection itself applies only under
+   * the same coverage rule: a header the signature never bound as
+   * this label's agent member (not covered, or covered only via a
+   * serialization form such as `;sf`) is ignored, not rejected.
+   */
+  signatureAgent?: string | undefined;
   /**
    * The `created` signature-input parameter parsed from the request,
    * as seen on the wire (i.e. *before* signature verification
@@ -1347,6 +1382,17 @@ export function verifyRequest(
     };
   }
 
+  // The `Signature-Agent` member for this label, read once and echoed
+  // on every result below (and passed into `verifyWithKey`, which
+  // enforces it after the cryptographic check). It depends only on
+  // the headers and the label, never on the parsed params — so it is
+  // computed here, after the header parses, where every later return
+  // site can see it. A malformed header is not thrown here: it is
+  // reported through `agent.invalidReason`, so the never-throws
+  // contract holds and the failure surfaces as
+  // `INVALID_SIGNATURE_AGENT` once crypto passes.
+  const agent = extractSignatureAgent(req.headers, label);
+
   let base: string;
   // Empty covered-component list (backlog #1409): a signature that
   // covers nothing binds nothing — the base would be just the
@@ -1377,6 +1423,7 @@ export function verifyRequest(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1419,6 +1466,7 @@ export function verifyRequest(
         alg: parsed.params.alg,
         nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1446,6 +1494,7 @@ export function verifyRequest(
       alg: wireAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1478,6 +1527,7 @@ export function verifyRequest(
       alg: parsed.params.alg,
       nonce: wireNonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1507,6 +1557,7 @@ export function verifyRequest(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1539,6 +1590,7 @@ export function verifyRequest(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1571,6 +1623,7 @@ export function verifyRequest(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1603,6 +1656,7 @@ export function verifyRequest(
           alg: parsed.params.alg,
           nonce: parsed.params.nonce,
           tag: parsed.params.tag,
+          signatureAgent: agent.value,
           created: parsed.params.created,
           expires: parsed.params.expires,
           coveredComponents: [...parsed.componentIds],
@@ -1622,6 +1676,7 @@ export function verifyRequest(
           alg: parsed.params.alg,
           nonce: parsed.params.nonce,
           tag: parsed.params.tag,
+          signatureAgent: agent.value,
           created: parsed.params.created,
           expires: parsed.params.expires,
           coveredComponents: [...parsed.componentIds],
@@ -1637,6 +1692,7 @@ export function verifyRequest(
           alg: parsed.params.alg,
           nonce: parsed.params.nonce,
           tag: parsed.params.tag,
+          signatureAgent: agent.value,
           created: parsed.params.created,
           expires: parsed.params.expires,
           coveredComponents: [...parsed.componentIds],
@@ -1678,6 +1734,7 @@ export function verifyRequest(
         now,
         skew,
         expiredTolerance,
+        agent,
       );
       if (res.ok) return res;
       if (res.code !== "SIGNATURE_MISMATCH") return res;
@@ -1703,6 +1760,7 @@ export function verifyRequest(
     now,
     skew,
     expiredTolerance,
+    agent,
   );
 }
 
@@ -1724,6 +1782,7 @@ function verifyWithKey(
   now: number,
   skew: number,
   expiredTolerance: number,
+  agent: ParsedSignatureAgent,
 ): VerifyResult {
   // Algorithm selection. RFC 9421 leaves `alg` optional, so a
   // spec-conformant foreign signature may not carry it (RFC 9421
@@ -1764,6 +1823,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1861,6 +1921,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1969,6 +2030,7 @@ function verifyWithKey(
         label,
         nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1982,6 +2044,7 @@ function verifyWithKey(
       label,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -1997,6 +2060,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2021,6 +2085,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2045,6 +2110,52 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
+      created: parsed.params.created,
+      expires: parsed.params.expires,
+      coveredComponents: [...parsed.componentIds],
+    };
+
+  // `Signature-Agent` member validity (Web Bot Auth draft §5.2.1):
+  // the member for this label is present but not a usable `https`
+  // URI (malformed header, non-string member, non-https or relative
+  // URI). Checked only *after* the cryptographic check above — and
+  // after the `keyid` / `tag` pinning checks, so a forged signature
+  // still reports `SIGNATURE_MISMATCH` and a pinned-claim mismatch
+  // still reports its own code — because the member is a post-crypto
+  // policy claim about where keys live, not part of the signature's
+  // authenticity. A member carrying parameters never reaches this
+  // check: the draft says a verifier MUST ignore it, so it is
+  // treated as absent (`invalidReason` stays `undefined`) and the
+  // signature verifies without an attributed agent. The rejected
+  // member string is echoed on `signatureAgent`, like the other
+  // wire-claim echoes, so the failure is auditable.
+  //
+  // The check applies only when the signature binds the field as
+  // this label's agent member (bare `signature-agent`, or
+  // `;key="<label>"`) — the same coverage rule as attribution
+  // below. A header the signature never bound that way is
+  // unauthenticated wire content, not this signature's agent claim:
+  // not covered at all, or covered only via a serialization form
+  // such as `;sf`, it neither attributes nor rejects. Without
+  // this gate the check would reject signatures that merely carry
+  // the header name for another purpose — the Date / Display String
+  // `;sf` round-trip tests cover `signature-agent;sf` to bind a
+  // serialization, and their values are not agent dictionaries.
+  if (
+    agent.invalidReason !== undefined &&
+    isSignatureAgentCovered(parsed.componentIds, label)
+  )
+    return {
+      ok: false,
+      code: "INVALID_SIGNATURE_AGENT",
+      reason: agent.invalidReason,
+      label,
+      keyId: parsed.params.keyid,
+      alg: effectiveAlg,
+      nonce: parsed.params.nonce,
+      tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2071,6 +2182,7 @@ function verifyWithKey(
     alg: effectiveAlg,
     nonce: parsed.params.nonce,
     tag: parsed.params.tag,
+    signatureAgent: agent.value,
     created: parsed.params.created,
     expires: parsed.params.expires,
     coveredComponents: [...parsed.componentIds],
@@ -2105,6 +2217,7 @@ function verifyWithKey(
         alg: effectiveAlg,
         nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2123,6 +2236,7 @@ function verifyWithKey(
         alg: effectiveAlg,
         nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2175,6 +2289,7 @@ function verifyWithKey(
           alg: effectiveAlg,
           nonce: parsed.params.nonce,
         tag: parsed.params.tag,
+        signatureAgent: agent.value,
         created: parsed.params.created,
         expires: parsed.params.expires,
         coveredComponents: [...parsed.componentIds],
@@ -2196,6 +2311,7 @@ function verifyWithKey(
           alg: effectiveAlg,
           nonce: parsed.params.nonce,
         tag: parsed.params.tag,
+        signatureAgent: agent.value,
         created: parsed.params.created,
         expires: parsed.params.expires,
         coveredComponents: [...parsed.componentIds],
@@ -2220,6 +2336,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2234,6 +2351,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2251,6 +2369,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2280,6 +2399,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2298,6 +2418,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2315,6 +2436,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2341,6 +2463,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2367,6 +2490,7 @@ function verifyWithKey(
       alg: effectiveAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2410,11 +2534,30 @@ function verifyWithKey(
         alg: effectiveAlg,
         nonce,
         tag: parsed.params.tag,
+        signatureAgent: agent.value,
         created: parsed.params.created,
         expires: parsed.params.expires,
         coveredComponents: [...parsed.componentIds],
       };
   }
+
+  // Attribution (Web Bot Auth draft §5.2.2): a verifier MUST NOT
+  // attribute a signature to a member that signature does not cover.
+  // The wire member is echoed on every failure result above so a
+  // rejection stays auditable, but the successful result names an
+  // agent only when the signature actually bound the member — the
+  // `;key="<label>"` selection, or the bare `signature-agent` field,
+  // which binds the whole header value. A well-formed member that
+  // arrived uncovered (a foreign signer that never committed to it,
+  // or a header added after signing) verifies on its own terms and
+  // reports no agent, instead of letting a caller attach policy to
+  // a URL the signer never endorsed.
+  const attributedAgent = isSignatureAgentCovered(
+    parsed.componentIds,
+    label,
+  )
+    ? agent.value
+    : undefined;
 
   return {
     ok: true,
@@ -2423,6 +2566,7 @@ function verifyWithKey(
     alg: effectiveAlg,
     nonce,
     tag: parsed.params.tag,
+    signatureAgent: attributedAgent,
     created: parsed.params.created,
     expires: parsed.params.expires,
     coveredComponents: [...parsed.componentIds],
@@ -2438,14 +2582,14 @@ function verifyWithKey(
 export function verifyRequestOrThrow(
   req: RequestLike,
   opts: VerifyOptions,
-): { label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined } {
+): { label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; signatureAgent?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined } {
   const res = verifyRequest(req, opts);
   if (res.ok)
-    return { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, created: res.created, expires: res.expires, coveredComponents: res.coveredComponents };
+    return { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, signatureAgent: res.signatureAgent, created: res.created, expires: res.expires, coveredComponents: res.coveredComponents };
   throw new VerifyError(
     res.code ?? "VERIFICATION_ERROR",
     res.reason ?? "verification failed",
-    { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, created: res.created, expires: res.expires },
+    { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, signatureAgent: res.signatureAgent, created: res.created, expires: res.expires },
   );
 }
 
@@ -2575,6 +2719,17 @@ export async function verifyRequestAsync(
     };
   }
 
+  // The `Signature-Agent` member for this label, read once and echoed
+  // on every result below (and passed into `verifyWithKey`, which
+  // enforces it after the cryptographic check). It depends only on
+  // the headers and the label, never on the parsed params — so it is
+  // computed here, after the header parses, where every later return
+  // site can see it. A malformed header is not thrown here: it is
+  // reported through `agent.invalidReason`, so the never-throws
+  // contract holds and the failure surfaces as
+  // `INVALID_SIGNATURE_AGENT` once crypto passes.
+  const agent = extractSignatureAgent(req.headers, label);
+
   let base: string;
   // Empty covered-component list (backlog #1409): a signature that
   // covers nothing binds nothing — the base would be just the
@@ -2603,6 +2758,7 @@ export async function verifyRequestAsync(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2647,6 +2803,7 @@ export async function verifyRequestAsync(
         alg: parsed.params.alg,
         nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2674,6 +2831,7 @@ export async function verifyRequestAsync(
       alg: wireAlg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2706,6 +2864,7 @@ export async function verifyRequestAsync(
       alg: parsed.params.alg,
       nonce: wireNonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2735,6 +2894,7 @@ export async function verifyRequestAsync(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2767,6 +2927,7 @@ export async function verifyRequestAsync(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2799,6 +2960,7 @@ export async function verifyRequestAsync(
       alg: parsed.params.alg,
       nonce: parsed.params.nonce,
       tag: parsed.params.tag,
+      signatureAgent: agent.value,
       created: parsed.params.created,
       expires: parsed.params.expires,
       coveredComponents: [...parsed.componentIds],
@@ -2837,6 +2999,7 @@ export async function verifyRequestAsync(
           alg: parsed.params.alg,
           nonce: parsed.params.nonce,
           tag: parsed.params.tag,
+          signatureAgent: agent.value,
           created: parsed.params.created,
           expires: parsed.params.expires,
           coveredComponents: [...parsed.componentIds],
@@ -2858,6 +3021,7 @@ export async function verifyRequestAsync(
             alg: parsed.params.alg,
             nonce: parsed.params.nonce,
             tag: parsed.params.tag,
+            signatureAgent: agent.value,
             created: parsed.params.created,
             expires: parsed.params.expires,
             coveredComponents: [...parsed.componentIds],
@@ -2875,6 +3039,7 @@ export async function verifyRequestAsync(
           alg: parsed.params.alg,
           nonce: parsed.params.nonce,
           tag: parsed.params.tag,
+          signatureAgent: agent.value,
           created: parsed.params.created,
           expires: parsed.params.expires,
           coveredComponents: [...parsed.componentIds],
@@ -2890,6 +3055,7 @@ export async function verifyRequestAsync(
           alg: parsed.params.alg,
           nonce: parsed.params.nonce,
           tag: parsed.params.tag,
+          signatureAgent: agent.value,
           created: parsed.params.created,
           expires: parsed.params.expires,
           coveredComponents: [...parsed.componentIds],
@@ -2931,6 +3097,7 @@ export async function verifyRequestAsync(
         now,
         skew,
         expiredTolerance,
+        agent,
       );
       if (res.ok) return res;
       if (res.code !== "SIGNATURE_MISMATCH") return res;
@@ -2956,6 +3123,7 @@ export async function verifyRequestAsync(
     now,
     skew,
     expiredTolerance,
+    agent,
   );
 }
 
@@ -2975,14 +3143,14 @@ export async function verifyRequestAsync(
 export async function verifyRequestOrThrowAsync(
   req: RequestLike,
   opts: VerifyOptionsAsync,
-): Promise<{ label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined }> {
+): Promise<{ label: string; keyId?: string | undefined; alg?: string | undefined; nonce?: string | undefined; tag?: string | undefined; signatureAgent?: string | undefined; created?: number | undefined; expires?: number | undefined; coveredComponents?: string[] | undefined }> {
   const res = await verifyRequestAsync(req, opts);
   if (res.ok)
-    return { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, created: res.created, expires: res.expires, coveredComponents: res.coveredComponents };
+    return { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, signatureAgent: res.signatureAgent, created: res.created, expires: res.expires, coveredComponents: res.coveredComponents };
   throw new VerifyError(
     res.code ?? "VERIFICATION_ERROR",
     res.reason ?? "verification failed",
-    { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, created: res.created, expires: res.expires },
+    { label: res.label, keyId: res.keyId, alg: res.alg, nonce: res.nonce, tag: res.tag, signatureAgent: res.signatureAgent, created: res.created, expires: res.expires },
   );
 }
 
@@ -4081,6 +4249,7 @@ export function verifyAllLabelsOrThrow(
           alg: res.alg,
           nonce: res.nonce,
           tag: res.tag,
+          signatureAgent: res.signatureAgent,
           created: res.created,
           expires: res.expires,
           verifyResults: [...results],
@@ -4436,6 +4605,7 @@ export async function verifyAllLabelsOrThrowAsync(
           alg: result.alg,
           nonce: result.nonce,
           tag: result.tag,
+          signatureAgent: result.signatureAgent,
           created: result.created,
           expires: result.expires,
           verifyResults: [...results],

@@ -2691,6 +2691,7 @@ test("demo throwing-verification segment returns the identity on success and thr
     alg: "ed25519",
     nonce: DEMO_NONCE,
     tag: undefined,
+    signatureAgent: undefined,
     created: DEMO_CREATED,
     expires: undefined,
     coveredComponents: [...DEMO_COVERED_COMPONENTS],

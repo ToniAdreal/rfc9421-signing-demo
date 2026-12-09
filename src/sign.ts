@@ -23,6 +23,12 @@ import {
   assertStructuredFieldTypes,
   type StructuredFieldType,
 } from "./structuredFields.js";
+import {
+  appendSignatureAgentMember,
+  assertSignatureAgentLabel,
+  assertSignatureAgentUri,
+  coversSignatureAgentComponent,
+} from "./signatureAgent.js";
 
 /**
  * Longest `tag` / `nonce` / `keyid` a `signRequest` call may emit, in
@@ -222,6 +228,33 @@ export interface SignOptions {
    * reasoning).
    */
   tag?: string;
+  /**
+   * Optional `Signature-Agent` member value for this label (IETF Web
+   * Bot Auth draft, `draft-ietf-webbotauth-httpsig-protocol` §5.2.1):
+   * the absolute `https` URI where a verifier can find this signer's
+   * key material. When set, the signer emits a `Signature-Agent`
+   * header carrying this label's member (`label="uri"`, a Structured
+   * Fields Dictionary member) and covers it by default with
+   * `signature-agent;key="<label>"` — the draft requires the member
+   * to be signed as a component — unless the caller's explicit
+   * `coveredComponents` already bind the field some other way. The
+   * verifier echoes the member on `VerifyResult.signatureAgent`. A
+   * request that already carries a `Signature-Agent` header gains
+   * this label's member alongside the existing ones (multi-label
+   * signing via `addSignature` works the same way, one member per
+   * label). No directory is ever fetched: the URI only names where
+   * keys live; resolving it is the caller's job. Must be an absolute
+   * `https` URI — a relative URI, an `http` URI, or a non-string is a
+   * configuration error (thrown, before any crypto runs) — and the
+   * label must be a lowercase dictionary key (a label like `"Sig1"`
+   * is a valid signature label but cannot be a member key, so it is
+   * refused here rather than minting a header the verifier would
+   * reject as malformed). Members carry no parameters: the current
+   * draft removed the -00 `type` parameter (`directory` /
+   * `jwks_uri` / `cimd`), and a verifier MUST ignore a member that
+   * carries any — see `src/signatureAgent.ts` for the version note.
+   */
+  signatureAgent?: string;
   /**
    * Covered components, in order. Defaults to
    * ["@method", "@authority", "@path"] plus "content-digest" when a body
@@ -518,6 +551,7 @@ export const SIGN_OPTION_KEYS: readonly string[] = [
   "nonce",
   "autoNonce",
   "tag",
+  "signatureAgent",
   "coveredComponents",
   "contentDigestAlg",
   "structuredFieldTypes",
@@ -714,6 +748,15 @@ function isSupportedAlg(alg: string): alg is SignAlg {
  *   `expires` / `expiresInSec` above);
  * - `tag: ""` would bind the signature to no application protocol, so
  *   it is rejected;
+ * - `signatureAgent` must be an absolute `https` URI (a relative URI,
+ *   an `http` URI, or a non-string is rejected), and the label must be
+ *   a lowercase dictionary key — a member keyed by any other label
+ *   shape cannot be read back as a Structured Fields Dictionary. When
+ *   set, the signer emits the member into the `Signature-Agent`
+ *   header and covers it with `signature-agent;key="<label>"` by
+ *   default (unless the caller's covered list already binds the
+ *   field); a list already at the 64-component cap refuses the append
+ *   rather than minting an unverifiable signature.
  * - `tag` / `nonce` / `keyid` longer than 256 characters
  *   (`MAX_TAG_LENGTH` / `MAX_NONCE_LENGTH` / `MAX_KEY_ID_LENGTH`)
  *   are rejected: all three are short identifiers by nature, and an
@@ -764,6 +807,17 @@ export function signRequestCore(
   // error. (Backlog #1380.)
   const label = opts.label === undefined ? "sig1" : opts.label;
   assertLabelShape(label);
+  // A `Signature-Agent` member is keyed by the label, so the label
+  // must be a dictionary key and the value an absolute https URI —
+  // both fail fast here, before the base is built and before any
+  // crypto runs, so a bad member can never reach the wire.
+  // `addSignature` repeats these checks in its own name before
+  // delegating; `signResponse` inherits this core wording, like every
+  // other fail-fast in this function.
+  if (opts.signatureAgent !== undefined) {
+    assertSignatureAgentLabel(label, "signRequest");
+    assertSignatureAgentUri(opts.signatureAgent, "signRequest");
+  }
   // A `null` key is a caller mistake, not a missing key: without this
   // guard the alg/key-shape checks below would reject it in a helper's
   // words (`algMatchesKeyShape: expected a KeyObject, got null`) — or,
@@ -869,7 +923,7 @@ export function signRequestCore(
   // `undefined` means "use the default list"; an explicit `null`
   // is a caller mistake, not a request for the default — it must
   // reach the shape guard below instead of being swallowed by `??`.
-  const covered =
+  let covered =
     opts.coveredComponents === undefined
       ? defaultCoveredComponents(req.body !== undefined)
       : opts.coveredComponents;
@@ -894,6 +948,33 @@ export function signRequestCore(
       `signRequest: too many covered components: ${covered.length} (max ${MAX_COVERED_COMPONENTS})`,
     );
   assertNoDuplicateCoveredComponents("signRequest", covered);
+  // A `Signature-Agent` member MUST be signed as a component (Web Bot
+  // Auth draft §5.2.1), so the signer appends the member selection
+  // `signature-agent;key="<label>"` to the covered list — unless the
+  // caller's explicit list already binds the field (bare, `;sf`, or
+  // another member selection), in which case the caller's choice
+  // stands. (Covered components are unquoted field names in this
+  // library's API — `content-type`, not `"content-type"` — the
+  // serializer quotes the field name when it writes the
+  // `signature-input` header, where the component reads
+  // `"signature-agent";key="<label>"`.) The append runs after the
+  // shape / empty / length / duplicate checks above, so a
+  // caller-supplied list is still validated on its own terms first; a
+  // list already at the 64-component cap cannot grow, and the signer
+  // refuses rather than minting a signature its own verifier would
+  // reject as MALFORMED_SIGNATURE_INPUT. The reassignment (never a
+  // push) keeps the caller's options array unmutated when `covered`
+  // aliases it.
+  if (
+    opts.signatureAgent !== undefined &&
+    !coversSignatureAgentComponent(covered)
+  ) {
+    if (covered.length >= MAX_COVERED_COMPONENTS)
+      throw new Error(
+        `signRequest: "signatureAgent" requires covering "signature-agent";key="${label}" but the covered list is already at the ${MAX_COVERED_COMPONENTS}-component limit`,
+      );
+    covered = [...covered, `signature-agent;key="${label}"`];
+  }
   // RFC 9421 §2.2.9: "@status" MUST NOT be used in a request
   // message. A request-side signature covering it would mint exactly
   // the forbidden shape, so refuse it here — before the base is
@@ -963,6 +1044,31 @@ export function signRequestCore(
     if (req.body === undefined)
       throw new Error('content-digest is covered but the request has no body');
     headers["content-digest"] = contentDigest(req.body, digestAlg);
+  }
+  if (opts.signatureAgent !== undefined) {
+    // The member is emitted here, before the signature base is built,
+    // so the `signature-agent;key="<label>"` component (appended to
+    // `covered` above, or supplied by the caller) resolves against the
+    // value that actually goes on the wire. An existing header — the
+    // multi-label case, where an earlier `signRequest` already put
+    // another label's member here — gains this label's member
+    // alongside it; a same-label member or a non-dictionary value is
+    // a configuration error (see `appendSignatureAgentMember`). The
+    // header is (re)set under the lowercase name, dropping any
+    // differently-cased twin, so the record never carries two keys
+    // for one field.
+    const existingKey = Object.keys(headers).find(
+      (k) => k.toLowerCase() === "signature-agent",
+    );
+    const existingValue =
+      existingKey === undefined ? undefined : headers[existingKey];
+    if (existingKey !== undefined) delete headers[existingKey];
+    headers["signature-agent"] = appendSignatureAgentMember(
+      existingValue,
+      label,
+      opts.signatureAgent,
+      "signRequest",
+    );
   }
 
   // `keyid` is an optional RFC 9421 parameter: only emit it when the caller
@@ -1199,6 +1305,13 @@ export function addSignature(
   if (typeof label === "string" && label.length === 0)
     throw new Error('addSignature: "label" must be a non-empty string');
   assertLabelShape(label, "addSignature");
+  // Name this entry point in the error, like the label check above:
+  // the delegated `signRequest` would otherwise report the same
+  // problem in its own name, after the existing-signature scan.
+  if (opts.signatureAgent !== undefined) {
+    assertSignatureAgentLabel(label, "addSignature");
+    assertSignatureAgentUri(opts.signatureAgent, "addSignature");
+  }
 
   let existingInput: string | undefined;
   let existingSig: string | undefined;
@@ -1291,6 +1404,18 @@ export function addSignature(
     out["content-digest"] === undefined
   )
     out["content-digest"] = fresh.headers["content-digest"];
+  // The appended signature's `Signature-Agent` member (if any)
+  // replaces the original header wholesale: `fresh` carries the merged
+  // dictionary (both labels' members), while `out` still holds the
+  // first label's member alone. Any differently-cased twin is dropped
+  // first, so the record never carries two keys for one field. When
+  // the appended label carries no member, the original header stands
+  // untouched.
+  if (fresh.headers["signature-agent"] !== undefined) {
+    for (const k of Object.keys(out))
+      if (k.toLowerCase() === "signature-agent") delete out[k];
+    out["signature-agent"] = fresh.headers["signature-agent"];
+  }
 
   return {
     method: signedReq.method,

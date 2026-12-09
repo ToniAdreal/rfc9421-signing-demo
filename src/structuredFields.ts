@@ -460,6 +460,57 @@ function serializeDictionary(entries: SfDictEntry[]): string {
 }
 
 /**
+ * One member of a parsed Dictionary Structured Field, in a shape a
+ * caller can inspect without re-parsing: the member key, the strict
+ * serialization of its bare value (parameters excluded — a String
+ * member serializes as its quoted form, a bare key as `?1`, an Inner
+ * List as `(...)`), and the parameter names it carries, in wire
+ * order. Duplicate keys are not rejected here: like
+ * `serializeDictionaryMemberValue`, the first member with a key wins
+ * when a caller looks one up — a duplicate-key dictionary is
+ * malformed per RFC 9651, but this helper reports what is on the
+ * wire rather than failing the whole field for it.
+ *
+ * Throws a descriptive `Error` when `value` is empty or is not a
+ * valid Dictionary. A non-string `value` is rejected with a named
+ * error up front.
+ */
+export interface ParsedDictionaryEntry {
+  key: string;
+  /** Strict serialization of the member's bare value, parameters excluded. */
+  value: string;
+  /** Parameter names carried by the member, in wire order (empty when none). */
+  params: string[];
+}
+
+export function parseDictionaryEntries(value: string): ParsedDictionaryEntry[] {
+  assertStructuredFieldValueString("parseDictionaryEntries", value);
+  const input = value.replace(/^[ \t]+|[ \t]+$/g, "");
+  if (input.length === 0) {
+    throw new Error("empty value is not a valid Dictionary Structured Field");
+  }
+  const p = new SfParser(input);
+  let entries: SfDictEntry[];
+  try {
+    entries = p.parseDictionary();
+    p.skipOws();
+    if (!p.atEnd) throw new Error("trailing characters after dictionary");
+  } catch (err) {
+    throw new Error(
+      `not a valid Dictionary Structured Field value: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return entries.map(({ key, member }) => ({
+    key,
+    value:
+      member.type === "inner-list"
+        ? `(${member.items.map(serializeMember).join(" ")})`
+        : serializeBareItem(member.bare),
+    params: member.params.map(([name]) => name),
+  }));
+}
+
+/**
  * Parse `value` as an HTTP Structured Field and return its strict
  * (canonical) serialization per RFC 9651 §4 — the component value a
  * `;sf` covered component contributes to the signature base.

@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3406 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3428 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3441,6 +3441,8 @@ exercised against this library yet**, so cross-implementation
 compatibility is still untested. What has been checked are the RFC's
 own published example vectors (below) — a narrower claim than
 third-party interop. Interop reports and issues are welcome.
+
+`Signature-Agent` is not RFC 9421 proper: it comes from the IETF Web Bot Auth draft ([draft-ietf-webbotauth-httpsig-protocol](https://webbotauth.github.io/draft-ietf-webbotauth-httpsig-protocol/)), and this library implements the draft's current (-01) semantics — dictionary members must not carry parameters (a parameterized member is ignored, not rejected), and a member is attributed only when the signature covers the field as this label's agent member. The draft's directory/JWKS fetching is deliberately not implemented: the library never fetches the URI itself, it only reports it.
 
 What *has* been verified beyond the sign→verify round-trip tests:
 
@@ -6976,6 +6978,7 @@ and `addResponseSignature` inherit the check through delegation.
 | `MISSING_TAG` | `requireTag` is set but the signature carries no `tag` (or an empty-string one) |
 | `MISSING_REQUIRED_COMPONENT` | the signature omits a component required by `VerifyOptions.requiredComponents` (or, per label, by `VerifyAllOptions.requiredComponentsByLabel`) |
 | `MISSING_STATUS` | `requireStatus` is set on a response verification but the signature does not cover `@status` (response side only: `verifyResponse` / `verifyAllResponseLabels` and their async twins; a `@status;req` component does not satisfy it) |
+| `INVALID_SIGNATURE_AGENT` | the `Signature-Agent` member for this label is present but not a usable `https` URI (malformed header, non-string member, non-`https` or relative URI); checked after the cryptographic check and after keyid/tag pinning, and only when the signature binds the field as this label's agent member (bare `signature-agent` or `signature-agent;key="<label>"`) |
 | `EMPTY_COVERED_COMPONENTS` | the signature covers no components at all (`sig1=();…`); opt out per call with `VerifyOptions.allowEmptyCoveredComponents` (the RFC 9421 Appendix B.2.1 example is the canonical case for the opt-in) |
 | `MISSING_REQUIRED_LABEL` | a label required by `VerifyAllOptions.requiredLabels` never appears on the wire (no entry for it in `signature-input`, or no `signature-input` header at all); reported as a synthetic per-label failure appended after the wire-order results |
 
@@ -6996,7 +6999,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3406 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3428 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
