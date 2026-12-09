@@ -86,6 +86,54 @@ export function contentDigest(
 }
 
 /**
+ * RFC 9530 Content-Digest field value for a streamed request body,
+ * hashed chunk by chunk as the stream yields — the body is never held
+ * whole in memory. The default is sha-512, pass `"sha-256"` for peers
+ * that only accept sha-256 digests. The result is byte-identical to
+ * `contentDigest` over the same bytes, including for an empty stream
+ * (an empty stream hashes exactly like `contentDigest("")`).
+ *
+ * The stream must be an `AsyncIterable<Uint8Array>` (a Node `Readable`
+ * qualifies: it yields `Buffer` chunks, which are `Uint8Array`s). A
+ * non-async-iterable stream, or a chunk that is not a `Uint8Array`, is
+ * a caller configuration error (thrown, never a verification failure);
+ * an error thrown by the stream itself mid-iteration rejects the
+ * promise with that same error — the failure is the caller's to see,
+ * not a digest to invent.
+ *
+ * This is a signing-side / gateway-side primitive only: `signRequest`
+ * and `verifyRequest` still need the whole body, and `verifiedFetch`
+ * does not stream-verify (see Limitations).
+ */
+export async function contentDigestStream(
+  stream: AsyncIterable<Uint8Array>,
+  alg: ContentDigestAlg = "sha-512",
+): Promise<string> {
+  if (alg !== "sha-512" && alg !== "sha-256")
+    throw new Error(
+      `contentDigestStream: "alg" must be "sha-512" or "sha-256", got ${JSON.stringify(alg)}`,
+    );
+  if (
+    stream === null ||
+    typeof stream !== "object" ||
+    typeof (stream as AsyncIterable<Uint8Array>)[Symbol.asyncIterator] !==
+      "function"
+  )
+    throw new Error(
+      `contentDigestStream: "stream" must be an AsyncIterable<Uint8Array>, got ${stream === null ? "null" : typeof stream}`,
+    );
+  const hash = createHash(NODE_HASH_ALG[alg]);
+  for await (const chunk of stream) {
+    if (!(chunk instanceof Uint8Array))
+      throw new Error(
+        `contentDigestStream: stream chunks must be a Uint8Array, got ${typeof chunk}`,
+      );
+    hash.update(chunk);
+  }
+  return `${alg}=:${hash.digest("base64")}:`;
+}
+
+/**
  * Read the digest algorithm off an already-emitted Content-Digest header
  * value (e.g. `"sha-512=:...:"` → `"sha-512"`). Returns `undefined` for
  * algorithms this library cannot emit or for malformed values — the
@@ -150,4 +198,43 @@ export function digest(body: BodyInput, alg: DigestAlg): string {
     );
   const buf = bodyToBuffer(body);
   return `${alg}=:${createHash(NODE_HASH_ALG[alg]).update(buf).digest("base64")}:`;
+}
+
+/**
+ * RFC 3230 `Digest` field value for a streamed request body, hashed
+ * chunk by chunk — the streaming twin of `digest()`, for the same
+ * legacy-gateway interop. The `alg` is required (no default) so the
+ * caller names the algorithm the peer expects, exactly like `digest()`;
+ * the result is byte-identical to `digest()` over the same bytes.
+ * The stream contract (async-iterable of `Uint8Array`, chunk-shape
+ * failure, mid-stream errors propagate) is the same as
+ * `contentDigestStream`; prefer `contentDigestStream` for new
+ * integrations.
+ */
+export async function digestStream(
+  stream: AsyncIterable<Uint8Array>,
+  alg: DigestAlg,
+): Promise<string> {
+  if (alg !== "sha-256" && alg !== "sha-512")
+    throw new Error(
+      `digestStream: "alg" must be "sha-256" or "sha-512", got ${JSON.stringify(alg)}`,
+    );
+  if (
+    stream === null ||
+    typeof stream !== "object" ||
+    typeof (stream as AsyncIterable<Uint8Array>)[Symbol.asyncIterator] !==
+      "function"
+  )
+    throw new Error(
+      `digestStream: "stream" must be an AsyncIterable<Uint8Array>, got ${stream === null ? "null" : typeof stream}`,
+    );
+  const hash = createHash(NODE_HASH_ALG[alg]);
+  for await (const chunk of stream) {
+    if (!(chunk instanceof Uint8Array))
+      throw new Error(
+        `digestStream: stream chunks must be a Uint8Array, got ${typeof chunk}`,
+      );
+    hash.update(chunk);
+  }
+  return `${alg}=:${hash.digest("base64")}:`;
 }

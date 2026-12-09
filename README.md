@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3389 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3406 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2675,7 +2675,14 @@ values. Without a request to bind to, keep using the request-side API
   emits the value, the verifier checks it against the body, and a missing
   header, an md5/unknown algorithm, or a mismatched value fails with
   `BODY_DIGEST_MISMATCH`. Content-Digest stays preferred; Digest is
-  legacy-gateway interop only (see Limitations). The binding above only
+  legacy-gateway interop only (see Limitations). For bodies too large to
+  hold whole in memory, `contentDigestStream` (and the legacy
+  `digestStream`) hash an `AsyncIterable<Uint8Array>` chunk by chunk —
+  a Node `Readable` qualifies — and return exactly the value
+  `contentDigest` / `digest` would emit over the same bytes; an empty
+  stream hashes like an empty body. The streaming functions are
+  signing-side primitives only: `signRequest` and `verifyRequest` still
+  need the whole body, and `verifiedFetch` does not stream-verify. The binding above only
   runs when a `content-digest` header is present at all — a signed request
   with a body and no digest header verifies against headers alone, so the
   body can be swapped freely after signing. A verifier that must never
@@ -3396,6 +3403,10 @@ const dual = addResponseSignature(merchantSigned, {
   integrations; Digest exists only for legacy gateways that still send
   it, and the classic bare `SHA-256=base64` form (no `=:…:` wrapping)
   is not accepted — it fails closed as no supported Digest entry.
+  Streaming digest helpers (`contentDigestStream` / `digestStream`)
+  compute the digest value chunk by chunk for a signer that hashes
+  before signing, but signing and verification themselves still buffer
+  the whole body; there is no streaming verify path.
 - **In-memory replay cache only.** The optional `ReplayCache` is a
   per-process helper with a configurable TTL and LRU capacity cap. It
   can survive its *own* process's restart — export a snapshot before
@@ -6985,7 +6996,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3389 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3406 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
