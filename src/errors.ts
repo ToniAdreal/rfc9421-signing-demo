@@ -167,6 +167,21 @@ export type VerifyFailureCode =
    */
   | "MISSING_REQUIRED_COMPONENT"
   /**
+   * `VerifyResponseOptions.requireStatus` is set but the response
+   * signature does not cover `@status`. Only possible when the caller
+   * opted in, and only on the response side (`verifyResponse` /
+   * `verifyAllResponseLabels`): a request signature can never cover
+   * `@status`, so the request side has no such option. Checked
+   * *before* the signature base is rebuilt and before any crypto
+   * work, like `MISSING_REQUIRED_COMPONENT`: a missing `@status` is
+   * a policy violation, not an authenticity verdict, so a forged
+   * signature on a status-less response reports this code rather
+   * than `SIGNATURE_MISMATCH`. A `@status;req` component does not
+   * satisfy the requirement: it binds the triggering request's
+   * status, not the response's.
+   */
+  | "MISSING_STATUS"
+  /**
    * The signature covers no components at all (`sig1=();…`): the
    * signature base is just the `"@signature-params"` line, so a
    * cryptographically valid empty signature would verify as `ok: true`

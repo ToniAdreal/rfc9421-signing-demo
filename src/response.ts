@@ -47,6 +47,7 @@ import {
   getHeader,
   listSignatureLabels,
   parseSignatureInput,
+  type ParsedSignatureInput,
   type RequestLike,
 } from "./components.js";
 import { contentDigestAlgOf } from "./digest.js";
@@ -84,10 +85,13 @@ const SIGN_RESPONSE_OPTION_KEYS: readonly string[] = [
 const VERIFY_RESPONSE_OPTION_KEYS: readonly string[] = [
   ...VERIFY_OPTION_KEYS,
   "request",
+  "requireStatus",
 ];
 const VERIFY_ALL_RESPONSE_OPTION_KEYS: readonly string[] = [
   ...VERIFY_ALL_OPTION_KEYS,
   "request",
+  "requireStatus",
+  "requireStatusByLabel",
 ];
 
 /**
@@ -140,10 +144,35 @@ export type SignResponseOptions = SignOptions & {
  * `VerifyOptions`, plus the same optional `request` as the sign side:
  * a wire signature covering `;req` components verifies against the
  * request passed here, and fails the guard without one.
+ *
+ * `requireStatus` (backlog #1633) rejects a response signature that
+ * does not cover `@status`: `signResponse` covers it by default, but
+ * a foreign signer can explicitly drop it, and a signature that binds
+ * only `content-digest` verifies under any status code — a 200-signed
+ * body replayed onto a 500 response. Defaults to `false` (backwards
+ * compatible): no check is made unless you opt in. Fails with
+ * `MISSING_STATUS`, checked before the signature base is rebuilt and
+ * before any crypto work, like `requiredComponents` — a missing
+ * `@status` is a policy violation, not an authenticity verdict, so a
+ * forged status-less signature reports this code rather than
+ * `SIGNATURE_MISMATCH`. A `@status;req` component does not satisfy
+ * the requirement: it binds the triggering request's status, not the
+ * response's. A non-boolean value is a caller configuration error
+ * (fail-fast, never silently ignored). `verifiedFetch` passes this
+ * option through untouched: it is part of `VerifyResponseOptions`,
+ * so `opts.verify.requireStatus` on the client side enforces the
+ * same rule on the fetched response. There is no request-side twin:
+ * a request signature can never cover `@status`, so `VerifyOptions`
+ * has no such field.
  */
 export type VerifyResponseOptions = VerifyOptions & {
   /** The request that triggered this response, for `;req` coverage. */
   request?: RequestLike;
+  /**
+   * Reject a response signature that does not cover `@status`.
+   * Defaults to `false`. Fails with `MISSING_STATUS`.
+   */
+  requireStatus?: boolean;
 };
 
 /**
@@ -153,10 +182,35 @@ export type VerifyResponseOptions = VerifyOptions & {
  * single-label side: a wire signature covering `;req` components
  * verifies against the request passed here, and fails the guard
  * without one.
+ *
+ * `requireStatus` / `requireStatusByLabel` (backlog #1633) are the
+ * multi-label form of `VerifyResponseOptions.requireStatus`: a label
+ * in the map is checked against its own boolean; any other label
+ * falls back to the global `requireStatus` (unset means no check for
+ * it). A mapped value overrides the global flag in both directions
+ * (`true` tightens, `false` relaxes for that label only). A missing
+ * `@status` reuses the global error code (`MISSING_STATUS`); no new
+ * code is introduced, and the check position is the same as the
+ * single-label one (before the signature base is rebuilt, before any
+ * crypto work), so a status-less label is rejected before its
+ * signature is even examined. A non-boolean global or map value is a
+ * caller configuration error. Like the other existence requirements
+ * it never joins the key-selection mutual-exclusion rules.
  */
 export type VerifyAllResponseOptions = VerifyAllOptions & {
   /** The request that triggered this response, for `;req` coverage. */
   request?: RequestLike;
+  /**
+   * Reject every label whose signature does not cover `@status`.
+   * Defaults to unset (no check). Fails with `MISSING_STATUS`.
+   */
+  requireStatus?: boolean;
+  /**
+   * Per-label `requireStatus`: label → boolean. A label in the map
+   * is checked against its own value; any other label falls back to
+   * the global `requireStatus`.
+   */
+  requireStatusByLabel?: Record<string, boolean>;
 };
 
 /**
@@ -165,22 +219,150 @@ export type VerifyAllResponseOptions = VerifyAllOptions & {
  * side: a wire signature covering `;req` components verifies against
  * the request passed here, and fails the guard without one. The
  * `keyResolver` may be asynchronous (see `AsyncKeyResolver`).
+ * `requireStatus` is the async twin of `VerifyResponseOptions.requireStatus`
+ * (backlog #1633): same default, same `MISSING_STATUS` failure, same
+ * before-crypto check position.
  */
 export type VerifyResponseOptionsAsync = VerifyOptionsAsync & {
   /** The request that triggered this response, for `;req` coverage. */
   request?: RequestLike;
+  /**
+   * Reject a response signature that does not cover `@status`.
+   * Defaults to `false`. Fails with `MISSING_STATUS`.
+   */
+  requireStatus?: boolean;
 };
 
 /**
  * Verification options for `verifyAllResponseLabelsAsync`: identical
  * to `VerifyAllOptionsAsync` (per-label async resolvers, freshness
  * windows, `requiredLabels`, …), plus the same optional `request` as
- * the single-label side.
+ * the single-label side. `requireStatus` / `requireStatusByLabel` are
+ * the async twins of `VerifyAllResponseOptions`' pair (backlog #1633):
+ * same override/fallback semantics, same `MISSING_STATUS` failure,
+ * same before-crypto check position.
  */
 export type VerifyAllResponseOptionsAsync = VerifyAllOptionsAsync & {
   /** The request that triggered this response, for `;req` coverage. */
   request?: RequestLike;
+  /**
+   * Reject every label whose signature does not cover `@status`.
+   * Defaults to unset (no check). Fails with `MISSING_STATUS`.
+   */
+  requireStatus?: boolean;
+  /**
+   * Per-label `requireStatus`: label → boolean. A label in the map
+   * is checked against its own value; any other label falls back to
+   * the global `requireStatus`.
+   */
+  requireStatusByLabel?: Record<string, boolean>;
 };
+
+/**
+ * The pinned reason for a `MISSING_STATUS` failure (backlog #1633).
+ * One string for every entry point, so a receiver matching on it
+ * never sees two spellings of the same policy violation.
+ */
+const MISSING_STATUS_REASON =
+  "signature does not cover `@status` but requireStatus is set";
+
+/**
+ * Whether the parsed covered-component list binds this response's
+ * status code: a plain `@status` entry (a quoted `"@status"` counts —
+ * `splitComponent` strips the quotes; `;bs`/`;sf` only change how the
+ * value enters the signature base, not which component is bound).
+ * A `@status;req` entry does NOT count: it binds the triggering
+ * request's status, not the response's, so a signature covering only
+ * that form leaves the response status unbound.
+ */
+function coversStatus(componentIds: string[]): boolean {
+  return componentIds.some((entry) => {
+    const { base, params } = splitComponent(entry);
+    return base === "@status" && !params.includes("req");
+  });
+}
+
+/**
+ * Validate the `requireStatus` option. A non-boolean value is a
+ * caller configuration error, not a verification failure, so it
+ * throws rather than returning `{ ok: false }` — a truthy
+ * non-boolean (e.g. `"yes"`) must never silently enable (or disable)
+ * the status-binding check.
+ */
+function assertRequireStatus(
+  caller: "verifyResponse" | "verifyResponseAsync" | "verifyAllResponseLabels" | "verifyAllResponseLabelsAsync",
+  value: boolean | undefined,
+): void {
+  if (value === undefined) return;
+  if (typeof value !== "boolean")
+    throw new Error(
+      `${caller}: \`requireStatus\` must be a boolean, got ${value === null ? "null" : typeof value}`,
+    );
+}
+
+/**
+ * Validate a per-label `requireStatus` map. Each value must be a
+ * boolean; a malformed map or value is a caller configuration error,
+ * so it throws rather than returning `{ ok: false }`.
+ */
+function assertRequireStatusByLabel(
+  caller: "verifyAllResponseLabels" | "verifyAllResponseLabelsAsync",
+  map: Record<string, boolean> | undefined,
+): void {
+  if (map === undefined) return;
+  if (typeof map !== "object" || map === null || Array.isArray(map))
+    throw new Error(
+      `${caller}: \`requireStatusByLabel\` must be a label→boolean object`,
+    );
+  for (const [label, value] of Object.entries(map)) {
+    if (typeof value !== "boolean")
+      throw new Error(
+        `${caller}: \`requireStatusByLabel["${label}"]\` must be a boolean, got ${value === null ? "null" : typeof value}`,
+      );
+  }
+}
+
+/**
+ * Resolve the effective `requireStatus` for one label: a map entry
+ * wins, otherwise the global flag; unset on both sides means no
+ * check. Mirrors the `requireCreatedByLabel` / `requireNonceByLabel`
+ * resolution in `verifyAllLabels`.
+ */
+function requireStatusForLabel(
+  opts: {
+    requireStatus?: boolean;
+    requireStatusByLabel?: Record<string, boolean>;
+  },
+  label: string,
+): boolean | undefined {
+  return opts.requireStatusByLabel?.[label] ?? opts.requireStatus;
+}
+
+/**
+ * Build the `MISSING_STATUS` failure for the single-label entry
+ * points, from the already-parsed `signature-input` entry: the same
+ * wire fields a post-crypto failure would carry (`keyId`, `alg`,
+ * `nonce`, `tag`, `created`, `expires`, `coveredComponents`), so a
+ * receiver audits a policy rejection with the same record as an
+ * authenticity rejection.
+ */
+function missingStatusResult(
+  parsed: ParsedSignatureInput,
+): VerifyResult {
+  return {
+    ok: false,
+    code: "MISSING_STATUS",
+    reason: MISSING_STATUS_REASON,
+    label: parsed.label,
+    keyId: parsed.params.keyid,
+    alg: parsed.params.alg,
+    nonce: parsed.params.nonce,
+    tag: parsed.params.tag,
+    created: parsed.params.created,
+    expires: parsed.params.expires,
+    coveredComponents: [...parsed.componentIds],
+  };
+}
 
 /**
  * Components whose value derives from the request, not the response.
@@ -449,7 +631,11 @@ export function signResponse(
  * `MALFORMED_SIGNATURE_INPUT` like any other wire failure. A `null` /
  * non-object `res` or `opts` is a third caller bug: it throws a named
  * `Error` (`verifyResponse: res/opts must be an object`) before any
- * of those checks (backlog #1344).
+ * of those checks (backlog #1344). A non-boolean `requireStatus` is
+ * likewise a caller configuration error (fail-fast); with
+ * `requireStatus: true` a signature that does not cover `@status`
+ * returns `{ ok: false, code: "MISSING_STATUS" }` before the
+ * signature base is rebuilt (backlog #1633).
  */
 export function verifyResponse(
   res: HttpResponseLike,
@@ -458,6 +644,7 @@ export function verifyResponse(
   assertObjectParam("verifyResponse", "res", res);
   assertObjectParam("verifyResponse", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_RESPONSE_OPTION_KEYS, "verifyResponse");
+  assertRequireStatus("verifyResponse", opts.requireStatus);
   assertStatus("verifyResponse", res.status);
   // Header length limits (fail-closed, before the guard below parses
   // `signature-input`): the guard's own parse must never run over an
@@ -489,6 +676,15 @@ export function verifyResponse(
             opts.request !== undefined,
           ),
         );
+      // Status binding (backlog #1633): a signature that does not
+      // cover `@status` binds no status code, so with
+      // `requireStatus` set it is rejected here, before the
+      // signature base is rebuilt and before any crypto work — a
+      // policy violation, not an authenticity verdict. The
+      // request-component guard above runs first: a caller
+      // configuration error outranks a wire policy failure.
+      if (opts.requireStatus === true && !coversStatus(parsed.componentIds))
+        return missingStatusResult(parsed);
     } catch (e) {
       // Our own guard error propagates; a parse failure means the
       // header is malformed, which verifyRequest reports properly.
@@ -500,7 +696,10 @@ export function verifyResponse(
     }
   }
   // `request` is consumed here, not forwarded into VerifyOptions.
-  const { request, ...verifyOpts } = opts;
+  // `requireStatus` is likewise consumed here: it is a
+  // response-only option, and `verifyRequest` would reject it as an
+  // unknown option (backlog #1633).
+  const { request, requireStatus: _requireStatus, ...verifyOpts } = opts;
   return verifyRequest(responseToRequestLike(res, request), verifyOpts);
 }
 
@@ -530,7 +729,11 @@ export function verifyResponse(
  * sync set (a missing, non-integer, or out-of-range status; a wire
  * signature whose covered components derive from the request without
  * `;req`, or carry `;req` with no `request` attached; a `null` /
- * non-object `res` or `opts`). The library sets no timeout on the
+ * non-object `res` or `opts`). A non-boolean `requireStatus` is
+ * likewise a caller configuration error (fail-fast); with
+ * `requireStatus: true` a signature that does not cover `@status`
+ * returns `{ ok: false, code: "MISSING_STATUS" }` before the
+ * signature base is rebuilt (backlog #1633). The library sets no timeout on the
  * resolver — an async resolver must bound its own latency, exactly
  * as on the request side (see SECURITY.md).
  */
@@ -541,6 +744,7 @@ export async function verifyResponseAsync(
   assertObjectParam("verifyResponseAsync", "res", res);
   assertObjectParam("verifyResponseAsync", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_RESPONSE_OPTION_KEYS, "verifyResponseAsync");
+  assertRequireStatus("verifyResponseAsync", opts.requireStatus);
   assertStatus("verifyResponseAsync", res.status);
   // Header length limits (fail-closed, before the guard below parses
   // `signature-input`): the guard's own parse must never run over an
@@ -572,6 +776,11 @@ export async function verifyResponseAsync(
             opts.request !== undefined,
           ),
         );
+      // Status binding (backlog #1633): same position and code as
+      // the sync twin — before the signature base is rebuilt and
+      // before any crypto work.
+      if (opts.requireStatus === true && !coversStatus(parsed.componentIds))
+        return missingStatusResult(parsed);
     } catch (e) {
       // Our own guard error propagates; a parse failure means the
       // header is malformed, which verifyRequestAsync reports properly.
@@ -583,7 +792,10 @@ export async function verifyResponseAsync(
     }
   }
   // `request` is consumed here, not forwarded into VerifyOptionsAsync.
-  const { request, ...verifyOpts } = opts;
+  // `requireStatus` is likewise consumed here: it is a response-only
+  // option, and `verifyRequestAsync` would reject it as an unknown
+  // option (backlog #1633).
+  const { request, requireStatus: _requireStatus, ...verifyOpts } = opts;
   return verifyRequestAsync(responseToRequestLike(res, request), verifyOpts);
 }
 
@@ -673,8 +885,13 @@ export async function verifyResponseOrThrowAsync(
  * every label, not just the first. A `null` / non-object `res` or
  * `opts` is a third caller bug: it throws a named `Error`
  * (`verifyAllResponseLabels: res/opts must be an object`) before any
- * of those checks (backlog #1351). Per-label option maps (`keys`,
- * `keyResolvers`, `expectedKeyIds`, …) behave exactly as in
+ * of those checks (backlog #1351). A non-boolean `requireStatus` or
+ * `requireStatusByLabel` value is likewise a caller configuration
+ * error (fail-fast); with the option set for a label, a signature
+ * that does not cover `@status` reports `{ ok: false, code:
+ * "MISSING_STATUS" }` for that label before its signature base is
+ * rebuilt, while the other labels still verify (backlog #1633).
+ * Per-label option maps (`keys`, `keyResolvers`, `expectedKeyIds`, …) behave exactly as in
  * `verifyAllLabels`: the delegation below is the same function, so a
  * label's own key, resolver, freshness window, or replay store is
  * honoured and never leaks onto another label.
@@ -686,6 +903,8 @@ export function verifyAllResponseLabels(
   assertObjectParam("verifyAllResponseLabels", "res", res);
   assertObjectParam("verifyAllResponseLabels", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_ALL_RESPONSE_OPTION_KEYS, "verifyAllResponseLabels");
+  assertRequireStatus("verifyAllResponseLabels", opts.requireStatus);
+  assertRequireStatusByLabel("verifyAllResponseLabels", opts.requireStatusByLabel);
   assertStatus("verifyAllResponseLabels", res.status);
   // Header length limits (fail-closed, before the guard below parses
   // `signature-input`): the guard's own parse must never run over an
@@ -707,6 +926,13 @@ export function verifyAllResponseLabels(
   // party's label cannot smuggle in a component the first label's
   // guard already passed on. A parse failure means the header is
   // malformed, which `verifyAllLabels` reports properly below.
+  // Status binding (backlog #1633) is collected in the same pass:
+  // every label the option covers that does not cover `@status` is
+  // remembered here and its delegated result is replaced with a
+  // `MISSING_STATUS` failure below — the per-label check is a policy
+  // decision made before any crypto runs, even though the replacement
+  // itself happens after the delegation returns.
+  const missingStatus = new Set<string>();
   if (sigInput !== undefined) {
     try {
       const labels = listSignatureLabels(sigInput);
@@ -725,6 +951,11 @@ export function verifyAllResponseLabels(
                 opts.request !== undefined,
               ),
             );
+          if (
+            requireStatusForLabel(opts, label) === true &&
+            !coversStatus(parsed.componentIds)
+          )
+            missingStatus.add(label);
         } catch (e) {
           if (
             e instanceof Error &&
@@ -747,12 +978,39 @@ export function verifyAllResponseLabels(
     }
   }
   // `request` is consumed here, not forwarded into VerifyAllOptions.
-  // The synthesis path is the one `verifyResponse` uses, shared
+  // `requireStatus` / `requireStatusByLabel` are likewise consumed
+  // here: they are response-only options, and `verifyAllLabels`
+  // would reject them as unknown options (backlog #1633). The
+  // synthesis path is the one `verifyResponse` uses, shared
   // through `responseToRequestLike` — `@status` still binds the
   // status code and `;req` still resolves against the attached
   // request, per label.
-  const { request, ...verifyAllOpts } = opts;
-  return verifyAllLabels(responseToRequestLike(res, request), verifyAllOpts);
+  const {
+    request,
+    requireStatus: _requireStatus,
+    requireStatusByLabel: _requireStatusByLabel,
+    ...verifyAllOpts
+  } = opts;
+  const results = verifyAllLabels(
+    responseToRequestLike(res, request),
+    verifyAllOpts,
+  );
+  if (missingStatus.size === 0) return results;
+  // Replace the delegated verdict for every status-less label the
+  // option covers — including a forged one, so the policy code wins
+  // exactly as on the single-label path — while keeping the wire
+  // fields the delegation already parsed (`keyId`, `alg`,
+  // `coveredComponents`, …), so the failure stays auditable.
+  return results.map((r) =>
+    missingStatus.has(r.label)
+      ? {
+          ...r,
+          ok: false,
+          code: "MISSING_STATUS" as const,
+          reason: MISSING_STATUS_REASON,
+        }
+      : r,
+  );
 }
 
 /**
@@ -779,7 +1037,12 @@ export function verifyAllResponseLabels(
  * out-of-range `status`; a wire signature whose covered components
  * derive from the request without `;req`, or carry `;req` with no
  * `request` attached — checked for every label, not just the first;
- * a `null` / non-object `res` or `opts`). A response with no
+ * a `null` / non-object `res` or `opts`). A non-boolean
+ * `requireStatus` or `requireStatusByLabel` value is likewise a
+ * caller configuration error (fail-fast); with the option set for a
+ * label, a signature that does not cover `@status` reports
+ * `MISSING_STATUS` for that label before its signature base is
+ * rebuilt (backlog #1633). A response with no
  * `signature-input` header returns `[]` without throwing, exactly as
  * `verifyAllResponseLabels` does.
  */
@@ -790,6 +1053,8 @@ export async function verifyAllResponseLabelsAsync(
   assertObjectParam("verifyAllResponseLabelsAsync", "res", res);
   assertObjectParam("verifyAllResponseLabelsAsync", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_ALL_RESPONSE_OPTION_KEYS, "verifyAllResponseLabelsAsync");
+  assertRequireStatus("verifyAllResponseLabelsAsync", opts.requireStatus);
+  assertRequireStatusByLabel("verifyAllResponseLabelsAsync", opts.requireStatusByLabel);
   assertStatus("verifyAllResponseLabelsAsync", res.status);
   // Header length limits (fail-closed, before the guard below parses
   // `signature-input`): the guard's own parse must never run over an
@@ -811,6 +1076,9 @@ export async function verifyAllResponseLabelsAsync(
   // party's label cannot smuggle in a component the first label's
   // guard already passed on. A parse failure means the header is
   // malformed, which `verifyAllLabelsAsync` reports properly below.
+  // Status binding (backlog #1633) is collected in the same pass,
+  // exactly as on the sync side.
+  const missingStatus = new Set<string>();
   if (sigInput !== undefined) {
     try {
       const labels = listSignatureLabels(sigInput);
@@ -829,6 +1097,11 @@ export async function verifyAllResponseLabelsAsync(
                 opts.request !== undefined,
               ),
             );
+          if (
+            requireStatusForLabel(opts, label) === true &&
+            !coversStatus(parsed.componentIds)
+          )
+            missingStatus.add(label);
         } catch (e) {
           if (
             e instanceof Error &&
@@ -851,12 +1124,34 @@ export async function verifyAllResponseLabelsAsync(
     }
   }
   // `request` is consumed here, not forwarded into VerifyAllOptionsAsync.
-  // The synthesis path is the one `verifyResponseAsync` uses, shared
+  // `requireStatus` / `requireStatusByLabel` are likewise consumed
+  // here: they are response-only options, and `verifyAllLabelsAsync`
+  // would reject them as unknown options (backlog #1633). The
+  // synthesis path is the one `verifyResponseAsync` uses, shared
   // through `responseToRequestLike` — `@status` still binds the
   // status code and `;req` still resolves against the attached
   // request, per label.
-  const { request, ...verifyAllOpts } = opts;
-  return verifyAllLabelsAsync(responseToRequestLike(res, request), verifyAllOpts);
+  const {
+    request,
+    requireStatus: _requireStatus,
+    requireStatusByLabel: _requireStatusByLabel,
+    ...verifyAllOpts
+  } = opts;
+  const results = await verifyAllLabelsAsync(
+    responseToRequestLike(res, request),
+    verifyAllOpts,
+  );
+  if (missingStatus.size === 0) return results;
+  return results.map((r) =>
+    missingStatus.has(r.label)
+      ? {
+          ...r,
+          ok: false,
+          code: "MISSING_STATUS" as const,
+          reason: MISSING_STATUS_REASON,
+        }
+      : r,
+  );
 }
 
 /**

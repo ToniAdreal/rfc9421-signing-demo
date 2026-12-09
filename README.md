@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3369 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3389 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2724,6 +2724,28 @@ values. Without a request to bind to, keep using the request-side API
   this message's, so it does not satisfy a plain `content-digest`
   requirement. It composes with `verifyAllLabels` (checked per
   label).
+- **Response status binding**: `signResponse` covers `@status` by
+  default, but a foreign signer can explicitly drop it — and a
+  signature that binds only `content-digest` verifies under any
+  status code, so a 200-signed body can be replayed onto a 500
+  response. A response receiver that must never accept a status-less
+  signature opts into `VerifyResponseOptions.requireStatus`:
+  `verifyResponse` / `verifyResponseAsync` reject such a signature
+  with `MISSING_STATUS`, checked before the signature base is
+  rebuilt and before any crypto work, like `requiredComponents` —
+  a forged status-less signature reports this code rather than
+  `SIGNATURE_MISMATCH`. The check compares by component base name,
+  so a quoted `"@status"` from a foreign signer counts, while
+  `@status;req` does not: it binds the triggering request's status,
+  not the response's. A non-boolean value is a caller configuration
+  error (fail-fast). It composes with `verifyAllResponseLabels` /
+  `verifyAllResponseLabelsAsync` via the global `requireStatus` and
+  the per-label `requireStatusByLabel` map (a mapped value overrides
+  the global flag in both directions, exactly like
+  `requireNonceByLabel`), and with `verifiedFetch`, whose
+  `opts.verify` is `VerifyResponseOptions` — the same opt-in enforces
+  the rule on the fetched response. There is no request-side twin:
+  a request signature can never cover `@status`.
 - **Empty covered-component list**: a signature covering no
   components at all (`sig1=();…`) is rejected by default with
   `EMPTY_COVERED_COMPONENTS` — the base is just the
@@ -6942,6 +6964,7 @@ and `addResponseSignature` inherit the check through delegation.
 | `MISSING_NONCE` | `requireNonce` is set but the signature carries no `nonce` (or an empty-string one) |
 | `MISSING_TAG` | `requireTag` is set but the signature carries no `tag` (or an empty-string one) |
 | `MISSING_REQUIRED_COMPONENT` | the signature omits a component required by `VerifyOptions.requiredComponents` (or, per label, by `VerifyAllOptions.requiredComponentsByLabel`) |
+| `MISSING_STATUS` | `requireStatus` is set on a response verification but the signature does not cover `@status` (response side only: `verifyResponse` / `verifyAllResponseLabels` and their async twins; a `@status;req` component does not satisfy it) |
 | `EMPTY_COVERED_COMPONENTS` | the signature covers no components at all (`sig1=();…`); opt out per call with `VerifyOptions.allowEmptyCoveredComponents` (the RFC 9421 Appendix B.2.1 example is the canonical case for the opt-in) |
 | `MISSING_REQUIRED_LABEL` | a label required by `VerifyAllOptions.requiredLabels` never appears on the wire (no entry for it in `signature-input`, or no `signature-input` header at all); reported as a synthetic per-label failure appended after the wire-order results |
 
@@ -6962,7 +6985,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3369 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3389 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
