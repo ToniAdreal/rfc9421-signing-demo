@@ -696,7 +696,22 @@
  * sha-512 and sha-256 and self-checked outside timing against
  * independently pinned digest values (see DIGEST_EXPECTED below), so
  * the cost of hashing a body is visible apart from the asymmetric
- * signing it is normally bundled into, plus the inbound
+ * signing it is normally bundled into, plus the streaming twin of
+ * that primitive: `contentDigestStream` (sha-512) over three fixed
+ * corpora — an empty stream, the shared 31-byte fixture body as one
+ * chunk, and a 1 MiB body delivered in 32 chunks of 32 KiB — rotating
+ * one corpus per measured op, each op building a fresh async
+ * generator over the corpus (a generator is single-use, exactly like
+ * a real request stream) and self-checking the digest against a
+ * pinned literal cross-checked with OpenSSL (see
+ * STREAM_DIGEST_EXPECTED below), so the chunk-by-chunk cost of
+ * hashing a body too large to hold whole is visible apart from the
+ * buffered rows above, plus the legacy-`Digest` streaming twin:
+ * `digestStream` (sha-256) over the same three corpora with the same
+ * rotation and the same pinned-literal self-check, so the legacy
+ * header's streaming path is priced too — the buffered rows cover
+ * `contentDigest` only, and this row is the one place the legacy
+ * `Digest` streaming path is measured at all, plus the inbound
  * normalization every gateway request pays before verification even
  * starts: `fromNodeRequest` over a fixed mock `IncomingRequestLike`
  * (no real server, zero network on this path), self-checked outside timing
@@ -1231,6 +1246,8 @@ import {
   canonicalizeStructuredFieldValueAs,
   contentDigest,
   contentDigestAlgOf,
+  contentDigestStream,
+  digestStream,
   createVerifiedFetchHandler,
   createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
@@ -19110,6 +19127,134 @@ function benchmarkContentDigest(alg: ContentDigestAlg): number {
 }
 
 /**
+ * Fixed corpora for the streaming digest rows, in rotation order:
+ * [0] an empty stream, [1] the shared 31-byte fixture body as a single
+ * chunk, [2] a 1 MiB body delivered in 32 chunks of 32 KiB. The 1 MiB
+ * body is deterministic — byte i is `i % 251`, so chunk boundaries cut
+ * real content instead of a uniform fill — and is built once, outside
+ * timing; the chunks are read-only views over it, so sharing them
+ * across passes cannot change a digest. The empty and 31-byte corpora
+ * reuse the buffered rows' pinned values (see DIGEST_EXPECTED above);
+ * the 1 MiB values were computed with node:crypto and cross-checked
+ * byte-for-byte against `openssl dgst -sha512/-sha256` on 2026-12-09,
+ * and the empty-stream values against `openssl dgst` over /dev/null.
+ * Every expected value is a literal — never derived from
+ * `contentDigest` / `digest` at bench time — so a streaming bug that
+ * drops or reorders a chunk cannot hide behind a tautological check.
+ */
+const STREAM_DIGEST_MIB_BYTES = 1024 * 1024;
+const STREAM_DIGEST_MIB_CHUNK_BYTES = 32 * 1024;
+const STREAM_DIGEST_MIB_BODY: Buffer = (() => {
+  const body = Buffer.alloc(STREAM_DIGEST_MIB_BYTES);
+  for (let i = 0; i < body.length; i++) body[i] = i % 251;
+  return body;
+})();
+const STREAM_DIGEST_CORPORA: readonly (readonly Uint8Array[])[] = [
+  [],
+  [Buffer.from(fixture.body, "utf8")],
+  Array.from(
+    { length: STREAM_DIGEST_MIB_BYTES / STREAM_DIGEST_MIB_CHUNK_BYTES },
+    (_, k) =>
+      STREAM_DIGEST_MIB_BODY.subarray(
+        k * STREAM_DIGEST_MIB_CHUNK_BYTES,
+        (k + 1) * STREAM_DIGEST_MIB_CHUNK_BYTES,
+      ),
+  ),
+];
+const STREAM_DIGEST_EXPECTED: Record<
+  "contentDigestStream" | "digestStream",
+  readonly [string, string, string]
+> = {
+  contentDigestStream: [
+    "sha-512=:z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==:",
+    DIGEST_EXPECTED["sha-512"],
+    "sha-512=:Z9rVae78mGo7JCT1UW1aAoS7U9e1LXX17YgaaDCpV2XMyCvEh1L7aTQiV58R3JpABWHsGIWvnu73A9u9MS1P0A==:",
+  ],
+  digestStream: [
+    "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:",
+    DIGEST_EXPECTED["sha-256"],
+    "sha-256=:YxuEAn1rnlK1OcToNzYi0jAy363GTWCvhzOckDfk92k=:",
+  ],
+};
+
+/**
+ * A fresh async generator over one corpus's chunks. A generator is
+ * single-use — the measured op must build a new one per pass, exactly
+ * as a gateway builds a new request stream per delivery — so this
+ * helper is called inside the timed closure, not hoisted out of it.
+ */
+async function* streamDigestChunks(
+  chunks: readonly Uint8Array[],
+): AsyncGenerator<Uint8Array> {
+  for (const chunk of chunks) yield chunk;
+}
+
+/**
+ * `contentDigestStream` steady state (sha-512) over the three fixed
+ * corpora, rotating one corpus per measured op: one measured op is one
+ * complete streaming hash, self-checked on every pass against the
+ * pinned literal for that corpus. All three corpora are asserted once
+ * each outside timing first, so a broken fixture fails fast instead of
+ * after 200 warmup passes.
+ */
+async function benchmarkContentDigestStream(): Promise<number> {
+  for (let corpus = 0; corpus < STREAM_DIGEST_CORPORA.length; corpus++) {
+    const actual = await contentDigestStream(
+      streamDigestChunks(STREAM_DIGEST_CORPORA[corpus]!),
+    );
+    if (actual !== STREAM_DIGEST_EXPECTED.contentDigestStream[corpus])
+      throw new Error(
+        `benchmark self-check failed: contentDigestStream corpus ${corpus} gave ${actual} ` +
+          `(expected ${STREAM_DIGEST_EXPECTED.contentDigestStream[corpus]})`,
+      );
+  }
+  let corpus = 0;
+  return measureAsync(async () => {
+    const actual = await contentDigestStream(
+      streamDigestChunks(STREAM_DIGEST_CORPORA[corpus]!),
+    );
+    if (actual !== STREAM_DIGEST_EXPECTED.contentDigestStream[corpus])
+      throw new Error(
+        `benchmark self-check failed: contentDigestStream corpus ${corpus} gave ${actual} ` +
+          `(expected ${STREAM_DIGEST_EXPECTED.contentDigestStream[corpus]})`,
+      );
+    corpus = (corpus + 1) % STREAM_DIGEST_CORPORA.length;
+  }, ITERATIONS);
+}
+
+/**
+ * `digestStream` steady state (sha-256, the legacy `Digest` header)
+ * over the same three corpora with the same rotation and the same
+ * pinned-literal self-check per measured op.
+ */
+async function benchmarkDigestStream(): Promise<number> {
+  for (let corpus = 0; corpus < STREAM_DIGEST_CORPORA.length; corpus++) {
+    const actual = await digestStream(
+      streamDigestChunks(STREAM_DIGEST_CORPORA[corpus]!),
+      "sha-256",
+    );
+    if (actual !== STREAM_DIGEST_EXPECTED.digestStream[corpus])
+      throw new Error(
+        `benchmark self-check failed: digestStream corpus ${corpus} gave ${actual} ` +
+          `(expected ${STREAM_DIGEST_EXPECTED.digestStream[corpus]})`,
+      );
+  }
+  let corpus = 0;
+  return measureAsync(async () => {
+    const actual = await digestStream(
+      streamDigestChunks(STREAM_DIGEST_CORPORA[corpus]!),
+      "sha-256",
+    );
+    if (actual !== STREAM_DIGEST_EXPECTED.digestStream[corpus])
+      throw new Error(
+        `benchmark self-check failed: digestStream corpus ${corpus} gave ${actual} ` +
+          `(expected ${STREAM_DIGEST_EXPECTED.digestStream[corpus]})`,
+      );
+    corpus = (corpus + 1) % STREAM_DIGEST_CORPORA.length;
+  }, ITERATIONS);
+}
+
+/**
  * Fixed mock inbound request for the `fromNodeRequest` path — a plain
  * `IncomingRequestLike` test double, NOT a real server (this path
  * performs zero network I/O and never opens a socket; the
@@ -27863,6 +28008,16 @@ results.push({
   alg: "contentDigest sha-256 (31-byte body)",
   op: "digest",
   ops: benchmarkContentDigest("sha-256"),
+});
+results.push({
+  alg: "contentDigestStream sha-512 (empty/31B/1MiB-32ch, rotating)",
+  op: "digest",
+  ops: await benchmarkContentDigestStream(),
+});
+results.push({
+  alg: "digestStream sha-256 (empty/31B/1MiB-32ch, rotating)",
+  op: "digest",
+  ops: await benchmarkDigestStream(),
 });
 results.push({
   alg: "fromNodeRequest (inbound, trailers)",
