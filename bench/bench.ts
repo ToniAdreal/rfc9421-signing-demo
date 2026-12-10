@@ -13251,6 +13251,206 @@ function benchmarkVerifyResponseRequireExpires(): number {
   }, ITERATIONS);
 }
 
+const RESPONSE_REQUIRE_STATUS_CODE = "MISSING_STATUS";
+const RESPONSE_REQUIRE_STATUS_REASON =
+  "signature does not cover `@status` but requireStatus is set";
+
+/**
+ * Pinned shape of the `verifyResponse` requireStatus
+ * benchmark: the same ed25519 response fixture as
+ * `benchmarkVerifyResponse` (see RESPONSE_BENCH_* above),
+ * signed outside timing with `created` pinned — the default
+ * coverage binds `@status` (plus `content-digest`), so the
+ * measured steady state is the accepting path with the
+ * status-presence check included. The status-less
+ * rejection fixture is a response signed over
+ * `content-digest` only (the shape
+ * `test/verifyResponseRequireStatus.test.ts` uses, because
+ * `signResponse` with its default coverage always binds
+ * `@status` and cannot mint a status-less signature at
+ * all).
+ */
+
+/**
+ * `verifyResponse` with `requireStatus` steady state: the
+ * status-presence form a receiver runs on the response side
+ * to refuse a settlement callback whose signature never
+ * bound the status code — a 200-signed body replayed onto
+ * a 500 response — before any key resolution or crypto
+ * runs. Every measured call runs the pre-cryptographic
+ * coverage check the plain verify rows above never pay,
+ * because they set no requirement. One measured op
+ * verifies the one pinned `@status`-covering fixture with
+ * `requireStatus: true` and re-pins that the result is ok
+ * and the covered components include `@status`. Outside
+ * timing, the rejecting half is pinned once: a status-less
+ * response under the option returns exactly `{ ok: false,
+ * code: "MISSING_STATUS" }` with the pinned reason — so
+ * the measured path cannot be an empty one — and the same
+ * status-less response still verifies with the option
+ * unset, because the requirement is opt-in. (A forged
+ * status-less response reports `MISSING_STATUS`, not
+ * `SIGNATURE_MISMATCH` — the policy check runs before the
+ * cryptographic check — pinned in
+ * `test/verifyResponseRequireStatus.test.ts`, not repeated
+ * here.) Zero network, zero randomness in the measured
+ * assertions, no wall clock (every verify instant is
+ * injected).
+ */
+function benchmarkVerifyResponseRequireStatus(): number {
+  const { signed, publicKey, privateKey } = responseSigningFixture();
+  if (!signed.coveredComponents?.includes("@status"))
+    throw new Error(
+      `benchmark setup failed: signed response fixture covers ${JSON.stringify(signed.coveredComponents)}, not @status`,
+    );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+    requireStatus: true,
+  };
+  const assertAccepted = (where: string): void => {
+    const r = verifyResponse(signed, verifyOpts);
+    if (!r.ok || !r.coveredComponents?.includes("@status"))
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with requireStatus (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the @status-covering fixture verifies
+  // under the requirement and the status is covered.
+  assertAccepted("outside timing");
+
+  // Outside timing: a status-less response under the option
+  // is rejected with the pinned code and reason. Signed
+  // over `content-digest` only: `signResponse` with its
+  // default coverage always binds `@status`, so it cannot
+  // mint this shape.
+  const statusLess = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      key: privateKey,
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      created: RESPONSE_BENCH_CREATED,
+      coveredComponents: ["content-digest"],
+    },
+  );
+  if (statusLess.coveredComponents?.includes("@status"))
+    throw new Error(
+      "benchmark setup failed: status-less fixture covers @status",
+    );
+  const missing = verifyResponse(statusLess, verifyOpts);
+  if (
+    missing.ok ||
+    missing.code !== RESPONSE_REQUIRE_STATUS_CODE ||
+    missing.reason !== RESPONSE_REQUIRE_STATUS_REASON
+  )
+    throw new Error(
+      `benchmark self-check failed: status-less result ${JSON.stringify(missing)} ` +
+        `(expected MISSING_STATUS)`,
+    );
+
+  // Outside timing: without the option the same
+  // status-less response verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyResponse(statusLess, {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: status-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertAccepted("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * `verifyResponse` with `requireStatus` rejection steady
+ * state: the same status-less fixture as the accepting
+ * row above, verified under `requireStatus: true` — the
+ * pre-cryptographic policy rejection a receiver pays when
+ * a foreign signer ships a signature that never bound
+ * `@status`, priced apart from the accepting row because
+ * the check fires before the signature base is rebuilt
+ * and before any crypto work runs. One measured op
+ * verifies the one pinned status-less fixture and re-pins
+ * that the result is exactly `{ ok: false, code:
+ * "MISSING_STATUS" }` with the pinned reason. Outside
+ * timing, the accepting half is pinned once: the
+ * `@status`-covering fixture verifies under the same
+ * option, so the measured rejection cannot be a blanket
+ * refusal — and the same status-less fixture still
+ * verifies with the option unset, because the requirement
+ * is opt-in. Zero network, zero randomness in the measured
+ * assertions, no wall clock (every verify instant is
+ * injected).
+ */
+function benchmarkVerifyResponseRequireStatusReject(): number {
+  const { signed, publicKey, privateKey } = responseSigningFixture();
+  const statusLess = signResponse(
+    { status: 200, headers: {}, body: RESPONSE_BENCH_BODY },
+    {
+      key: privateKey,
+      keyId: RESPONSE_BENCH_KID,
+      alg: "ed25519",
+      created: RESPONSE_BENCH_CREATED,
+      coveredComponents: ["content-digest"],
+    },
+  );
+  if (statusLess.coveredComponents?.includes("@status"))
+    throw new Error(
+      "benchmark setup failed: status-less fixture covers @status",
+    );
+  const verifyOpts = {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+    requireStatus: true,
+  };
+  const assertRejected = (where: string): void => {
+    const r = verifyResponse(statusLess, verifyOpts);
+    if (
+      r.ok ||
+      r.code !== RESPONSE_REQUIRE_STATUS_CODE ||
+      r.reason !== RESPONSE_REQUIRE_STATUS_REASON
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyResponse with requireStatus (${where}) gave ${JSON.stringify(r)} (expected MISSING_STATUS)`,
+      );
+  };
+
+  // Outside timing: the status-less fixture is rejected
+  // under the requirement with the pinned code and reason.
+  assertRejected("outside timing");
+
+  // Outside timing: the @status-covering fixture verifies
+  // under the same option — the rejection is specific to
+  // the missing coverage, not a blanket refusal.
+  const accepted = verifyResponse(signed, verifyOpts);
+  if (!accepted.ok || !accepted.coveredComponents?.includes("@status"))
+    throw new Error(
+      `benchmark self-check failed: @status-covering fixture under requireStatus gave ${JSON.stringify(accepted)}`,
+    );
+
+  // Outside timing: without the option the same
+  // status-less response verifies — the requirement is
+  // opt-in and the default behaviour is unchanged.
+  const defaulted = verifyResponse(statusLess, {
+    key: publicKey,
+    now: RESPONSE_BENCH_NOW,
+  });
+  if (!defaulted.ok)
+    throw new Error(
+      `benchmark self-check failed: status-less default gave ${JSON.stringify(defaulted)}`,
+    );
+
+  return measure(() => {
+    assertRejected("measured pass");
+  }, ITERATIONS);
+}
+
 /**
  * Pinned shape of the `verifyResponse` candidateKeys
  * benchmark: two ed25519 key pairs (old + new, generated
@@ -27817,6 +28017,16 @@ results.push({
   alg: "verifyResponse requireExpires",
   op: "verify",
   ops: benchmarkVerifyResponseRequireExpires(),
+});
+results.push({
+  alg: "verifyResponse requireStatus",
+  op: "verify",
+  ops: benchmarkVerifyResponseRequireStatus(),
+});
+results.push({
+  alg: "verifyResponse requireStatus (reject)",
+  op: "reject",
+  ops: benchmarkVerifyResponseRequireStatusReject(),
 });
 results.push({
   alg: "verifyResponse candidateKeys (2 keys)",
