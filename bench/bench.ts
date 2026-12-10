@@ -5889,6 +5889,208 @@ function benchmarkVerifyExpectedKeyId(): number {
 }
 
 /**
+ * Pinned shape of the `Signature-Agent` request
+ * benchmarks: one ed25519 key pair (generated once,
+ * outside timing), a fixture signed outside timing with
+ * `created` pinned under the pinned keyid, carrying the
+ * pinned `https` JWKS URI as its `Signature-Agent`
+ * member — the Web Bot Auth draft's in-band pointer to
+ * where a verifier finds the signer's key material — and
+ * the verifier's injected `now` 60 seconds after
+ * `created`. The member value is the plain dictionary
+ * form the current (-01) draft requires: no parameters.
+ * (The backlog item was written against the -00 draft's
+ * `type=jwks_uri` member; -01 removed member parameters,
+ * and this library's signer mints none — see
+ * `src/signatureAgent.ts` — so there is no parameterized
+ * member to time.)
+ */
+const SIGNATURE_AGENT_CREATED = 1_700_000_000;
+const SIGNATURE_AGENT_NOW = SIGNATURE_AGENT_CREATED + 60;
+const SIGNATURE_AGENT_KID = "bench-signature-agent-key-1";
+const SIGNATURE_AGENT_URI = "https://keys.example.com/jwks.json";
+const SIGNATURE_AGENT_LABEL = "sig1";
+const SIGNATURE_AGENT_MEMBER = `${SIGNATURE_AGENT_LABEL}="${SIGNATURE_AGENT_URI}"`;
+const SIGNATURE_AGENT_COVERED = `signature-agent;key="${SIGNATURE_AGENT_LABEL}"`;
+const SIGNATURE_AGENT_TAMPERED_URI = "https://evil.example.com/jwks.json";
+
+/**
+ * `signRequest` with `signatureAgent` steady state: the
+ * minting cost a signer pays to bind a Web Bot Auth
+ * `Signature-Agent` member to its signature — one measured
+ * op signs the shared payment fixture once with the
+ * pinned `https` URI and re-pins on every pass that the
+ * minted `signature-agent` header is exactly the pinned
+ * dictionary member and the covered components bind it
+ * with `;key="sig1"`. Outside timing the round-trip half
+ * is pinned once: the minted request verifies with the
+ * pinned URI echoed on `VerifyResult.signatureAgent` —
+ * so the measured path cannot be minting a header its own
+ * verifier would ignore — and the fail-closed halves: a
+ * request whose member URI is swapped for another `https`
+ * URI is rejected with `SIGNATURE_MISMATCH` (the member
+ * is covered, so tampering breaks the signature base),
+ * and a non-`https` URI is refused at sign time with the
+ * pinned configuration error. Zero network, zero
+ * randomness in the measured assertions, no wall clock
+ * (the sign instant is pinned).
+ */
+function benchmarkSignRequestSignatureAgent(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signOpts: Parameters<typeof signRequest>[1] = {
+    keyId: SIGNATURE_AGENT_KID,
+    alg: "ed25519",
+    key: privateKey,
+    created: SIGNATURE_AGENT_CREATED,
+    signatureAgent: SIGNATURE_AGENT_URI,
+  };
+  const assertSigned = (where: string): void => {
+    const signed = signRequest(fixture, signOpts);
+    if (signed.headers["signature-agent"] !== SIGNATURE_AGENT_MEMBER)
+      throw new Error(
+        `benchmark self-check failed: signRequest Signature-Agent (${where}) minted ${JSON.stringify(signed.headers["signature-agent"])}`,
+      );
+    if (!signed.coveredComponents?.includes(SIGNATURE_AGENT_COVERED))
+      throw new Error(
+        `benchmark self-check failed: signRequest Signature-Agent (${where}) covered ${JSON.stringify(signed.coveredComponents)}`,
+      );
+  };
+
+  // Outside timing: the minted request verifies and the
+  // verifier echoes the pinned URI.
+  const signed = signRequest(fixture, signOpts);
+  const verified = verifyRequest(signed, {
+    key: publicKey,
+    now: SIGNATURE_AGENT_NOW,
+  });
+  if (!verified.ok || verified.signatureAgent !== SIGNATURE_AGENT_URI)
+    throw new Error(
+      `benchmark self-check failed: Signature-Agent round-trip gave ${JSON.stringify(verified)}`,
+    );
+
+  // Outside timing: swapping the covered member URI for
+  // another https URI breaks the signature.
+  const tampered: SignedHttpRequest = {
+    ...signed,
+    headers: {
+      ...signed.headers,
+      "signature-agent": `${SIGNATURE_AGENT_LABEL}="${SIGNATURE_AGENT_TAMPERED_URI}"`,
+    },
+  };
+  const tamperedResult = verifyRequest(tampered, {
+    key: publicKey,
+    now: SIGNATURE_AGENT_NOW,
+  });
+  if (tamperedResult.ok || tamperedResult.code !== "SIGNATURE_MISMATCH")
+    throw new Error(
+      `benchmark self-check failed: tampered Signature-Agent result ${JSON.stringify(tamperedResult)} (expected SIGNATURE_MISMATCH)`,
+    );
+
+  // Outside timing: a non-https URI is refused at sign
+  // time, before any header is minted.
+  let threw: unknown;
+  try {
+    signRequest(fixture, {
+      ...signOpts,
+      signatureAgent: "http://keys.example.com/jwks.json",
+    });
+  } catch (e) {
+    threw = e;
+  }
+  if (
+    !(threw instanceof Error) ||
+    !threw.message.includes(
+      `signRequest: "signatureAgent" must be an absolute https URI`,
+    )
+  )
+    throw new Error(
+      `benchmark self-check failed: non-https signatureAgent threw ${threw instanceof Error ? JSON.stringify(threw.message) : JSON.stringify(threw)}`,
+    );
+
+  return measure(() => {
+    assertSigned("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * `verifyRequest` with `signatureAgent` steady state: the
+ * verify-side cost of the Web Bot Auth member — one measured
+ * op verifies the one pinned fixture signed outside timing
+ * with the pinned `https` URI and re-pins on every pass
+ * that the result is ok, the echoed `signatureAgent` is
+ * the pinned URI, and the covered components bind the
+ * member with `;key="sig1"`. Outside timing the
+ * fail-closed and regression halves are pinned once: a
+ * request whose member URI is swapped for another `https`
+ * URI is rejected with `SIGNATURE_MISMATCH`, and a
+ * signature minted without `signatureAgent` still verifies
+ * with `signatureAgent` reported as `undefined` — the
+ * member is opt-in, so legacy signatures keep verifying.
+ * Zero network, zero randomness in the measured
+ * assertions, no wall clock (every verify instant is
+ * injected).
+ */
+function benchmarkVerifyRequestSignatureAgent(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signRequest(fixture, {
+    keyId: SIGNATURE_AGENT_KID,
+    alg: "ed25519",
+    key: privateKey,
+    created: SIGNATURE_AGENT_CREATED,
+    signatureAgent: SIGNATURE_AGENT_URI,
+  });
+  const verifyOpts = { key: publicKey, now: SIGNATURE_AGENT_NOW };
+  const assertVerified = (where: string): void => {
+    const r = verifyRequest(signed, verifyOpts);
+    if (
+      !r.ok ||
+      r.signatureAgent !== SIGNATURE_AGENT_URI ||
+      !r.coveredComponents?.includes(SIGNATURE_AGENT_COVERED)
+    )
+      throw new Error(
+        `benchmark self-check failed: verifyRequest Signature-Agent (${where}) gave ${JSON.stringify(r)}`,
+      );
+  };
+
+  // Outside timing: the pinned fixture verifies with the
+  // URI echoed and the member covered.
+  assertVerified("outside timing");
+
+  // Outside timing: swapping the covered member URI for
+  // another https URI breaks the signature.
+  const tampered: SignedHttpRequest = {
+    ...signed,
+    headers: {
+      ...signed.headers,
+      "signature-agent": `${SIGNATURE_AGENT_LABEL}="${SIGNATURE_AGENT_TAMPERED_URI}"`,
+    },
+  };
+  const tamperedResult = verifyRequest(tampered, verifyOpts);
+  if (tamperedResult.ok || tamperedResult.code !== "SIGNATURE_MISMATCH")
+    throw new Error(
+      `benchmark self-check failed: tampered Signature-Agent result ${JSON.stringify(tamperedResult)} (expected SIGNATURE_MISMATCH)`,
+    );
+
+  // Outside timing: a signature minted without the member
+  // still verifies, reporting no agent.
+  const plain = signRequest(fixture, {
+    keyId: SIGNATURE_AGENT_KID,
+    alg: "ed25519",
+    key: privateKey,
+    created: SIGNATURE_AGENT_CREATED,
+  });
+  const plainResult = verifyRequest(plain, verifyOpts);
+  if (!plainResult.ok || plainResult.signatureAgent !== undefined)
+    throw new Error(
+      `benchmark self-check failed: agent-less default gave ${JSON.stringify(plainResult)}`,
+    );
+
+  return measure(() => {
+    assertVerified("measured pass");
+  }, ITERATIONS);
+}
+
+/**
  * Pinned shape of the `verifyAllLabels` expectedKeyIds
  * benchmark: two ed25519 key pairs (generated once,
  * outside timing), a dual-label fixture signed outside
@@ -27817,6 +28019,16 @@ results.push({
   alg: "verifyRequest expectedKeyId",
   op: "verify",
   ops: benchmarkVerifyExpectedKeyId(),
+});
+results.push({
+  alg: "signRequest (ed25519, Signature-Agent)",
+  op: "sign",
+  ops: benchmarkSignRequestSignatureAgent(),
+});
+results.push({
+  alg: "verifyRequest (ed25519, Signature-Agent)",
+  op: "verify",
+  ops: benchmarkVerifyRequestSignatureAgent(),
 });
 results.push({
   alg: "verifyAllLabels expectedKeyIds (2 labels)",
