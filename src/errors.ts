@@ -173,6 +173,22 @@ export type VerifyFailureCode =
    */
   | "INVALID_SIGNATURE_AGENT"
   /**
+   * The attributed `Signature-Agent` member (Web Bot Auth draft
+   * §5.2) does not match the verifier's `expectedSignatureAgent`:
+   * the signature names a different agent directory than the one
+   * this verifier pinned. Includes a signature with no member at
+   * all, and a member the signature never bound as this label's
+   * agent member (bare `signature-agent` or
+   * `signature-agent;key="<label>"`) — an unattributed member is
+   * not the signer's claim, so it cannot satisfy the pin. Only
+   * possible when the caller opted in with
+   * `expectedSignatureAgent`. Checked only *after* the
+   * cryptographic check (and after the `INVALID_SIGNATURE_AGENT`
+   * validity check), so forgeries still report
+   * `SIGNATURE_MISMATCH`.
+   */
+  | "SIGNATURE_AGENT_MISMATCH"
+  /**
    * The signature did not cover one or more components demanded by
    * `VerifyOptions.requiredComponents` (e.g. a payment-gateway verifier
    * requiring `content-digest` or `@path`). Only possible when the

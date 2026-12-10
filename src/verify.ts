@@ -29,6 +29,7 @@ import {
 } from "./structuredFields.js";
 import {
   extractSignatureAgent,
+  isHttpsUri,
   isSignatureAgentCovered,
   type ParsedSignatureAgent,
 } from "./signatureAgent.js";
@@ -378,6 +379,26 @@ export interface VerifyOptions {
    * label via `VerifyAllOptions.expectedTags`.
    */
   expectedTag?: string;
+  /**
+   * Optional `Signature-Agent` pinning (Web Bot Auth draft §5.2):
+   * after the cryptographic check passes, the agent member
+   * attributed to this signature — the member the signature binds
+   * as this label's agent member (bare `signature-agent`, or
+   * `signature-agent;key="<label>"`) — must equal this `https` URI,
+   * otherwise verification fails with `SIGNATURE_AGENT_MISMATCH`.
+   * A signature with no member, or with a member it never bound
+   * that way (an unattributed member is not the signer's claim),
+   * also fails when this is set. This binds a signature to the
+   * agent directory the verifier expects keys to live under — the
+   * identity counterpart to `expectedKeyId`'s key pin and
+   * `expectedTag`'s protocol pin. The expected value itself must
+   * be an absolute `https` URI; anything else is a caller
+   * configuration `Error`, thrown before any header is read.
+   * Defaults to unset: no check is made (backwards compatible).
+   * In `verifyAllLabels` the same expectation applies to every
+   * label (there is no per-label map for this pin yet).
+   */
+  expectedSignatureAgent?: string;
   /**
    * Fallback strategy when the `signature-input` carries no `alg`
    * parameter. RFC 9421 leaves `alg` optional (Appendix B.2.5's
@@ -1119,6 +1140,32 @@ function assertAllowEmptyCoveredComponents(
 }
 
 /**
+ * Validate the `expectedSignatureAgent` pin. The expected value is
+ * compared against the attributed `Signature-Agent` member, which
+ * the draft requires to be an absolute `https` URI — so an expected
+ * value that is not one can never match, and is a caller
+ * configuration error (throw, fail-fast), not a verification
+ * failure every signature would trip. `caller` names the entry
+ * point for the message; the response-side entry points inherit
+ * this check through their delegation to `verifyRequest` /
+ * `verifyAllLabels`.
+ */
+function assertExpectedSignatureAgent(
+  value: string | undefined,
+  caller:
+    | "verifyRequest"
+    | "verifyAllLabels"
+    | "verifyRequestAsync"
+    | "verifyAllLabelsAsync",
+): void {
+  if (value === undefined) return;
+  if (typeof value !== "string" || !isHttpsUri(value))
+    throw new Error(
+      `${caller}: \`expectedSignatureAgent\` must be an absolute https URI, got ${typeof value === "string" ? JSON.stringify(value) : value === null ? "null" : typeof value}`,
+    );
+}
+
+/**
  * Validate the `requiredComponents` option. A malformed list is a caller
  * configuration error, not a verification failure, so it throws rather
  * than returning `{ ok: false }`.
@@ -1265,6 +1312,7 @@ export const VERIFY_OPTION_KEYS: readonly string[] = [
   "maxSignatureLength",
   "expectedKeyId",
   "expectedTag",
+  "expectedSignatureAgent",
   "algFallback",
   "allowedAlgs",
   "replayCache",
@@ -1338,6 +1386,7 @@ export function verifyRequest(
   assertHeaderLengthLimit(opts.maxSignatureLength, "maxSignatureLength", "verifyRequest");
   assertRequiredComponents(opts.requiredComponents);
   assertAllowEmptyCoveredComponents(opts.allowEmptyCoveredComponents);
+  assertExpectedSignatureAgent(opts.expectedSignatureAgent, "verifyRequest");
   assertAllowedAlgs(opts.allowedAlgs);
   assertStructuredFieldTypes(opts.structuredFieldTypes, "verifyRequest");
   const label = opts.label ?? "sig1";
@@ -2161,6 +2210,53 @@ function verifyWithKey(
       coveredComponents: [...parsed.componentIds],
     };
 
+  // Agent-directory pinning (Web Bot Auth draft §5.2): the
+  // signature is already authenticated by the crypto check above,
+  // and a covered member is part of the signed base, so the
+  // attributed claim here is trustworthy. Only the *attributed*
+  // member can satisfy the pin — the same §5.2.2 coverage rule as
+  // the validity check above and the attribution at the end: a
+  // member the signature never bound as this label's agent member
+  // (not covered, or covered only via `;sf` / another label's
+  // `;key`) is unauthenticated wire content, so it reports as no
+  // attributed member rather than silently satisfying — or
+  // failing — the pin on the signer's behalf. Checked after the
+  // validity check, so a covered but malformed member still
+  // reports `INVALID_SIGNATURE_AGENT`, and after crypto, so a
+  // forgery still reports `SIGNATURE_MISMATCH`. The wire member
+  // is echoed on `signatureAgent` either way, so the rejection
+  // stays auditable.
+  const expectedSignatureAgent = opts.expectedSignatureAgent;
+  if (expectedSignatureAgent !== undefined) {
+    const attributedAgent = isSignatureAgentCovered(
+      parsed.componentIds,
+      label,
+    )
+      ? agent.value
+      : undefined;
+    if (attributedAgent !== expectedSignatureAgent)
+      return {
+        ok: false,
+        code: "SIGNATURE_AGENT_MISMATCH",
+        reason: `signature-agent mismatch: expected "${expectedSignatureAgent}", got ${
+          attributedAgent === undefined
+            ? agent.value === undefined
+              ? "no signature-agent member"
+              : "no attributed signature-agent member"
+            : `"${attributedAgent}"`
+        }`,
+        label,
+        keyId: parsed.params.keyid,
+        alg: effectiveAlg,
+        nonce: parsed.params.nonce,
+        tag: parsed.params.tag,
+        signatureAgent: agent.value,
+        created: parsed.params.created,
+        expires: parsed.params.expires,
+        coveredComponents: [...parsed.componentIds],
+      };
+  }
+
   // Body binding (RFC 9530): the signature only covers the *value* of the
   // content-digest header, so the verifier must additionally check that the
   // body actually matches the digest. Without this, swapping the body while
@@ -2675,6 +2771,7 @@ export async function verifyRequestAsync(
   assertHeaderLengthLimit(opts.maxSignatureLength, "maxSignatureLength", "verifyRequestAsync");
   assertRequiredComponents(opts.requiredComponents);
   assertAllowEmptyCoveredComponents(opts.allowEmptyCoveredComponents);
+  assertExpectedSignatureAgent(opts.expectedSignatureAgent, "verifyRequestAsync");
   assertAllowedAlgs(opts.allowedAlgs);
   assertStructuredFieldTypes(opts.structuredFieldTypes, "verifyRequestAsync");
   const label = opts.label ?? "sig1";
@@ -3941,6 +4038,7 @@ export function verifyAllLabels(
   assertObjectParam("verifyAllLabels", "req", req);
   assertObjectParam("verifyAllLabels", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_ALL_OPTION_KEYS, "verifyAllLabels");
+  assertExpectedSignatureAgent(opts.expectedSignatureAgent, "verifyAllLabels");
   // `requiredLabels` is validated first, before the unsigned-request
   // early return below: a misconfigured policy must throw even for an
   // unsigned request, and an unsigned request with required labels
@@ -4293,6 +4391,7 @@ export async function verifyAllLabelsAsync(
   assertObjectParam("verifyAllLabelsAsync", "req", req);
   assertObjectParam("verifyAllLabelsAsync", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_ALL_OPTION_KEYS, "verifyAllLabelsAsync");
+  assertExpectedSignatureAgent(opts.expectedSignatureAgent, "verifyAllLabelsAsync");
   // `requiredLabels` is validated first, before the unsigned-request
   // early return below: a misconfigured policy must throw even for an
   // unsigned request, and an unsigned request with required labels
