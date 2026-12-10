@@ -424,3 +424,226 @@ test("signed snapshot: export before any refresh throws, and a failed signed res
   assert.equal(target.size, 3);
   verifyAll(keys, target);
 });
+
+// `JwksKeyStore.fromSignedSnapshot` (backlog #1661) is the signed
+// cold-start entry point: build the store and restore the envelope
+// in one call, mirroring `fromSnapshot` (unsigned) and
+// `ReplayCache.fromSignedSnapshot`. No empty store as a jump board.
+test("fromSignedSnapshot: export -> JSON round-trip -> static cold start resolves offline and verifies all three key types", async () => {
+  const keys = keyMaterial();
+  const t = 1_700_000_500;
+  const original = await refreshedStore(keys, () => t);
+  const persisted: unknown = JSON.parse(
+    JSON.stringify(original.exportSignedSnapshot(SECRET)),
+  );
+  const restored = JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, {
+    fetchImpl: noFetch,
+    ttlSec: 300,
+    now: () => t,
+  });
+  assert.equal(restored.endpoint, URL);
+  assert.equal(restored.size, 3);
+  assert.equal(restored.lastRefreshedAt, 1_700_000_500);
+  assert.equal(restored.isStale(), false);
+  assert.deepEqual(restored.stats(), {
+    refreshes: 0,
+    refreshFailures: 0,
+    hits: 0,
+    misses: 0,
+    conditionalRefreshes: 0,
+    notModified: 0,
+    duplicateKids: 0,
+    staleResolutions: 0,
+  });
+  verifyAll(keys, restored);
+});
+
+test("fromSignedSnapshot: tampered envelope and wrong or empty secret throw, no store produced", async () => {
+  const keys = keyMaterial();
+  const t = 1_700_000_500;
+  const original = await refreshedStore(keys, () => t);
+  const envelope = original.exportSignedSnapshot(SECRET);
+  const tampered = JSON.parse(JSON.stringify(envelope)) as {
+    snapshot: { fetchedAtSec: number };
+  };
+  tampered.snapshot.fetchedAtSec = t + 3600;
+  assert.throws(
+    () =>
+      JwksKeyStore.fromSignedSnapshot(tampered, SECRET, URL, {
+        fetchImpl: noFetch,
+        now: () => t,
+      }),
+    /signed snapshot MAC mismatch/,
+  );
+  const persisted: unknown = JSON.parse(JSON.stringify(envelope));
+  assert.throws(
+    () =>
+      JwksKeyStore.fromSignedSnapshot(persisted, "wrong-secret-long-enough", URL, {
+        fetchImpl: noFetch,
+        now: () => t,
+      }),
+    /signed snapshot MAC mismatch/,
+  );
+  assert.throws(
+    () =>
+      JwksKeyStore.fromSignedSnapshot(persisted, "", URL, {
+        fetchImpl: noFetch,
+        now: () => t,
+      }),
+    /signed snapshot secret must not be empty/,
+  );
+  // The untampered envelope still cold-starts afterwards.
+  const restored = JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, {
+    fetchImpl: noFetch,
+    now: () => t,
+  });
+  assert.equal(restored.size, 3);
+});
+
+test("fromSignedSnapshot: envelope expiry is judged by the opts clock, boundary inclusive", async () => {
+  const keys = keyMaterial();
+  const t = 1_700_000_000;
+  const original = await refreshedStore(keys, () => t);
+  const expiresAtSec = t + 3600;
+  const envelope = original.exportSignedSnapshot(SECRET, {
+    expiresAt: new Date(expiresAtSec * 1000).toISOString(),
+  });
+  const persisted: unknown = JSON.parse(JSON.stringify(envelope));
+  // One second past expiresAt: expired, no store produced.
+  assert.throws(
+    () =>
+      JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, {
+        fetchImpl: noFetch,
+        now: () => expiresAtSec + 1,
+      }),
+    /signed snapshot envelope expired at /,
+  );
+  // Exactly at expiresAt still restores, on that same clock.
+  const restored = JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, {
+    fetchImpl: noFetch,
+    now: () => expiresAtSec,
+  });
+  assert.equal(restored.size, 3);
+  assert.notEqual(restored.resolve("ed-key-1"), undefined);
+});
+
+test("fromSignedSnapshot: maxStaleSec opt gates resolution from the snapshot fetchedAtSec", async () => {
+  const keys = keyMaterial();
+  const t = 1_700_000_500;
+  const original = await refreshedStore(keys, () => t);
+  const persisted: unknown = JSON.parse(
+    JSON.stringify(original.exportSignedSnapshot(SECRET)),
+  );
+  let clock = t + 600;
+  const restored = JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, {
+    fetchImpl: noFetch,
+    maxStaleSec: 600,
+    now: () => clock,
+  });
+  // Age exactly at the bound still resolves; one second past refuses.
+  assert.notEqual(restored.resolve("ed-key-1"), undefined);
+  clock = t + 601;
+  assert.equal(restored.resolve("ed-key-1"), undefined);
+  assert.equal(restored.stats().staleResolutions, 1);
+});
+
+test("fromSignedSnapshot: endpoint and fetchImpl are retained for a later refresh", async () => {
+  const keys = keyMaterial();
+  const t = 1_700_000_500;
+  const original = await refreshedStore(keys, () => t);
+  const persisted: unknown = JSON.parse(
+    JSON.stringify(original.exportSignedSnapshot(SECRET)),
+  );
+  const fetchedUrls: string[] = [];
+  const fetchImpl: JwksFetchImpl = async (url) => {
+    fetchedUrls.push(url);
+    return { ok: true, status: 200, json: async () => jwksDocument(keys) };
+  };
+  const restored = JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, {
+    fetchImpl,
+    now: () => t + 60,
+  });
+  assert.equal(restored.stats().refreshes, 0);
+  await restored.refresh();
+  assert.deepEqual(fetchedUrls, [URL]);
+  assert.equal(restored.stats().refreshes, 1);
+  assert.equal(restored.lastRefreshedAt, t + 60);
+  assert.equal(restored.size, 3);
+  verifyAll(keys, restored);
+});
+
+test("fromSignedSnapshot: invalid url and invalid options throw named errors", async () => {
+  const keys = keyMaterial();
+  const t = 1_700_000_500;
+  const original = await refreshedStore(keys, () => t);
+  const persisted: unknown = JSON.parse(
+    JSON.stringify(original.exportSignedSnapshot(SECRET)),
+  );
+  assert.throws(
+    () => JwksKeyStore.fromSignedSnapshot(persisted, SECRET, "not a url"),
+    /`url` is not a valid URL/,
+  );
+  assert.throws(
+    () =>
+      JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, { ttlSec: -1 }),
+    /`ttlSec` must be a finite number > 0/,
+  );
+  assert.throws(
+    () =>
+      JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL, {
+        maxStaleSec: 0,
+      }),
+    /`maxStaleSec` must be a finite number > 0/,
+  );
+  assert.throws(
+    () =>
+      JwksKeyStore.fromSignedSnapshot(
+        persisted,
+        SECRET,
+        URL,
+        null as never,
+      ),
+    /fromSignedSnapshot options must be an object/,
+  );
+});
+
+test("fromSignedSnapshot: Buffer secret round-trips and matches the instance restore", async () => {
+  const keys = keyMaterial();
+  const t = 1_700_000_500;
+  const original = await refreshedStore(keys, () => t);
+  const secret = Buffer.from(SECRET, "utf8");
+  const persisted: unknown = JSON.parse(
+    JSON.stringify(original.exportSignedSnapshot(secret)),
+  );
+  const viaStatic = JwksKeyStore.fromSignedSnapshot(persisted, secret, URL, {
+    fetchImpl: noFetch,
+    ttlSec: 300,
+    now: () => t,
+  });
+  const viaInstance = new JwksKeyStore(URL, {
+    fetchImpl: noFetch,
+    ttlSec: 300,
+    now: () => t,
+  });
+  viaInstance.restoreSignedSnapshot(persisted, secret);
+  assert.equal(viaStatic.size, viaInstance.size);
+  assert.equal(viaStatic.lastRefreshedAt, viaInstance.lastRefreshedAt);
+  assert.equal(viaStatic.endpoint, viaInstance.endpoint);
+  assert.deepEqual(viaStatic.keyIds(), viaInstance.keyIds());
+  verifyAll(keys, viaStatic);
+});
+
+test("fromSignedSnapshot: defaults work with no opts at all", async () => {
+  const keys = keyMaterial();
+  const original = await refreshedStore(keys, () => 1_700_000_500);
+  const persisted: unknown = JSON.parse(
+    JSON.stringify(original.exportSignedSnapshot(SECRET)),
+  );
+  // No fetchImpl/ttlSec/now: constructor defaults apply and the
+  // envelope (no expiresAt) never expires under the wall clock.
+  const restored = JwksKeyStore.fromSignedSnapshot(persisted, SECRET, URL);
+  assert.equal(restored.endpoint, URL);
+  assert.equal(restored.size, 3);
+  assert.equal(restored.lastRefreshedAt, 1_700_000_500);
+  assert.notEqual(restored.resolve("rsa-key-1"), undefined);
+});

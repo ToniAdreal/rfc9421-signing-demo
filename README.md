@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3448 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3456 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -1638,7 +1638,17 @@ keys: restore rejects it once `now` is past `expiresAt` (restoring
 at exactly `expiresAt` still succeeds), before any snapshot parsing,
 and the old snapshot stays untouched; `restoreSignedSnapshot` takes
 an optional `{ now }` clock override (unix seconds, default this
-store's own clock). An envelope without `expiresAt` never expires. The secret is never
+store's own clock). An envelope without `expiresAt` never expires. For a
+cold start with no store yet, `JwksKeyStore.fromSignedSnapshot(envelope,
+secret, url, opts?)` builds the store and restores the envelope in one
+call — the signed counterpart to `JwksKeyStore.restore(snapshot, url)` —
+so a process restarting from a persisted signed envelope needs no empty
+store as a restore target: `opts` is the new store's configuration
+(`fetchImpl`/`ttlSec`/`maxStaleSec`/`now`/…, validated like the
+constructor's), its `now` clock also judges the envelope's `expiresAt`,
+the endpoint is retained for later `refresh()` calls, and any defect
+(tampered envelope, wrong or empty secret, expired envelope, malformed
+snapshot, invalid url or options) throws with no store produced. The secret is never
 written into the envelope, and the envelope is integrity protection
 only, not encryption (the keys inside are public keys). Honest
 caveats: the *unsigned* snapshot is **not signed** — treat that
@@ -7094,7 +7104,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3448 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3456 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

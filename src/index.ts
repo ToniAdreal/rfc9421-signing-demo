@@ -34,6 +34,7 @@ export type {
   JwksFetchImpl,
   JwksFetchInit,
   JwksFetchResponse,
+  JwksFromSignedSnapshotOptions,
   JwksKeyStoreOptions,
   JwksKeyStoreSnapshot,
   JwksKeyStoreStats,

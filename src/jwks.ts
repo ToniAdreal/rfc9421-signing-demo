@@ -891,6 +891,20 @@ export interface JwksSignedSnapshotRestoreOptions {
 }
 
 /**
+ * Options for {@link JwksKeyStore.fromSignedSnapshot} (backlog
+ * #1661): the new store's configuration
+ * ({@link JwksKeyStoreOptions} — `fetchImpl`/`ttlSec`/
+ * `maxStaleSec`/`now`/…) merged with the signed-restore options
+ * ({@link JwksSignedSnapshotRestoreOptions}). The two shapes share
+ * the one `now` clock (unix seconds, identical signature), so a
+ * single injected clock both judges the envelope's `expiresAt` at
+ * restore and runs the returned store afterwards — there is no
+ * second clock to keep in sync.
+ */
+export type JwksFromSignedSnapshotOptions = JwksKeyStoreOptions &
+  JwksSignedSnapshotRestoreOptions;
+
+/**
  * Canonical JSON for snapshot MACing: object keys sorted
  * recursively (so a JSON round-trip that reorders keys still
  * verifies), array order preserved (reordering keys would change
@@ -2771,9 +2785,10 @@ export class JwksKeyStore {
    * unparseable. An envelope without `expiresAt` never expires,
    * exactly as before.
    *
-   * Like the unsigned path, this method never fetches: build a
-   * store for the endpoint first (`new JwksKeyStore(url, opts)`)
-   * and restore into it for a cold start.
+   * Like the unsigned path, this method never fetches. For a cold
+   * start with no store yet, {@link JwksKeyStore.fromSignedSnapshot}
+   * builds the store and restores into it in one call; this
+   * instance form is for replacing a live store's snapshot.
    */
   restoreSignedSnapshot(
     envelope: unknown,
@@ -2880,6 +2895,55 @@ export class JwksKeyStore {
     opts: JwksKeyStoreOptions = {},
   ): JwksKeyStore {
     return JwksKeyStore.restore(snapshot, url, opts);
+  }
+
+  /**
+   * Build a new store for `url` pre-loaded from a signed envelope
+   * produced by {@link JwksKeyStore.exportSignedSnapshot} — the
+   * signed cold-start path, counterpart to
+   * {@link JwksKeyStore.fromSnapshot} for the unsigned form and to
+   * `ReplayCache.fromSignedSnapshot` for the replay cache. The
+   * returned store resolves and verifies immediately, with no
+   * network access, and its staleness counts from the snapshot's
+   * original `fetchedAtSec`; the endpoint is retained because later
+   * `refresh()` calls fetch from it. Before this entry point a
+   * process restarting from a persisted signed envelope first had
+   * to construct an empty store purely as a restore target.
+   *
+   * `opts` configures the new store exactly like the constructor's
+   * (`fetchImpl`/`ttlSec`/`maxStaleSec`/`now`/…, validated the same
+   * way) and its `now` clock — the one field the store options and
+   * {@link JwksSignedSnapshotRestoreOptions} share — also judges
+   * the envelope's `expiresAt`, so the expiry check and the
+   * returned store run on the same clock.
+   *
+   * Validation is identical to the instance
+   * {@link JwksKeyStore.restoreSignedSnapshot}: authenticity first
+   * (unknown envelope field, unsupported version, malformed or
+   * mismatched MAC, wrong or empty secret), then envelope expiry,
+   * then the strict snapshot validation — any defect throws a
+   * descriptive `Error` and no store is produced, so a tampered or
+   * expired envelope can never partially install. The envelope
+   * format is unchanged; envelopes exported before this entry point
+   * existed restore through it as-is.
+   */
+  static fromSignedSnapshot(
+    envelope: unknown,
+    secret: string | Buffer,
+    url: string,
+    opts: JwksFromSignedSnapshotOptions = {},
+  ): JwksKeyStore {
+    if (typeof opts !== "object" || opts === null || Array.isArray(opts))
+      throw new Error(
+        "JwksKeyStore: fromSignedSnapshot options must be an object",
+      );
+    const store = new JwksKeyStore(url, opts);
+    store.restoreSignedSnapshot(
+      envelope,
+      secret,
+      opts.now === undefined ? {} : { now: opts.now },
+    );
+    return store;
   }
 
   /**
