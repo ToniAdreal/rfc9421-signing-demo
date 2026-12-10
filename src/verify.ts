@@ -549,10 +549,13 @@ export interface VerifyOptions {
    * while binding nothing — no method, no path, no body — and the
    * signing side already refuses to mint one. Set this to `true`
    * only when interop with a signer that legitimately signs nothing
-   * requires it; the escape hatch is per call, not per label, and it
-   * flows into `verifyAllLabels` / `verifyResponse` through the
-   * shared `VerifyOptions` scan. A non-boolean value is a caller
-   * configuration error (throw).
+   * requires it. In `verifyAllLabels` a label in
+   * `VerifyAllOptions.allowEmptyCoveredComponentsByLabel` overrides
+   * this value for that label only, so tolerating one legacy label's
+   * empty coverage never weakens the rejection for the others; it
+   * flows into `verifyResponse` through the shared `VerifyOptions`
+   * scan. A non-boolean value is a caller configuration error
+   * (throw).
    */
   allowEmptyCoveredComponents?: boolean;
   /**
@@ -1344,6 +1347,7 @@ export const VERIFY_ALL_OPTION_KEYS: readonly string[] = [
   "requireTagByLabel",
   "requireContentDigestByLabel",
   "structuredFieldTypesByLabel",
+  "allowEmptyCoveredComponentsByLabel",
 ];
 
 /**
@@ -3590,6 +3594,33 @@ export interface VerifyAllOptions extends Omit<VerifyOptions, "label"> {
     string,
     Record<string, StructuredFieldType>
   >;
+  /**
+   * Per-label empty-coverage escape hatches for multi-party
+   * signatures (e.g. a legacy gateway label that legitimately signs
+   * an empty covered-component list, plus a merchant label that must
+   * keep binding its components, on the same request): maps a
+   * signature label to that label's own
+   * `allowEmptyCoveredComponents` value. A label in the map is
+   * checked against its own boolean; any other label falls back to
+   * the global `allowEmptyCoveredComponents` (unset means the empty
+   * list is rejected for it). A mapped value overrides the global
+   * one in both directions — `true` tolerates that label's empty
+   * coverage only, and `false` keeps that label strict even when
+   * the global escape hatch is open (the override uses nullish
+   * fallback, so a mapped `false` is honored, not treated as
+   * absent). Each value must be a boolean — any other value is a
+   * caller configuration error (throw), so a truthy non-boolean
+   * can never silently open the escape hatch for a label. An empty
+   * list reuses the global error code (`EMPTY_COVERED_COMPONENTS`);
+   * no new code is introduced, and the check position is the same
+   * as the global one (after the header parses, before any crypto
+   * work and before the replay cache), so a rejected empty label
+   * never records its nonce. An escape hatch is not key selection,
+   * so it never joins the `keys`/`keyResolver`/`candidateKeys`
+   * mutual-exclusion rules. The response side inherits the map
+   * through `VerifyAllResponseOptions`.
+   */
+  allowEmptyCoveredComponentsByLabel?: Record<string, boolean>;
 }
 
 /**
@@ -3983,12 +4014,14 @@ function assertReplayCacheByLabel(
 }
 
 /**
- * Validate a per-label freshness-existence map. Each value must be a
- * boolean; a malformed map or value is a caller configuration error,
- * so it throws rather than returning `{ ok: false }`.
+ * Validate a per-label boolean-flag map (the freshness/nonce/tag/
+ * content-digest existence requirements and the empty-coverage
+ * escape hatch). Each value must be a boolean; a malformed map or
+ * value is a caller configuration error, so it throws rather than
+ * returning `{ ok: false }`.
  */
 function assertRequireFlagByLabel(
-  field: "requireCreatedByLabel" | "requireExpiresByLabel" | "requireNonceByLabel" | "requireTagByLabel" | "requireContentDigestByLabel",
+  field: "requireCreatedByLabel" | "requireExpiresByLabel" | "requireNonceByLabel" | "requireTagByLabel" | "requireContentDigestByLabel" | "allowEmptyCoveredComponentsByLabel",
   map: Record<string, boolean> | undefined,
 ): void {
   if (map === undefined) return;
@@ -4076,6 +4109,7 @@ export function verifyAllLabels(
   assertRequireFlagByLabel("requireNonceByLabel", opts.requireNonceByLabel);
   assertRequireFlagByLabel("requireTagByLabel", opts.requireTagByLabel);
   assertRequireFlagByLabel("requireContentDigestByLabel", opts.requireContentDigestByLabel);
+  assertRequireFlagByLabel("allowEmptyCoveredComponentsByLabel", opts.allowEmptyCoveredComponentsByLabel);
   assertReplayCacheByLabel(opts.replayCacheByLabel);
   assertStructuredFieldTypes(opts.structuredFieldTypes, "verifyAllLabels");
   assertStructuredFieldTypesByLabel(opts.structuredFieldTypesByLabel);
@@ -4238,6 +4272,16 @@ export function verifyAllLabels(
     // so it never joins the mutual-exclusion checks.
     const requireContentDigest =
       opts.requireContentDigestByLabel?.[label] ?? opts.requireContentDigest;
+    // Per-label empty-coverage escape hatch: a label in the map is
+    // checked against its own flag; every other label falls back to
+    // the global flag (unset means the empty list is rejected for
+    // it). Nullish fallback matters here: a mapped `false` must
+    // keep that label strict even when the global escape hatch is
+    // open. Like the requirements above, an escape hatch is not key
+    // selection, so it never joins the mutual-exclusion checks.
+    const allowEmptyCoveredComponents =
+      opts.allowEmptyCoveredComponentsByLabel?.[label] ??
+      opts.allowEmptyCoveredComponents;
     // Per-label nonce replay store: a label in the map is checked
     // against its own store; every other label falls back to the
     // global `replayCache` (unset means no replay check for it).
@@ -4277,6 +4321,7 @@ export function verifyAllLabels(
       ...(requireNonce !== undefined ? { requireNonce } : {}),
       ...(requireTag !== undefined ? { requireTag } : {}),
       ...(requireContentDigest !== undefined ? { requireContentDigest } : {}),
+      ...(allowEmptyCoveredComponents !== undefined ? { allowEmptyCoveredComponents } : {}),
       ...(replayCache !== undefined ? { replayCache } : {}),
       ...(structuredFieldTypes !== undefined ? { structuredFieldTypes } : {}),
     });
@@ -4435,6 +4480,7 @@ export async function verifyAllLabelsAsync(
   assertRequireFlagByLabel("requireNonceByLabel", opts.requireNonceByLabel);
   assertRequireFlagByLabel("requireTagByLabel", opts.requireTagByLabel);
   assertRequireFlagByLabel("requireContentDigestByLabel", opts.requireContentDigestByLabel);
+  assertRequireFlagByLabel("allowEmptyCoveredComponentsByLabel", opts.allowEmptyCoveredComponentsByLabel);
   assertReplayCacheByLabel(opts.replayCacheByLabel);
   assertStructuredFieldTypes(opts.structuredFieldTypes, "verifyAllLabelsAsync");
   assertStructuredFieldTypesByLabel(opts.structuredFieldTypesByLabel);
@@ -4599,6 +4645,16 @@ export async function verifyAllLabelsAsync(
     // so it never joins the mutual-exclusion checks.
     const requireContentDigest =
       opts.requireContentDigestByLabel?.[label] ?? opts.requireContentDigest;
+    // Per-label empty-coverage escape hatch: a label in the map is
+    // checked against its own flag; every other label falls back to
+    // the global flag (unset means the empty list is rejected for
+    // it). Nullish fallback matters here: a mapped `false` must
+    // keep that label strict even when the global escape hatch is
+    // open. Like the requirements above, an escape hatch is not key
+    // selection, so it never joins the mutual-exclusion checks.
+    const allowEmptyCoveredComponents =
+      opts.allowEmptyCoveredComponentsByLabel?.[label] ??
+      opts.allowEmptyCoveredComponents;
     // Per-label nonce replay store: a label in the map is checked
     // against its own store; every other label falls back to the
     // global `replayCache` (unset means no replay check for it).
@@ -4638,6 +4694,7 @@ export async function verifyAllLabelsAsync(
       ...(requireNonce !== undefined ? { requireNonce } : {}),
       ...(requireTag !== undefined ? { requireTag } : {}),
       ...(requireContentDigest !== undefined ? { requireContentDigest } : {}),
+      ...(allowEmptyCoveredComponents !== undefined ? { allowEmptyCoveredComponents } : {}),
       ...(replayCache !== undefined ? { replayCache } : {}),
       ...(structuredFieldTypes !== undefined ? { structuredFieldTypes } : {}),
     }));
