@@ -3251,6 +3251,34 @@ const dual = addResponseSignature(merchantSigned, {
   error, so a bad gateway co-signature never hides the merchant label
   that verified).
 
+## Exported constants
+
+Every public constant exported from the package entry point, with its
+current value. The numeric caps are fail-closed bounds: exceeding one is
+rejected before signature-base construction or cryptographic work, never
+silently truncated.
+
+| Constant | Value | Purpose |
+| --- | --- | --- |
+| `DEFAULT_MAX_SIGNATURE_INPUT_LENGTH` | `65_536` | Default cap on the `signature-input` header, in UTF-8 bytes (`VerifyOptions.maxSignatureInputLength` overrides it). |
+| `DEFAULT_MAX_SIGNATURE_LENGTH` | `65_536` | Default cap on the `signature` header, in UTF-8 bytes (`VerifyOptions.maxSignatureLength` overrides it). |
+| `DEFAULT_MAX_BODY_BYTES` | `1_048_576` | Default request-body cap (1 MiB) for the verified-handler paths; oversized bodies are rejected with 413 before verification. |
+| `MAX_COVERED_COMPONENTS` | `64` | Hard cap on covered components per signature, enforced symmetrically by signer and verifier parser. |
+| `MAX_TAG_LENGTH` | `256` | Longest `tag` the signer will emit, in characters (sign side only; the verifier imposes no per-field tag cap). |
+| `MAX_NONCE_LENGTH` | `256` | Longest `nonce`, in characters, enforced on both sides — the verifier rejects longer nonces with `NONCE_TOO_LONG` because the replay cache stores them verbatim. |
+| `MAX_KEY_ID_LENGTH` | `256` | Longest `keyid` the signer will emit, in characters (sign side only; the verifier imposes no per-field keyid cap). |
+| `MIN_RSA_MODULUS_BITS` | `2048` | RSA modulus floor for `rsa-pss-sha512` and `rsa-v1_5-sha256`, enforced on sign and verify. |
+| `MIN_HMAC_SECRET_BYTES` | `32` | Minimum HMAC shared-secret length for `hmac-sha256`, enforced wherever a secret is consumed. |
+| `MIN_HMAC_SHA512_SECRET_BYTES` | `64` | Minimum HMAC shared-secret length for `hmac-sha512`, enforced wherever a secret is consumed. |
+| `SIGN_OPTION_KEYS` | 14 keys | The `SignOptions` field names the fail-closed unknown-option check accepts: `keyId`, `alg`, `key`, `created`, `expires`, `expiresInSec`, `label`, `nonce`, `autoNonce`, `tag`, `signatureAgent`, `coveredComponents`, `contentDigestAlg`, `structuredFieldTypes`. |
+| `VERIFY_OPTION_KEYS` | 25 keys | The `VerifyOptions` field names the unknown-option check accepts: `key`, `keyResolver`, `singleKeyFallback`, `candidateKeys`, `label`, `now`, `clockSkewToleranceSec`, `expiredToleranceSec`, `requireCreated`, `requireExpires`, `requireNonce`, `requireTag`, `requireContentDigest`, `maxSignatureAgeSec`, `maxSignatureInputLength`, `maxSignatureLength`, `expectedKeyId`, `expectedTag`, `expectedSignatureAgent`, `algFallback`, `allowedAlgs`, `replayCache`, `requiredComponents`, `allowEmptyCoveredComponents`, `structuredFieldTypes`. |
+| `VERIFY_ALL_OPTION_KEYS` | 47 keys | The `VerifyAllOptions` field names the unknown-option check accepts: `VERIFY_OPTION_KEYS` minus `label`, plus `keys`, `expectedKeyIds`, `expectedTags`, `expectedSignatureAgentByLabel`, `keyResolvers`, `candidateKeysByLabel`, `maxSignatureAgeSecByLabel`, `maxSignatureInputLengthByLabel`, `maxSignatureLengthByLabel`, `clockSkewToleranceSecByLabel`, `expiredToleranceSecByLabel`, `requiredComponentsByLabel`, `requiredLabels`, `algFallbackByLabel`, `allowedAlgsByLabel`, `requireCreatedByLabel`, `requireExpiresByLabel`, `requireNonceByLabel`, `replayCacheByLabel`, `requireTagByLabel`, `requireContentDigestByLabel`, `structuredFieldTypesByLabel`, `allowEmptyCoveredComponentsByLabel`. |
+
+An option key outside these lists is a caller configuration error and
+throws before any other validation runs, so a misspelled safety option
+(for example `requireNonces` for `requireNonce`) can never be silently
+ignored.
+
 ## FAQ (honest)
 
 - **Can I use this in production?**
