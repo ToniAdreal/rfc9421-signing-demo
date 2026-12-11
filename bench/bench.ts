@@ -1233,6 +1233,13 @@
  * `assertCoveredComponentsShape` over fixed request/response
  * covered lists, with the typo-option, malformed-covered,
  * duplicate-coverage and label-shape rejections asserted
+ * outside timing), plus the parameter shape guards every
+ * entry point runs first (`assertObjectParam` over four
+ * fixed request/options/headers objects,
+ * `assertStringParam` over four fixed field-value/label
+ * strings, and `assertStringArrayParam` over fixed
+ * component-id and header-value lists, with the
+ * null/array/non-string/non-array rejections asserted
  * outside timing).
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
@@ -1261,7 +1268,10 @@ import {
   assertLabelShape,
   assertNoDuplicateCoveredComponents,
   assertNoUnknownOptions,
+  assertObjectParam,
   assertRsaModulusLength,
+  assertStringArrayParam,
+  assertStringParam,
   bodyToBuffer,
   buildJwksDocument,
   buildSignatureBase,
@@ -28333,6 +28343,136 @@ function benchmarkAssertCoveredComponentsShape(): number {
   }, ITERATIONS);
 }
 
+/**
+ * Fixed legal arguments for the parameter shape guards:
+ * the object, string and string-array checks every public
+ * entry point runs before dereferencing its arguments, so
+ * a caller bug fails as a plain named `Error` instead of a
+ * bare `TypeError`. Caller/param names mirror real call
+ * sites (`signRequest` req/opts/headers, `verifyRequest`
+ * opts; `parseSignatureInput` fieldValue/label, `getHeader`
+ * name, `signatureInputValue` label; `buildSignatureBase`
+ * componentIds, `joinHeaderValues` values).
+ */
+const PARAM_GUARD_OBJECTS: ReadonlyArray<{
+  caller: string;
+  param: string;
+  value: object;
+}> = [
+  { caller: "signRequest", param: "req", value: { method: "POST", url: "https://api.example.com/pay", headers: {} } },
+  { caller: "signRequest", param: "opts", value: { keyId: "bench-key", alg: "ed25519" } },
+  { caller: "signRequest", param: "headers", value: { "content-type": "application/json" } },
+  { caller: "verifyRequest", param: "opts", value: { label: "sig1", requireNonce: true } },
+];
+const PARAM_GUARD_STRINGS: ReadonlyArray<{
+  caller: string;
+  param: string;
+  value: string;
+}> = [
+  { caller: "parseSignatureInput", param: "fieldValue", value: 'sig1=("@method" "@path");created=1735689600;keyid="bench-key"' },
+  { caller: "parseSignatureInput", param: "label", value: "sig1" },
+  { caller: "getHeader", param: "name", value: "content-digest" },
+  { caller: "signatureInputValue", param: "label", value: "sig1" },
+];
+const PARAM_GUARD_ARRAYS: ReadonlyArray<{
+  caller: string;
+  param: string;
+  value: string[];
+}> = [
+  { caller: "buildSignatureBase", param: "componentIds", value: ["@method", "@authority", "@path", "content-digest"] },
+  { caller: "joinHeaderValues", param: "values", value: ["application/json", "charset=utf-8", "x-bench=1"] },
+];
+
+function assertParamGuardsPass(
+  kind: "object" | "string" | "array",
+  label: string,
+): void {
+  try {
+    if (kind === "object")
+      for (const e of PARAM_GUARD_OBJECTS) assertObjectParam(e.caller, e.param, e.value);
+    else if (kind === "string")
+      for (const e of PARAM_GUARD_STRINGS) assertStringParam(e.caller, e.param, e.value);
+    else
+      for (const e of PARAM_GUARD_ARRAYS) assertStringArrayParam(e.caller, e.param, e.value);
+  } catch (e) {
+    throw new Error(
+      `benchmark self-check failed (${label}): parameter guard rejected a legal ${kind} fixture: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the parameter
+ * shape guards: null, an array and a bare string are not
+ * objects; null and a number are not strings (null named
+ * explicitly, never `typeof null`); a non-array and a list
+ * carrying a non-string element are not string arrays, the
+ * offending element named by index. An empty list passes.
+ * Kept outside timing — the measured steady state is the
+ * successful checks only.
+ */
+function assertParamGuardRejections(): void {
+  const cases: ReadonlyArray<{ run: () => void; expectedError: string }> = [
+    { run: () => assertObjectParam("signRequest", "req", null), expectedError: "signRequest: req must be an object" },
+    { run: () => assertObjectParam("signRequest", "opts", []), expectedError: "signRequest: opts must be an object" },
+    { run: () => assertObjectParam("signRequest", "headers", "content-type"), expectedError: "signRequest: headers must be an object" },
+    { run: () => assertStringParam("parseSignatureInput", "fieldValue", null), expectedError: 'parseSignatureInput: "fieldValue" must be a string, got null' },
+    { run: () => assertStringParam("getHeader", "name", 42), expectedError: 'getHeader: "name" must be a string, got number' },
+    { run: () => assertStringArrayParam("joinHeaderValues", "values", null), expectedError: 'joinHeaderValues: "values" must be an array of strings, got null' },
+    { run: () => assertStringArrayParam("buildSignatureBase", "componentIds", "@method"), expectedError: 'buildSignatureBase: "componentIds" must be an array of strings, got string' },
+    { run: () => assertStringArrayParam("joinHeaderValues", "values", ["application/json", 42]), expectedError: 'joinHeaderValues: "values[1]" must be a string, got number' },
+    { run: () => assertStringArrayParam("joinHeaderValues", "values", [null]), expectedError: 'joinHeaderValues: "values[0]" must be a string, got null' },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      entry.run();
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): parameter guard gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+  assertStringArrayParam("joinHeaderValues", "values", []);
+  assertStringParam("getHeader", "name", "");
+}
+
+/**
+ * Parameter shape-guard steady states: one measured call
+ * is one pass over the fixed legal fixtures (4 objects /
+ * 4 strings / 2 lists totalling 7 entries) — the checks
+ * every entry point pays before any other validation,
+ * isolated here apart from the option-guard rows above.
+ * Self-checks: legal fixtures plus the rejection pins are
+ * asserted exhaustively outside timing first, and the
+ * measured loop re-runs the checks on every pass. Zero
+ * network, zero randomness, no wall-clock assertions.
+ */
+function benchmarkAssertObjectParam(): number {
+  assertParamGuardsPass("object", "outside timing");
+  assertParamGuardRejections();
+  return measure(() => {
+    assertParamGuardsPass("object", "measured pass");
+  }, ITERATIONS);
+}
+
+function benchmarkAssertStringParam(): number {
+  assertParamGuardsPass("string", "outside timing");
+  return measure(() => {
+    assertParamGuardsPass("string", "measured pass");
+  }, ITERATIONS);
+}
+
+function benchmarkAssertStringArrayParam(): number {
+  assertParamGuardsPass("array", "outside timing");
+  return measure(() => {
+    assertParamGuardsPass("array", "measured pass");
+  }, ITERATIONS);
+}
+
 function fmt(ops: number): string {
   const s = ops >= 1000 ? ops.toLocaleString("en-US", { maximumFractionDigits: 0 }) : ops.toFixed(1);
   const perOpUs = (1e6 / ops).toFixed(2);
@@ -29317,6 +29457,21 @@ results.push({
   alg: "assertCoveredComponentsShape (2 lists)",
   op: "guard",
   ops: benchmarkAssertCoveredComponentsShape(),
+});
+results.push({
+  alg: "assertObjectParam (4 objects)",
+  op: "guard",
+  ops: benchmarkAssertObjectParam(),
+});
+results.push({
+  alg: "assertStringParam (4 strings)",
+  op: "guard",
+  ops: benchmarkAssertStringParam(),
+});
+results.push({
+  alg: "assertStringArrayParam (2 lists)",
+  op: "guard",
+  ops: benchmarkAssertStringArrayParam(),
 });
 
 console.log("alg                                    op      throughput");
