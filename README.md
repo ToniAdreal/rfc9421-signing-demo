@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3470 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3472 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -509,13 +509,21 @@ on the `signature-agent` header and covers it as
 `VerifyResult.signatureAgent`, swapping the covered member is
 refused with `SIGNATURE_MISMATCH`, and a non-https agent URI is
 refused on the sign side before any signature is minted. A
-streaming-digest segment closes the demo: a fixed body is fed as
+streaming-digest segment follows it: a fixed body is fed as
 three chunks (14/18/24 bytes, splitting inside tokens) through an
 async iterable to `contentDigestStream` and its legacy twin
 `digestStream`, both printed byte-identical to the buffered
 `contentDigest` / `digest` over the whole body, and the signer is
 shown emitting exactly the streamed digest as its
-`content-digest` header before the request verifies.
+`content-digest` header before the request verifies. An async
+or-throw segment closes the demo: the dual-signed request is
+verified with `verifyAllLabelsOrThrowAsync` over an async
+`keyResolver` asked for `demo-key-1`, then `gateway-key-1`, in
+wire order, a one-byte body tamper throws the first label's
+`VerifyError` (`BODY_DIGEST_MISMATCH` on `sig1`, both labels
+failing in the attached `verifyResults`), and the response side
+returns the merchant identity through `verifyResponseOrThrowAsync`
+before a 200 -> 500 status flip throws `SIGNATURE_MISMATCH`.
 
 ```bash
 npm run demo
@@ -7117,7 +7125,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3470 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3472 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

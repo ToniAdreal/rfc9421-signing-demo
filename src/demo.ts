@@ -1655,6 +1655,7 @@ import {
   verifiedFetch,
   verifyAllLabels,
   verifyAllLabelsOrThrow,
+  verifyAllLabelsOrThrowAsync,
   verifyAllResponseLabels,
   verifyAllResponseLabelsAsync,
   verifyAllResponseLabelsOrThrow,
@@ -1666,6 +1667,7 @@ import {
   verifyResponse,
   verifyResponseAsync,
   verifyResponseOrThrow,
+  verifyResponseOrThrowAsync,
   type ContentDigestAlg,
   type Ed25519PublicJwk,
   type HttpResponseLike,
@@ -5055,6 +5057,30 @@ export const DEMO_STREAM_DIGEST_CONTENT_DIGEST =
 /** Hand-pinned sha-256 legacy Digest of `DEMO_STREAM_DIGEST_BODY`. */
 export const DEMO_STREAM_DIGEST_LEGACY_DIGEST =
   "sha-256=:8HRso/cT9fKlRMOffAVxpLwK2PmQa0N/wjXAZu+zsKQ=:";
+
+/**
+ * Key ids the async or-throw segment's async resolver is asked
+ * for on the dual-signed request, in wire order (`DEMO_KEY_ID`
+ * for `sig1`, then `DEMO_GATEWAY_KEY_ID` for `gateway`).
+ */
+export const DEMO_ASYNC_OR_THROW_RESOLVER_KEY_IDS: string[] = [
+  "demo-key-1",
+  "gateway-key-1",
+];
+/**
+ * Hand-pinned failure code the async or-throw segment's
+ * tampered-body pass throws (`BODY_DIGEST_MISMATCH`, on `sig1`,
+ * the first failing label in wire order).
+ */
+export const DEMO_ASYNC_OR_THROW_TAMPERED_CODE: VerifyFailureCode =
+  "BODY_DIGEST_MISMATCH";
+/**
+ * Key ids the async or-throw segment's response resolver is
+ * asked for (`DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID`).
+ */
+export const DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS: string[] = [
+  "demo-add-response-sig-merchant-1",
+];
 
 /** Absolute URL the `@query-param` segment signs (`a` bound, `b` unbound). */
 export const DEMO_QUERY_PARAM_URL =
@@ -9199,6 +9225,31 @@ export interface DemoResult {
   streamDigestSigned: SignedHttpRequest;
   /** Streaming-digest segment: verification of that request. */
   streamDigestVerification: VerifyResult;
+  /** Async or-throw segment: per-label results returned by `verifyAllLabelsOrThrowAsync`. */
+  asyncOrThrowVerification: VerifyResult[];
+  /** Async or-throw segment: key ids the async resolver was asked for, in wire order. */
+  asyncOrThrowResolverKeyIds: string[];
+  /** Async or-throw segment: the `VerifyError` thrown for the tampered body. */
+  asyncOrThrowTamperedError: VerifyError;
+  /** Async or-throw segment: whether the tamper error passed the `isVerifyError` guard. */
+  asyncOrThrowTamperedIsVerifyError: boolean;
+  /** Async or-throw segment: identity returned by `verifyResponseOrThrowAsync`. */
+  asyncOrThrowResponseVerification: {
+    label: string;
+    keyId?: string | undefined;
+    alg?: string | undefined;
+    nonce?: string | undefined;
+    tag?: string | undefined;
+    created?: number | undefined;
+    expires?: number | undefined;
+    coveredComponents?: string[] | undefined;
+  };
+  /** Async or-throw segment: key ids the response resolver was asked for. */
+  asyncOrThrowResponseResolverKeyIds: string[];
+  /** Async or-throw segment: the `VerifyError` thrown for the status-flipped response. */
+  asyncOrThrowResponseTamperedError: VerifyError;
+  /** Async or-throw segment: whether the response tamper error passed the `isVerifyError` guard. */
+  asyncOrThrowResponseTamperedIsVerifyError: boolean;
   lines: string[];
 }
 
@@ -23279,6 +23330,169 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+
+  // Async or-throw segment (backlog #1673): the exception-flow
+  // async entry points a server middleware actually calls had
+  // tests and bench rows but no demo. The dual-signed request is
+  // verified with `verifyAllLabelsOrThrowAsync` over an async
+  // `keyResolver` (a JWKS fetch or database lookup in
+  // production; here it hands back the demo keys and records
+  // every keyid it was asked for, in wire order). Success
+  // returns the per-label results; the same request with the
+  // main line's one-byte body tamper throws the first failing
+  // label's `VerifyError` (`sig1`, `BODY_DIGEST_MISMATCH`) with
+  // both labels' failures attached as `verifyResults`. The
+  // response side runs the same shape over the dual-signed
+  // settlement response: `verifyResponseOrThrowAsync` returns
+  // the merchant identity through its own async resolver, and
+  // flipping `@status` 200 -> 500 throws `SIGNATURE_MISMATCH`.
+  // Only labels, keyids, codes, and resolver call order are
+  // printed, never signature bytes, so the segment is
+  // byte-identical between runs.
+  const asyncOrThrowResolverKeyIds: string[] = [];
+  const asyncOrThrowVerification = await verifyAllLabelsOrThrowAsync(
+    dualSigned,
+    {
+      keyResolver: async (keyId: string) => {
+        asyncOrThrowResolverKeyIds.push(keyId);
+        if (keyId === DEMO_KEY_ID) return publicKey;
+        if (keyId === DEMO_GATEWAY_KEY_ID) return gatewaySecret;
+        return undefined;
+      },
+      now: DEMO_CREATED + 60,
+    },
+  );
+  if (
+    asyncOrThrowVerification.length !== DEMO_SIGNATURE_LABELS.length ||
+    asyncOrThrowVerification[0]?.label !== DEMO_SIGNATURE_LABELS[0] ||
+    !asyncOrThrowVerification[0]?.ok ||
+    asyncOrThrowVerification[0]?.keyId !== DEMO_KEY_ID ||
+    asyncOrThrowVerification[0]?.alg !== "ed25519" ||
+    asyncOrThrowVerification[1]?.label !== DEMO_GATEWAY_LABEL ||
+    !asyncOrThrowVerification[1]?.ok ||
+    asyncOrThrowVerification[1]?.keyId !== DEMO_GATEWAY_KEY_ID ||
+    asyncOrThrowVerification[1]?.alg !== "hmac-sha256" ||
+    JSON.stringify(asyncOrThrowResolverKeyIds) !==
+      JSON.stringify(DEMO_ASYNC_OR_THROW_RESOLVER_KEY_IDS)
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyAllLabelsOrThrowAsync on the dual-signed request ` +
+        `returned ${JSON.stringify(asyncOrThrowVerification.map((r) => ({ label: r.label, ok: r.ok, keyId: r.keyId, alg: r.alg, code: r.code })))} ` +
+        `with resolver key ids ${JSON.stringify(asyncOrThrowResolverKeyIds)} ` +
+        `instead of both labels ok resolving ${JSON.stringify(DEMO_ASYNC_OR_THROW_RESOLVER_KEY_IDS)}`,
+    );
+  }
+  let asyncOrThrowTamperedError: VerifyError | null = null;
+  let asyncOrThrowTamperedIsVerifyError = false;
+  try {
+    await verifyAllLabelsOrThrowAsync(
+      { ...dualSigned, body: DEMO_TAMPERED_BODY },
+      dualVerifyOptions,
+    );
+  } catch (err) {
+    asyncOrThrowTamperedIsVerifyError = isVerifyError(err);
+    if (asyncOrThrowTamperedIsVerifyError && isVerifyError(err)) {
+      asyncOrThrowTamperedError = err;
+    }
+  }
+  if (
+    !asyncOrThrowTamperedIsVerifyError ||
+    asyncOrThrowTamperedError === null ||
+    asyncOrThrowTamperedError.code !== DEMO_ASYNC_OR_THROW_TAMPERED_CODE ||
+    asyncOrThrowTamperedError.label !== "sig1" ||
+    asyncOrThrowTamperedError.verifyResults === undefined ||
+    asyncOrThrowTamperedError.verifyResults.length !== 2 ||
+    asyncOrThrowTamperedError.verifyResults[0]?.label !== "sig1" ||
+    asyncOrThrowTamperedError.verifyResults[0]?.ok ||
+    asyncOrThrowTamperedError.verifyResults[0]?.code !==
+      DEMO_ASYNC_OR_THROW_TAMPERED_CODE ||
+    asyncOrThrowTamperedError.verifyResults[1]?.label !==
+      DEMO_GATEWAY_LABEL ||
+    asyncOrThrowTamperedError.verifyResults[1]?.ok ||
+    asyncOrThrowTamperedError.verifyResults[1]?.code !==
+      DEMO_ASYNC_OR_THROW_TAMPERED_CODE
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyAllLabelsOrThrowAsync on the tampered-body dual-signed request ` +
+        `did not throw a VerifyError with the pinned code "${DEMO_ASYNC_OR_THROW_TAMPERED_CODE}" ` +
+        `for label "sig1" with both labels failing in verifyResults ` +
+        `(isVerifyError=${asyncOrThrowTamperedIsVerifyError}, code=${asyncOrThrowTamperedError?.code}, label=${asyncOrThrowTamperedError?.label})`,
+    );
+  }
+  const asyncOrThrowResponseResolverKeyIds: string[] = [];
+  const asyncOrThrowResponseVerification =
+    await verifyResponseOrThrowAsync(verifyAllResponseLabelsResponse, {
+      label: DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
+      keyResolver: async (keyId: string) => {
+        asyncOrThrowResponseResolverKeyIds.push(keyId);
+        return keyId === DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID
+          ? verifyResponseOrThrowMerchantKey
+          : undefined;
+      },
+      now: DEMO_CREATED + 60,
+      requiredComponents: ["@status"],
+    });
+  if (
+    asyncOrThrowResponseVerification.label !==
+      DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
+    asyncOrThrowResponseVerification.keyId !==
+      DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID ||
+    asyncOrThrowResponseVerification.alg !== "ed25519" ||
+    asyncOrThrowResponseVerification.nonce !==
+      DEMO_ADD_RESPONSE_SIG_MERCHANT_NONCE ||
+    asyncOrThrowResponseVerification.created !== DEMO_CREATED ||
+    JSON.stringify(asyncOrThrowResponseResolverKeyIds) !==
+      JSON.stringify(DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS)
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyResponseOrThrowAsync on the dual-signed response ` +
+        `returned ${JSON.stringify(asyncOrThrowResponseVerification)} ` +
+        `with resolver key ids ${JSON.stringify(asyncOrThrowResponseResolverKeyIds)} ` +
+        `instead of the pinned merchant identity resolving ${JSON.stringify(DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS)}`,
+    );
+  }
+  let asyncOrThrowResponseTamperedError: VerifyError | null = null;
+  let asyncOrThrowResponseTamperedIsVerifyError = false;
+  try {
+    await verifyResponseOrThrowAsync(
+      {
+        ...verifyAllResponseLabelsResponse,
+        status: DEMO_GATEWAY_RESPONSE_TAMPERED_STATUS,
+      },
+      {
+        label: DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
+        key: verifyResponseOrThrowMerchantKey,
+        now: DEMO_CREATED + 60,
+        requiredComponents: ["@status"],
+      },
+    );
+  } catch (err) {
+    asyncOrThrowResponseTamperedIsVerifyError = isVerifyError(err);
+    if (
+      asyncOrThrowResponseTamperedIsVerifyError &&
+      isVerifyError(err)
+    ) {
+      asyncOrThrowResponseTamperedError = err;
+    }
+  }
+  if (
+    !asyncOrThrowResponseTamperedIsVerifyError ||
+    asyncOrThrowResponseTamperedError === null ||
+    asyncOrThrowResponseTamperedError.code !==
+      DEMO_GATEWAY_RESPONSE_TAMPER_CODE ||
+    asyncOrThrowResponseTamperedError.label !==
+      DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL ||
+    asyncOrThrowResponseTamperedError.keyId !==
+      DEMO_ADD_RESPONSE_SIG_MERCHANT_KEY_ID
+  ) {
+    throw new Error(
+      `demo fixture broken: verifyResponseOrThrowAsync on the status-tampered dual-signed response ` +
+        `did not throw a VerifyError with the pinned code "${DEMO_GATEWAY_RESPONSE_TAMPER_CODE}" ` +
+        `for label "${DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL}" ` +
+        `(isVerifyError=${asyncOrThrowResponseTamperedIsVerifyError}, code=${asyncOrThrowResponseTamperedError?.code}, label=${asyncOrThrowResponseTamperedError?.label})`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -24458,6 +24672,12 @@ export async function runDemo(): Promise<DemoResult> {
     streamDigestVerification.ok
       ? `Verification: OK (label ${streamDigestVerification.label}, keyid="${streamDigestVerification.keyId}") — the signer emitted exactly the streamed digest as its content-digest header`
       : `Verification: FAILED (code ${streamDigestVerification.code}: ${streamDigestVerification.reason}) (unexpected — the streamed-digest request was supposed to verify)`,
+    "",
+    "Async or-throw verification: verifyAllLabelsOrThrowAsync and verifyResponseOrThrowAsync are the exception-flow entry points an async server middleware actually calls — keys resolve through an async keyResolver (a JWKS fetch or database lookup in production), success returns the per-label results or the verified identity, and the first failure throws a VerifyError carrying its stable code instead of a result object to inspect",
+    `verifyAllLabelsOrThrowAsync on the dual-signed request: OK (labels ${asyncOrThrowVerification.map((r) => r.label).join(", ")}) — the async resolver was asked for ${asyncOrThrowResolverKeyIds.join(", ")} in wire order`,
+    `Tampered body under verifyAllLabelsOrThrowAsync: threw VerifyError (code ${asyncOrThrowTamperedError.code}, label ${asyncOrThrowTamperedError.label}) with both labels failing in the attached verifyResults — the first failure does not hide the gateway one`,
+    `verifyResponseOrThrowAsync on the dual-signed response: OK (label ${asyncOrThrowResponseVerification.label}, keyid="${asyncOrThrowResponseVerification.keyId}", alg="${asyncOrThrowResponseVerification.alg}", nonce="${asyncOrThrowResponseVerification.nonce}") — resolved through the async resolver`,
+    `Status flipped ${DEMO_GATEWAY_RESPONSE_STATUS} -> ${DEMO_GATEWAY_RESPONSE_TAMPERED_STATUS} under verifyResponseOrThrowAsync: threw VerifyError (code ${asyncOrThrowResponseTamperedError.code}, label ${asyncOrThrowResponseTamperedError.label})`,
   ];
 
   return {
@@ -25128,6 +25348,14 @@ export async function runDemo(): Promise<DemoResult> {
     streamDigestBufferedLegacyDigest,
     streamDigestSigned,
     streamDigestVerification,
+    asyncOrThrowVerification,
+    asyncOrThrowResolverKeyIds,
+    asyncOrThrowTamperedError,
+    asyncOrThrowTamperedIsVerifyError,
+    asyncOrThrowResponseVerification,
+    asyncOrThrowResponseResolverKeyIds,
+    asyncOrThrowResponseTamperedError,
+    asyncOrThrowResponseTamperedIsVerifyError,
     lines,
   };
 }

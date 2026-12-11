@@ -563,6 +563,9 @@ import {
   DEMO_STREAM_DIGEST_KEY_ID,
   DEMO_STREAM_DIGEST_LEGACY_DIGEST,
   DEMO_STREAM_DIGEST_NONCE,
+  DEMO_ASYNC_OR_THROW_RESOLVER_KEY_IDS,
+  DEMO_ASYNC_OR_THROW_TAMPERED_CODE,
+  DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS,
   DEMO_REPLAY_CACHE_MAX_ENTRIES,
   DEMO_REPLAY_CACHE_TTL_SEC,
   DEMO_MAX_AGE_BOUNDARY_AT_SEC,
@@ -15971,8 +15974,9 @@ test("demo async verified fetch handler segment rotates the keyid through create
   );
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, asyncHandlerIdx + 8);
-  // Signature-Agent (5 lines) + blank + streaming digest (5) close it.
-  assert.equal(agentIdx + 11, lines.length);
+  // Signature-Agent (5) + blank + streaming digest (5) + blank +
+  // async or-throw (5) close it.
+  assert.equal(agentIdx + 17, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16312,8 +16316,9 @@ test("demo async verified handler segment rotates the keyid through createVerifi
   );
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, headerIdx + 8);
-  // Signature-Agent (5 lines) + blank + streaming digest (5) close it.
-  assert.equal(agentIdx + 11, lines.length);
+  // Signature-Agent (5) + blank + streaming digest (5) + blank +
+  // async or-throw (5) close it.
+  assert.equal(agentIdx + 17, lines.length);
 });
 
 test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16351,8 +16356,9 @@ test("demo async verified handler segment lines print the rotation and the refus
   );
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, headerIdx + 8);
-  // Signature-Agent (5 lines) + blank + streaming digest (5) close it.
-  assert.equal(agentIdx + 11, lines.length);
+  // Signature-Agent (5) + blank + streaming digest (5) + blank +
+  // async or-throw (5) close it.
+  assert.equal(agentIdx + 17, lines.length);
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -16712,13 +16718,14 @@ test("demo streaming-digest segment hashes three chunks byte-identically to the 
   assert.equal(streamDigestVerification.ok, true);
   assert.equal(streamDigestVerification.keyId, DEMO_STREAM_DIGEST_KEY_ID);
 
-  // The segment closes the demo, right after Signature-Agent.
+  // The segment follows Signature-Agent; the async or-throw
+  // segment closes the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Streaming digest:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(lines[headerIdx + 5], "");
 });
 
 test("demo streaming-digest segment lines print both digests and the equivalence — byte-identical across runs", async () => {
@@ -16735,13 +16742,123 @@ test("demo streaming-digest segment lines print both digests and the equivalence
     `digestStream (sha-256): ${DEMO_STREAM_DIGEST_LEGACY_DIGEST} — byte-identical to digest over the whole body: true`,
     `Verification: OK (label sig1, keyid="${DEMO_STREAM_DIGEST_KEY_ID}") — the signer emitted exactly the streamed digest as its content-digest header`,
   ]);
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(lines[headerIdx + 5], "");
 
   // Deterministic double run: only pinned digests and verdicts are
   // printed — never signature bytes.
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
     l.startsWith("Streaming digest:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 5),
+    lines.slice(headerIdx, headerIdx + 5),
+  );
+});
+
+test("demo async or-throw segment resolves keys asynchronously and throws named codes on tamper", async () => {
+  const {
+    lines,
+    asyncOrThrowVerification,
+    asyncOrThrowResolverKeyIds,
+    asyncOrThrowTamperedError,
+    asyncOrThrowTamperedIsVerifyError,
+    asyncOrThrowResponseVerification,
+    asyncOrThrowResponseResolverKeyIds,
+    asyncOrThrowResponseTamperedError,
+    asyncOrThrowResponseTamperedIsVerifyError,
+  } = await runDemo();
+
+  // Pinned segment constants.
+  assert.deepEqual(DEMO_ASYNC_OR_THROW_RESOLVER_KEY_IDS, [
+    "demo-key-1",
+    "gateway-key-1",
+  ]);
+  assert.equal(DEMO_ASYNC_OR_THROW_TAMPERED_CODE, "BODY_DIGEST_MISMATCH");
+  assert.deepEqual(DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS, [
+    "demo-add-response-sig-merchant-1",
+  ]);
+
+  // Both labels verify through the async resolver, asked in
+  // wire order; the tampered body throws the first label's
+  // VerifyError with both failures attached.
+  assert.deepEqual(
+    asyncOrThrowVerification.map((r) => [r.label, r.ok, r.keyId, r.alg]),
+    [
+      ["sig1", true, DEMO_KEY_ID, "ed25519"],
+      ["gateway", true, DEMO_GATEWAY_KEY_ID, "hmac-sha256"],
+    ],
+  );
+  assert.deepEqual(
+    asyncOrThrowResolverKeyIds,
+    DEMO_ASYNC_OR_THROW_RESOLVER_KEY_IDS,
+  );
+  assert.equal(asyncOrThrowTamperedIsVerifyError, true);
+  assert.equal(asyncOrThrowTamperedError.code, DEMO_ASYNC_OR_THROW_TAMPERED_CODE);
+  assert.equal(asyncOrThrowTamperedError.label, "sig1");
+  assert.deepEqual(
+    asyncOrThrowTamperedError.verifyResults?.map((r) => [
+      r.label,
+      r.ok,
+      r.code,
+    ]),
+    [
+      ["sig1", false, "BODY_DIGEST_MISMATCH"],
+      ["gateway", false, "BODY_DIGEST_MISMATCH"],
+    ],
+  );
+
+  // The response side returns the merchant identity through
+  // its async resolver; the status flip throws SIGNATURE_MISMATCH.
+  assert.equal(
+    asyncOrThrowResponseVerification.label,
+    DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
+  );
+  assert.equal(asyncOrThrowResponseVerification.alg, "ed25519");
+  assert.deepEqual(
+    asyncOrThrowResponseResolverKeyIds,
+    DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS,
+  );
+  assert.equal(asyncOrThrowResponseTamperedIsVerifyError, true);
+  assert.equal(
+    asyncOrThrowResponseTamperedError.code,
+    DEMO_GATEWAY_RESPONSE_TAMPER_CODE,
+  );
+  assert.equal(
+    asyncOrThrowResponseTamperedError.label,
+    DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
+  );
+
+  // The segment closes the demo, right after streaming digest.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Async or-throw verification:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.equal(headerIdx + 5, lines.length);
+});
+
+test("demo async or-throw segment lines print labels, resolver order, and thrown codes — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Async or-throw verification:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), [
+    "Async or-throw verification: verifyAllLabelsOrThrowAsync and verifyResponseOrThrowAsync are the exception-flow entry points an async server middleware actually calls — keys resolve through an async keyResolver (a JWKS fetch or database lookup in production), success returns the per-label results or the verified identity, and the first failure throws a VerifyError carrying its stable code instead of a result object to inspect",
+    "verifyAllLabelsOrThrowAsync on the dual-signed request: OK (labels sig1, gateway) — the async resolver was asked for demo-key-1, gateway-key-1 in wire order",
+    "Tampered body under verifyAllLabelsOrThrowAsync: threw VerifyError (code BODY_DIGEST_MISMATCH, label sig1) with both labels failing in the attached verifyResults — the first failure does not hide the gateway one",
+    `verifyResponseOrThrowAsync on the dual-signed response: OK (label merchant, keyid="${DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS[0]}", alg="ed25519", nonce="demo-add-response-sig-merchant-nonce-1") — resolved through the async resolver`,
+    "Status flipped 200 -> 500 under verifyResponseOrThrowAsync: threw VerifyError (code SIGNATURE_MISMATCH, label merchant)",
+  ]);
+  assert.equal(headerIdx + 5, lines.length);
+
+  // Deterministic double run: only pinned labels, keyids, and
+  // codes are printed — never signature bytes.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Async or-throw verification:"),
   );
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 5),
