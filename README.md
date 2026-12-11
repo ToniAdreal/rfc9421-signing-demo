@@ -2288,6 +2288,23 @@ resolver — bound its latency in the resolver's own layer (see the
 async-verification section). Without `verifyAsync`, the sync behavior
 above is unchanged.
 
+The verified-fetch type surface, for callers wiring the options
+without reading the source (every type below is exported from the
+package entry point):
+
+| Type | Key fields | Purpose |
+| --- | --- | --- |
+| `VerifiedFetchOptions` | `sign`, `verify` (both required); `fetchImpl?`, `timeoutMs?`, `maxBodyBytes?`, `responseBody?`, `redirect?`, `allowCrossOriginRedirect?`, `maxRedirects?` | The third argument to `verifiedFetch`: what to sign with, how to verify the response, and the transport bounds around the call. |
+| `VerifiedFetchSignOptions` | Alias of `SignOptions`: `key` and `alg` required; `keyId?`, `created?`, `expires?`, `expiresInSec?`, `label?`, `nonce?`, `autoNonce?`, `tag?`, `signatureAgent?`, `coveredComponents?`, `contentDigestAlg?`, `structuredFieldTypes?` | Signing options for the outgoing request, passed to `signRequest` unchanged. |
+| `VerifiedFetchVerifyOptions` | `VerifyResponseOptions` minus `request`, plus `verifyAllLabels?` and `verifyAsync?` (each also minus `request`; `verifyAsync` may nest its own `verifyAllLabels`) | Verification options for the response; the helper supplies the request it just signed, so callers never pass one. |
+| `VerifiedFetchInit` | `method?` (default `"GET"`), `headers?`, `body?` (`string \| Buffer \| Uint8Array`), `signal?` | The request `verifiedFetch` builds and signs; there is deliberately no `redirect` field here — the policy lives on `opts.redirect`. |
+| `VerifiedFetchRedirect` | `"follow" \| "error" \| "manual"` | The redirect policy forwarded to the fetch implementation; `"error"` is the default on `opts.redirect`. |
+| `VerifiedFetchFn` | `(url, { method, headers, body?, signal?, redirect? }) => Promise<VerifiedFetchResponse>` | The fetch implementation `verifiedFetch` calls; defaults to the global `fetch`, inject a double to test without a network. |
+| `VerifiedFetchResponse` | Extends `FetchResponseLike`: `status: number` (required here), `headers` as `[name, value]` pairs, `arrayBuffer()`, `url?`, `body?: Response["body"]` | The `fetch()` `Response` fields the helper actually reads; a real `Response` satisfies it, and so does a plain test double. |
+| `VerifiedFetchResult<Body = string>` | `response`, `finalUrl`, `body: Body`, `verifyResult`, `verifyResults?` (multi-label mode only) | What a successful call returns; `Body` is `string` in text mode and `Buffer` with `responseBody: "bytes"`, and `response`'s body stream is already consumed — read `body`. |
+| `VerifiedFetchHandler` | `(req: Request, result: VerifyResult) => Response \| Promise<Response>` | The business handler `createVerifiedFetchHandler` / `createVerifiedFetchHandlerAsync` call after verification; the `Request` body was already read for verification, so it cannot be re-read. |
+| `CreateVerifiedFetchHandlerOptions` | `maxBodyBytes?`, `signResponse?`, `signResponses?`, `verifyAllLabels?` (`VerifyAllOptions` minus `label`) | Handler-wrapper options: body cap, opt-in response signing (single- or multi-label, mutually exclusive), and multi-label verification. `CreateVerifiedFetchHandlerOptionsAsync` is the same shape with the async `verifyAllLabels`. |
+
 Signing responses directly, without assembling a `RequestLike` —
 `signResponse` / `verifyResponse` (thin wrappers, zero new
 cryptography):
