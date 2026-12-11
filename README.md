@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3458 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3468 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3465,7 +3465,7 @@ compatibility is still untested. What has been checked are the RFC's
 own published example vectors (below) — a narrower claim than
 third-party interop. Interop reports and issues are welcome.
 
-`Signature-Agent` is not RFC 9421 proper: it comes from the IETF Web Bot Auth draft ([draft-ietf-webbotauth-httpsig-protocol](https://webbotauth.github.io/draft-ietf-webbotauth-httpsig-protocol/)), and this library implements the draft's current (-01) semantics — dictionary members must not carry parameters (a parameterized member is ignored, not rejected), and a member is attributed only when the signature covers the field as this label's agent member. The draft's directory/JWKS fetching is deliberately not implemented: the library never fetches the URI itself, it only reports it. A verifier that knows which directory it trusts can pin it with `VerifyOptions.expectedSignatureAgent`: after the cryptographic check, the attributed member must equal the pinned `https` URI, or verification fails with `SIGNATURE_AGENT_MISMATCH` — a missing member, and a member the signature never bound as this label's agent member, fail the pin too, since an unattributed member is not the signer's claim. The pin is global in `verifyAllLabels` (no per-label map yet) and is inherited by the response side.
+`Signature-Agent` is not RFC 9421 proper: it comes from the IETF Web Bot Auth draft ([draft-ietf-webbotauth-httpsig-protocol](https://webbotauth.github.io/draft-ietf-webbotauth-httpsig-protocol/)), and this library implements the draft's current (-01) semantics — dictionary members must not carry parameters (a parameterized member is ignored, not rejected), and a member is attributed only when the signature covers the field as this label's agent member. The draft's directory/JWKS fetching is deliberately not implemented: the library never fetches the URI itself, it only reports it. A verifier that knows which directory it trusts can pin it with `VerifyOptions.expectedSignatureAgent`: after the cryptographic check, the attributed member must equal the pinned `https` URI, or verification fails with `SIGNATURE_AGENT_MISMATCH` — a missing member, and a member the signature never bound as this label's agent member, fail the pin too, since an unattributed member is not the signer's claim. In `verifyAllLabels` the pin applies to every label unless overridden per label via `VerifyAllOptions.expectedSignatureAgentByLabel` (label→agent-directory URI, for multi-party signatures whose labels publish keys under different directories; a label absent from the map falls back to the global pin, and each map value must itself be an absolute `https` URI or it is a configuration error thrown before any header is read), and both forms are inherited by the response side.
 
 What *has* been verified beyond the sign→verify round-trip tests:
 
@@ -7110,7 +7110,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3458 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3468 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

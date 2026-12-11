@@ -1427,6 +1427,20 @@ export function addResponseSignature(
     out["content-digest"] === undefined
   )
     out["content-digest"] = fresh.headers["content-digest"];
+  // The appended signature's `Signature-Agent` member (if any)
+  // replaces the original header wholesale: `fresh` carries the merged
+  // dictionary (both labels' members), while `out` still holds the
+  // first label's member alone. Any differently-cased twin is dropped
+  // first, so the record never carries two keys for one field. When
+  // the appended label carries no member, the original header stands
+  // untouched. (Mirrors `addSignature`; without this the appended
+  // label covered a `signature-agent;key="<label>"` member that was
+  // never emitted, so its own signature could not verify.)
+  if (fresh.headers["signature-agent"] !== undefined) {
+    for (const k of Object.keys(out))
+      if (k.toLowerCase() === "signature-agent") delete out[k];
+    out["signature-agent"] = fresh.headers["signature-agent"];
+  }
 
   return {
     status: signedRes.status,

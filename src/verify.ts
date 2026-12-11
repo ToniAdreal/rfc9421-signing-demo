@@ -396,7 +396,8 @@ export interface VerifyOptions {
    * configuration `Error`, thrown before any header is read.
    * Defaults to unset: no check is made (backwards compatible).
    * In `verifyAllLabels` the same expectation applies to every
-   * label (there is no per-label map for this pin yet).
+   * label, unless overridden per label via
+   * `VerifyAllOptions.expectedSignatureAgentByLabel`.
    */
   expectedSignatureAgent?: string;
   /**
@@ -1329,6 +1330,7 @@ export const VERIFY_ALL_OPTION_KEYS: readonly string[] = [
   "keys",
   "expectedKeyIds",
   "expectedTags",
+  "expectedSignatureAgentByLabel",
   "keyResolvers",
   "candidateKeysByLabel",
   "maxSignatureAgeSecByLabel",
@@ -3287,6 +3289,20 @@ export interface VerifyAllOptions extends Omit<VerifyOptions, "label"> {
    */
   expectedTags?: Record<string, string>;
   /**
+   * Per-label `Signature-Agent` pinning for multi-party signatures:
+   * maps a signature label to the agent-directory `https` URI that
+   * label is expected to attribute (identity defense when the
+   * merchant and the gateway publish their keys under different
+   * agent directories). A label absent from the map falls back to
+   * the global `expectedSignatureAgent` (unset means no check for
+   * it). Each value must be an absolute `https` URI — validated
+   * with the same rule as the global pin, before any header is
+   * read; anything else is a caller configuration error (throw).
+   * The response side inherits the map through
+   * `VerifyAllResponseOptions`.
+   */
+  expectedSignatureAgentByLabel?: Record<string, string>;
+  /**
    * Per-label `keyid`→key resolvers for multi-party signatures (e.g.
    * the merchant's and the gateway's `keyid`s living in separate
    * keystores): maps a signature label to its own
@@ -3690,6 +3706,31 @@ function assertExpectedTags(
   }
 }
 
+/**
+ * Validate the per-label `Signature-Agent` pinning map. Each value
+ * is held to the global pin's rule (an absolute `https` URI, via
+ * `assertExpectedSignatureAgent`'s check): a value that is not one
+ * can never match an attributed member, so it is a caller
+ * configuration error, not a verification failure, and it throws
+ * before any header is read — exactly like the global pin.
+ */
+function assertExpectedSignatureAgentByLabel(
+  map: Record<string, string> | undefined,
+  caller: "verifyAllLabels" | "verifyAllLabelsAsync",
+): void {
+  if (map === undefined) return;
+  if (typeof map !== "object" || map === null || Array.isArray(map))
+    throw new Error(
+      `${caller}: \`expectedSignatureAgentByLabel\` must be a label→agent-URI object`,
+    );
+  for (const [label, agent] of Object.entries(map)) {
+    if (typeof agent !== "string" || !isHttpsUri(agent))
+      throw new Error(
+        `${caller}: \`expectedSignatureAgentByLabel["${label}"]\` must be an absolute https URI, got ${typeof agent === "string" ? JSON.stringify(agent) : agent === null ? "null" : typeof agent}`,
+      );
+  }
+}
+
 function assertKeyResolvers(
   map: Record<string, (keyId: string) => KeyObject | undefined> | undefined,
 ): void {
@@ -4072,6 +4113,7 @@ export function verifyAllLabels(
   assertObjectParam("verifyAllLabels", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_ALL_OPTION_KEYS, "verifyAllLabels");
   assertExpectedSignatureAgent(opts.expectedSignatureAgent, "verifyAllLabels");
+  assertExpectedSignatureAgentByLabel(opts.expectedSignatureAgentByLabel, "verifyAllLabels");
   // `requiredLabels` is validated first, before the unsigned-request
   // early return below: a misconfigured policy must throw even for an
   // unsigned request, and an unsigned request with required labels
@@ -4179,6 +4221,13 @@ export function verifyAllLabels(
     // against its own application protocol; every other label falls back
     // to the global `expectedTag` (unset means no pinning for it).
     const expectedTag = opts.expectedTags?.[label] ?? opts.expectedTag;
+    // Per-label agent pinning: a label pinned in
+    // `expectedSignatureAgentByLabel` is checked against its own
+    // agent directory; every other label falls back to the global
+    // `expectedSignatureAgent` (unset means no pinning for it).
+    const expectedSignatureAgent =
+      opts.expectedSignatureAgentByLabel?.[label] ??
+      opts.expectedSignatureAgent;
     // Per-label freshness window: a label pinned in
     // `maxSignatureAgeSecByLabel` is checked against its own window;
     // every other label falls back to the global `maxSignatureAgeSec`
@@ -4307,6 +4356,7 @@ export function verifyAllLabels(
       ...(keyResolver !== undefined ? { keyResolver } : {}),
       ...(expectedKeyId !== undefined ? { expectedKeyId } : {}),
       ...(expectedTag !== undefined ? { expectedTag } : {}),
+      ...(expectedSignatureAgent !== undefined ? { expectedSignatureAgent } : {}),
       ...(candidateKeys !== undefined ? { candidateKeys } : {}),
       ...(maxSignatureAgeSec !== undefined ? { maxSignatureAgeSec } : {}),
       ...(maxSignatureInputLength !== undefined ? { maxSignatureInputLength } : {}),
@@ -4437,6 +4487,7 @@ export async function verifyAllLabelsAsync(
   assertObjectParam("verifyAllLabelsAsync", "opts", opts);
   assertNoUnknownOptions(opts, VERIFY_ALL_OPTION_KEYS, "verifyAllLabelsAsync");
   assertExpectedSignatureAgent(opts.expectedSignatureAgent, "verifyAllLabelsAsync");
+  assertExpectedSignatureAgentByLabel(opts.expectedSignatureAgentByLabel, "verifyAllLabelsAsync");
   // `requiredLabels` is validated first, before the unsigned-request
   // early return below: a misconfigured policy must throw even for an
   // unsigned request, and an unsigned request with required labels
@@ -4551,6 +4602,13 @@ export async function verifyAllLabelsAsync(
     // against its own application protocol; every other label falls back
     // to the global `expectedTag` (unset means no pinning for it).
     const expectedTag = opts.expectedTags?.[label] ?? opts.expectedTag;
+    // Per-label agent pinning: a label pinned in
+    // `expectedSignatureAgentByLabel` is checked against its own
+    // agent directory; every other label falls back to the global
+    // `expectedSignatureAgent` (unset means no pinning for it).
+    const expectedSignatureAgent =
+      opts.expectedSignatureAgentByLabel?.[label] ??
+      opts.expectedSignatureAgent;
     // Per-label freshness window: a label pinned in
     // `maxSignatureAgeSecByLabel` is checked against its own window;
     // every other label falls back to the global `maxSignatureAgeSec`
@@ -4680,6 +4738,7 @@ export async function verifyAllLabelsAsync(
       ...(keyResolver !== undefined ? { keyResolver } : {}),
       ...(expectedKeyId !== undefined ? { expectedKeyId } : {}),
       ...(expectedTag !== undefined ? { expectedTag } : {}),
+      ...(expectedSignatureAgent !== undefined ? { expectedSignatureAgent } : {}),
       ...(candidateKeys !== undefined ? { candidateKeys } : {}),
       ...(maxSignatureAgeSec !== undefined ? { maxSignatureAgeSec } : {}),
       ...(maxSignatureInputLength !== undefined ? { maxSignatureInputLength } : {}),
