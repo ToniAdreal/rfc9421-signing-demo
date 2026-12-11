@@ -1226,7 +1226,14 @@
  * `Uint8Array` forms of the same 31-byte fixture body, each
  * pinned to the same hand-written hex, with the invalid-shape
  * rejections, empty body, non-ASCII UTF-8 and copy
- * independence asserted outside timing).
+ * independence asserted outside timing), plus the option
+ * guards every entry point runs before any other validation
+ * (`assertNoUnknownOptions` over a fixed sign-side and
+ * verify-side option set against their allowlists, and
+ * `assertCoveredComponentsShape` over fixed request/response
+ * covered lists, with the typo-option, malformed-covered,
+ * duplicate-coverage and label-shape rejections asserted
+ * outside timing).
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -1249,7 +1256,11 @@ import {
   addSignature,
   algMatchesKeyShape,
   assertContentDigestAlg,
+  assertCoveredComponentsShape,
   assertHmacSecretLength,
+  assertLabelShape,
+  assertNoDuplicateCoveredComponents,
+  assertNoUnknownOptions,
   assertRsaModulusLength,
   bodyToBuffer,
   buildJwksDocument,
@@ -1315,6 +1326,8 @@ import {
   parseSignatureField,
   parseSignatureInput,
   ReplayCache,
+  SIGN_OPTION_KEYS,
+  VERIFY_OPTION_KEYS,
   resolveComponent,
   secretKey,
   serializeDictionaryMemberValue,
@@ -28074,6 +28087,252 @@ function benchmarkBodyToBuffer(): number {
   }, ITERATIONS);
 }
 
+/**
+ * Fixed legal option sets for the `assertNoUnknownOptions`
+ * path: a sign-side set (8 keys) and a verify-side set
+ * (10 keys), each checked against the same allowlist the
+ * real entry points pass (`SIGN_OPTION_KEYS` /
+ * `VERIFY_OPTION_KEYS`). Values are inert placeholders —
+ * the guard reads only own enumerable keys, never values —
+ * so the row prices exactly the fail-closed key scan every
+ * sign/verify entry point pays before any other validation.
+ */
+const GUARD_SIGN_OPTS = {
+  keyId: "bench-key",
+  alg: "ed25519",
+  key: null,
+  created: 1735689600,
+  expiresInSec: 300,
+  label: "sig1",
+  nonce: "bench-nonce",
+  coveredComponents: ["@method", "@authority", "@path", "content-digest"],
+};
+const GUARD_VERIFY_OPTS = {
+  key: null,
+  label: "sig1",
+  clockSkewToleranceSec: 60,
+  requireCreated: true,
+  requireExpires: true,
+  requireNonce: true,
+  maxSignatureAgeSec: 300,
+  expectedKeyId: "bench-key",
+  allowedAlgs: ["ed25519"],
+  requiredComponents: ["@method", "content-digest"],
+};
+
+function assertUnknownOptionGuardsPass(label: string): void {
+  try {
+    assertNoUnknownOptions(GUARD_SIGN_OPTS, SIGN_OPTION_KEYS, "signRequest");
+    assertNoUnknownOptions(GUARD_VERIFY_OPTS, VERIFY_OPTION_KEYS, "verifyRequest");
+  } catch (e) {
+    throw new Error(
+      `benchmark self-check failed (${label}): assertNoUnknownOptions rejected a legal option set: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the
+ * `assertNoUnknownOptions` fixture: a misspelled safety
+ * option on either side is rejected with the pinned named
+ * error (the fail-closed half — a typo must never silently
+ * disable the check the caller meant to enable), while an
+ * empty option set and a known key set to `undefined` both
+ * pass. Kept outside timing — the measured steady state is
+ * the two successful scans only.
+ */
+function assertUnknownOptionRejections(): void {
+  const cases: ReadonlyArray<{
+    opts: object;
+    allowed: readonly string[];
+    caller: string;
+    expectedError: string;
+  }> = [
+    {
+      opts: { keyId: "bench-key", requireNonces: true },
+      allowed: SIGN_OPTION_KEYS,
+      caller: "signRequest",
+      expectedError: 'invalid signRequest options: unknown option "requireNonces"',
+    },
+    {
+      opts: { key: null, maxSignatureAge: 300 },
+      allowed: VERIFY_OPTION_KEYS,
+      caller: "verifyRequest",
+      expectedError: 'invalid verifyRequest options: unknown option "maxSignatureAge"',
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      assertNoUnknownOptions(entry.opts, entry.allowed, entry.caller);
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): assertNoUnknownOptions(${entry.caller}) gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+  assertNoUnknownOptions({}, SIGN_OPTION_KEYS, "signRequest");
+  assertNoUnknownOptions({ label: undefined }, VERIFY_OPTION_KEYS, "verifyRequest");
+}
+
+/**
+ * `assertNoUnknownOptions` steady state: one measured call
+ * is one pass over both fixed option sets (8 sign-side keys
+ * + 10 verify-side keys, 2 guard scans per op) — the
+ * fail-closed unknown-option check every sign/verify entry
+ * point runs first, isolated here so its cost is visible
+ * apart from the end-to-end rows that bundle it with
+ * cryptography, and so the option surface can grow against
+ * a measured baseline. Self-checks: both legal sets plus
+ * the typo rejections are asserted exhaustively outside
+ * timing first, and the measured loop re-runs both scans on
+ * every pass (a fixture key typo would throw and fail the
+ * bench). Zero network, zero randomness, no wall-clock
+ * assertions.
+ */
+function benchmarkAssertNoUnknownOptions(): number {
+  assertUnknownOptionGuardsPass("outside timing");
+  assertUnknownOptionRejections();
+  return measure(() => {
+    assertUnknownOptionGuardsPass("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Fixed legal covered lists for the
+ * `assertCoveredComponentsShape` path: the bench fixture's
+ * request coverage and a response coverage carrying
+ * `@status`, each checked under its own entry-point name —
+ * the shape scan `signRequest` / `signResponse` pay before
+ * the signature base is built.
+ */
+const GUARD_REQUEST_COVERED = [
+  "@method",
+  "@authority",
+  "@path",
+  "content-digest",
+];
+const GUARD_RESPONSE_COVERED = ["@status", "content-type", "content-digest"];
+
+function assertCoveredShapeGuardsPass(label: string): void {
+  try {
+    assertCoveredComponentsShape("signRequest", GUARD_REQUEST_COVERED);
+    assertCoveredComponentsShape("signResponse", GUARD_RESPONSE_COVERED);
+  } catch (e) {
+    throw new Error(
+      `benchmark self-check failed (${label}): assertCoveredComponentsShape rejected a legal covered list: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the covered-list
+ * guards: a non-array list, an empty entry and a non-string
+ * entry are named configuration errors under the caller's
+ * own name; the sibling duplicate guard rejects a repeated
+ * component (including the quoted/upper-cased spelling that
+ * collapses onto the same identity) while distinct
+ * parameterized forms pass; and the label guard accepts a
+ * token label while rejecting one with a space. Kept
+ * outside timing — the measured steady state is the two
+ * successful shape scans only.
+ */
+function assertCoveredShapeRejections(): void {
+  const cases: ReadonlyArray<{
+    caller: "signRequest" | "signResponse";
+    covered: unknown;
+    expectedError: string;
+  }> = [
+    {
+      caller: "signRequest",
+      covered: "@method",
+      expectedError:
+        'signRequest: "coveredComponents" must be an array of component identifiers',
+    },
+    {
+      caller: "signRequest",
+      covered: ["@method", ""],
+      expectedError:
+        "signRequest: coveredComponents[1] must be a non-empty string, got string",
+    },
+    {
+      caller: "signResponse",
+      covered: ["@status", 42],
+      expectedError:
+        "signResponse: coveredComponents[1] must be a non-empty string, got number",
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      assertCoveredComponentsShape(entry.caller, entry.covered);
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): assertCoveredComponentsShape(${entry.caller}) gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+  let dupMessage: string | null = null;
+  try {
+    assertNoDuplicateCoveredComponents("signRequest", ["@method", '"@METHOD"']);
+  } catch (e) {
+    dupMessage = e instanceof Error ? e.message : String(e);
+  }
+  const dupExpected =
+    'signRequest: coveredComponents must not repeat a component, got "\\"@METHOD\\"" twice';
+  if (dupMessage !== dupExpected)
+    throw new Error(
+      `benchmark self-check failed (outside timing): assertNoDuplicateCoveredComponents gave ${JSON.stringify(dupMessage)} ` +
+        `(expected throw ${JSON.stringify(dupExpected)})`,
+    );
+  assertNoDuplicateCoveredComponents("signRequest", [
+    "@method",
+    "@method;req",
+    "content-digest",
+  ]);
+  assertLabelShape("merchant-1");
+  let labelMessage: string | null = null;
+  try {
+    assertLabelShape("sig 1");
+  } catch (e) {
+    labelMessage = e instanceof Error ? e.message : String(e);
+  }
+  const labelExpected =
+    'signRequest: "label" must be an RFC 9421 token (start with a letter, then letters, digits, or one of !#$%&\'*+-.^_`|~ — no commas, spaces, colons, or slashes), got "sig 1"';
+  if (labelMessage !== labelExpected)
+    throw new Error(
+      `benchmark self-check failed (outside timing): assertLabelShape gave ${JSON.stringify(labelMessage)} ` +
+        `(expected throw ${JSON.stringify(labelExpected)})`,
+    );
+}
+
+/**
+ * `assertCoveredComponentsShape` steady state: one measured
+ * call is one pass over both fixed covered lists (4 request
+ * entries + 3 response entries, 2 shape scans per op) — the
+ * guard every sign entry point pays before building the
+ * signature base, isolated here apart from the
+ * `coveredComponentKey` row that prices the duplicate
+ * check's per-entry identity derivation. Self-checks: both
+ * legal lists plus the malformed/duplicate/label rejections
+ * are asserted exhaustively outside timing first, and the
+ * measured loop re-runs both scans on every pass. Zero
+ * network, zero randomness, no wall-clock assertions.
+ */
+function benchmarkAssertCoveredComponentsShape(): number {
+  assertCoveredShapeGuardsPass("outside timing");
+  assertCoveredShapeRejections();
+  return measure(() => {
+    assertCoveredShapeGuardsPass("measured pass");
+  }, ITERATIONS);
+}
+
 function fmt(ops: number): string {
   const s = ops >= 1000 ? ops.toLocaleString("en-US", { maximumFractionDigits: 0 }) : ops.toFixed(1);
   const perOpUs = (1e6 / ops).toFixed(2);
@@ -29048,6 +29307,16 @@ results.push({
   alg: "bodyToBuffer (3 forms)",
   op: "convert",
   ops: benchmarkBodyToBuffer(),
+});
+results.push({
+  alg: "assertNoUnknownOptions (2 sets)",
+  op: "guard",
+  ops: benchmarkAssertNoUnknownOptions(),
+});
+results.push({
+  alg: "assertCoveredComponentsShape (2 lists)",
+  op: "guard",
+  ops: benchmarkAssertCoveredComponentsShape(),
 });
 
 console.log("alg                                    op      throughput");
