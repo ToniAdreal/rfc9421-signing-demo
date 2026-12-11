@@ -3279,6 +3279,38 @@ throws before any other validation runs, so a misspelled safety option
 (for example `requireNonces` for `requireNonce`) can never be silently
 ignored.
 
+## Key generation
+
+Every key-material generator exported from the package entry point. The
+asymmetric generators take no arguments and return
+`{ publicKey, privateKey }` as `node:crypto` `KeyObject`s; the `alg`
+column is the RFC 9421 signature-algorithm value the pair is minted for,
+and the JWK column is the shape the matching public-key exporter emits
+(the private exporter adds the private members).
+
+| Generator | Key material | `alg` | Public JWK |
+| --- | --- | --- | --- |
+| `generateEd25519KeyPair()` | Ed25519 | `ed25519` | `exportPublicKeyJwk` → `{ kty: "OKP", crv: "Ed25519", x }` |
+| `generateP256KeyPair()` | NIST P-256 (secp256r1) | `ecdsa-p256-sha256` | `exportPublicKeyJwkP256` → `{ kty: "EC", crv: "P-256", x, y }` |
+| `generateP384KeyPair()` | NIST P-384 (secp384r1) | `ecdsa-p384-sha384` | `exportPublicKeyJwkP384` → `{ kty: "EC", crv: "P-384", x, y }` |
+| `generateP521KeyPair()` | NIST P-521 (secp521r1) | `ecdsa-p521-sha512` | `exportPublicKeyJwkP521` → `{ kty: "EC", crv: "P-521", x, y }` |
+| `generateRsaPssKeyPair()` | RSA, 2048-bit modulus | `rsa-pss-sha512` | `exportPublicKeyJwkRsa` → `{ kty: "RSA", n, e }` |
+| `generateRsaV15KeyPair()` | RSA, 2048-bit modulus | `rsa-v1_5-sha256` | `exportPublicKeyJwkRsa` → `{ kty: "RSA", n, e }` |
+| `generateHmacSecret(alg?, bytes?)` | Random shared secret (`Buffer`) | `hmac-sha256` (default) or `hmac-sha512` | `exportSymmetricKeyJwk` → `{ kty: "oct", k }` (secret material) |
+
+The two RSA generators mint identical plain RSA key material: one RSA
+key can serve both `rsa-pss-sha512` and `rsa-v1_5-sha256`, because
+padding and hash are chosen per signature by the `alg` parameter, never
+by the key — and the shared JWK carries no `alg`, so the two are
+distinguished solely by the `alg` in `signature-input`. 2048 bits is
+the enforced floor (`MIN_RSA_MODULUS_BITS`); production deployments
+should prefer 3072 bits or more, and prefer `rsa-pss-sha512` or
+`ed25519` over the legacy v1.5 padding for new deployments.
+`generateHmacSecret` defaults to the per-algorithm length floor (32
+bytes for `hmac-sha256`, 64 for `hmac-sha512`) and refuses an explicit
+length below it; wrap the returned `Buffer` with `secretKey()` before
+signing or verifying.
+
 ## FAQ (honest)
 
 - **Can I use this in production?**
