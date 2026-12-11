@@ -557,6 +557,12 @@ import {
   DEMO_SIGNATURE_AGENT_TAMPER_CODE,
   DEMO_SIGNATURE_AGENT_TAMPERED_URI,
   DEMO_SIGNATURE_AGENT_URI,
+  DEMO_STREAM_DIGEST_BODY,
+  DEMO_STREAM_DIGEST_CHUNKS,
+  DEMO_STREAM_DIGEST_CONTENT_DIGEST,
+  DEMO_STREAM_DIGEST_KEY_ID,
+  DEMO_STREAM_DIGEST_LEGACY_DIGEST,
+  DEMO_STREAM_DIGEST_NONCE,
   DEMO_REPLAY_CACHE_MAX_ENTRIES,
   DEMO_REPLAY_CACHE_TTL_SEC,
   DEMO_MAX_AGE_BOUNDARY_AT_SEC,
@@ -15949,8 +15955,8 @@ test("demo async verified fetch handler segment rotates the keyid through create
   );
 
   // The segment is followed by the async verified-handler segment,
-  // which is itself followed by the Signature-Agent segment that
-  // now closes the demo.
+  // which is itself followed by the Signature-Agent segment and
+  // the streaming-digest segment that now closes the demo.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Asynchronous verified fetch handler:"),
   );
@@ -15965,7 +15971,8 @@ test("demo async verified fetch handler segment rotates the keyid through create
   );
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, asyncHandlerIdx + 8);
-  assert.equal(agentIdx + 5, lines.length);
+  // Signature-Agent (5 lines) + blank + streaming digest (5) close it.
+  assert.equal(agentIdx + 11, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16294,8 +16301,8 @@ test("demo async verified handler segment rotates the keyid through createVerifi
     DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED,
   );
 
-  // The segment is followed by the Signature-Agent segment, which
-  // now closes the demo.
+  // The segment is followed by the Signature-Agent segment and
+  // the streaming-digest segment that now closes the demo.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Asynchronous verified handler:"),
   );
@@ -16305,7 +16312,8 @@ test("demo async verified handler segment rotates the keyid through createVerifi
   );
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, headerIdx + 8);
-  assert.equal(agentIdx + 5, lines.length);
+  // Signature-Agent (5 lines) + blank + streaming digest (5) close it.
+  assert.equal(agentIdx + 11, lines.length);
 });
 
 test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16343,7 +16351,8 @@ test("demo async verified handler segment lines print the rotation and the refus
   );
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, headerIdx + 8);
-  assert.equal(agentIdx + 5, lines.length);
+  // Signature-Agent (5 lines) + blank + streaming digest (5) close it.
+  assert.equal(agentIdx + 11, lines.length);
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -16613,13 +16622,13 @@ test("demo Signature-Agent segment emits and covers the agent member, echoes it 
   );
   assert.equal(signatureAgentHttpError, DEMO_SIGNATURE_AGENT_HTTP_ERROR);
 
-  // The segment closes the demo.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Signature-Agent:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 5, lines.length);
+  // The streaming-digest segment follows it.
+  assert.equal(lines[headerIdx + 5], "");
 });
 
 test("demo Signature-Agent segment lines print the header, echo, and refusals — byte-identical across runs", async () => {
@@ -16636,13 +16645,103 @@ test("demo Signature-Agent segment lines print the header, echo, and refusals �
     `Tampered Signature-Agent URI (${DEMO_SIGNATURE_AGENT_TAMPERED_URI}): FAILED (code SIGNATURE_MISMATCH: signature mismatch) — the covered member cannot be swapped`,
     `Non-https Signature-Agent URI refused on the sign side: ${DEMO_SIGNATURE_AGENT_HTTP_ERROR}`,
   ]);
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(lines[headerIdx + 5], "");
 
   // Deterministic double run: only the pinned header, URI, code
   // and refusal are printed — never signature bytes.
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
     l.startsWith("Signature-Agent:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 5),
+    lines.slice(headerIdx, headerIdx + 5),
+  );
+});
+
+test("demo streaming-digest segment hashes three chunks byte-identically to the buffered digests and verifies", async () => {
+  const {
+    lines,
+    streamDigestContentDigest,
+    streamDigestBufferedContentDigest,
+    streamDigestLegacyDigest,
+    streamDigestBufferedLegacyDigest,
+    streamDigestSigned,
+    streamDigestVerification,
+  } = await runDemo();
+
+  // Pinned segment constants.
+  assert.equal(
+    DEMO_STREAM_DIGEST_BODY,
+    '{"amount":100,"currency":"USD","reference":"stream-001"}',
+  );
+  assert.deepEqual(DEMO_STREAM_DIGEST_CHUNKS, [
+    '{"amount":100,',
+    '"currency":"USD",\"',
+    'reference":"stream-001"}',
+  ]);
+  assert.equal(DEMO_STREAM_DIGEST_CHUNKS.join(""), DEMO_STREAM_DIGEST_BODY);
+  assert.equal(DEMO_STREAM_DIGEST_KEY_ID, "demo-stream-digest-1");
+  assert.equal(DEMO_STREAM_DIGEST_NONCE, "demo-nonce-stream-digest-001");
+  assert.equal(
+    DEMO_STREAM_DIGEST_CONTENT_DIGEST,
+    "sha-512=:wPBNRWemZFR3AJlW+7jqoqimR9hAerzgqjX2H+7HM2yZN2pjAYELQ/lFt77Z4eDJjSUI9SRoW9hGGH0TWfgFcg==:",
+  );
+  assert.equal(
+    DEMO_STREAM_DIGEST_LEGACY_DIGEST,
+    "sha-256=:8HRso/cT9fKlRMOffAVxpLwK2PmQa0N/wjXAZu+zsKQ=:",
+  );
+
+  // Streamed equals buffered equals pinned, for both digest
+  // families; the signer emitted exactly the streamed digest and
+  // the request verifies.
+  assert.equal(streamDigestContentDigest, DEMO_STREAM_DIGEST_CONTENT_DIGEST);
+  assert.equal(
+    streamDigestBufferedContentDigest,
+    DEMO_STREAM_DIGEST_CONTENT_DIGEST,
+  );
+  assert.equal(streamDigestLegacyDigest, DEMO_STREAM_DIGEST_LEGACY_DIGEST);
+  assert.equal(
+    streamDigestBufferedLegacyDigest,
+    DEMO_STREAM_DIGEST_LEGACY_DIGEST,
+  );
+  assert.equal(
+    streamDigestSigned.headers["content-digest"],
+    streamDigestContentDigest,
+  );
+  assert.equal(streamDigestVerification.ok, true);
+  assert.equal(streamDigestVerification.keyId, DEMO_STREAM_DIGEST_KEY_ID);
+
+  // The segment closes the demo, right after Signature-Agent.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Streaming digest:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.equal(headerIdx + 5, lines.length);
+});
+
+test("demo streaming-digest segment lines print both digests and the equivalence — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Streaming digest:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), [
+    "Streaming digest: contentDigestStream hashes a body chunk by chunk as it arrives — the large-body path, never holding the whole body in memory — and digestStream is its legacy Digest twin for gateways that still send Digest instead of Content-Digest",
+    `Streamed body: ${DEMO_STREAM_DIGEST_BODY} (fed as 3 chunks of 14/18/24 bytes, splitting inside tokens)`,
+    `contentDigestStream (sha-512): ${DEMO_STREAM_DIGEST_CONTENT_DIGEST} — byte-identical to contentDigest over the whole body: true`,
+    `digestStream (sha-256): ${DEMO_STREAM_DIGEST_LEGACY_DIGEST} — byte-identical to digest over the whole body: true`,
+    `Verification: OK (label sig1, keyid="${DEMO_STREAM_DIGEST_KEY_ID}") — the signer emitted exactly the streamed digest as its content-digest header`,
+  ]);
+  assert.equal(headerIdx + 5, lines.length);
+
+  // Deterministic double run: only pinned digests and verdicts are
+  // printed — never signature bytes.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Streaming digest:"),
   );
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 5),

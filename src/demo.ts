@@ -1589,11 +1589,14 @@ import {
   canonicalizeStructuredFieldValueAs,
   contentDigest,
   contentDigestAlgOf,
+  contentDigestStream,
   createVerifiedFetchHandler,
   createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
   createVerifiedHandlerAsync,
   describeKey,
+  digest,
+  digestStream,
   exportPrivateKeyJwk,
   exportPrivateKeyJwkP256,
   exportPrivateKeyJwkP384,
@@ -5025,6 +5028,33 @@ export const DEMO_SIGNATURE_AGENT_HTTP_URI =
 /** Hand-pinned sign-side refusal for the non-https agent URI. */
 export const DEMO_SIGNATURE_AGENT_HTTP_ERROR =
   'signRequest: "signatureAgent" must be an absolute https URI, got "http://keys.example.com/jwks.json"';
+
+/** Body the streaming-digest segment hashes chunk by chunk. */
+export const DEMO_STREAM_DIGEST_BODY = JSON.stringify({
+  amount: 100,
+  currency: "USD",
+  reference: "stream-001",
+});
+/**
+ * The three chunks `DEMO_STREAM_DIGEST_BODY` is fed in (14/18/24
+ * bytes, splitting inside tokens): their concatenation is exactly
+ * the body, so the streamed digest must equal the buffered one.
+ */
+export const DEMO_STREAM_DIGEST_CHUNKS: string[] = [
+  '{"amount":100,',
+  '"currency":"USD",\"',
+  'reference":"stream-001"}',
+];
+/** Key id the streaming-digest segment's signature carries. */
+export const DEMO_STREAM_DIGEST_KEY_ID = "demo-stream-digest-1";
+/** Nonce of the streaming-digest segment's signed request. */
+export const DEMO_STREAM_DIGEST_NONCE = "demo-nonce-stream-digest-001";
+/** Hand-pinned sha-512 Content-Digest of `DEMO_STREAM_DIGEST_BODY`. */
+export const DEMO_STREAM_DIGEST_CONTENT_DIGEST =
+  "sha-512=:wPBNRWemZFR3AJlW+7jqoqimR9hAerzgqjX2H+7HM2yZN2pjAYELQ/lFt77Z4eDJjSUI9SRoW9hGGH0TWfgFcg==:";
+/** Hand-pinned sha-256 legacy Digest of `DEMO_STREAM_DIGEST_BODY`. */
+export const DEMO_STREAM_DIGEST_LEGACY_DIGEST =
+  "sha-256=:8HRso/cT9fKlRMOffAVxpLwK2PmQa0N/wjXAZu+zsKQ=:";
 
 /** Absolute URL the `@query-param` segment signs (`a` bound, `b` unbound). */
 export const DEMO_QUERY_PARAM_URL =
@@ -9157,6 +9187,18 @@ export interface DemoResult {
   signatureAgentTamperedVerification: VerifyResult;
   /** Signature-Agent segment: sign-side refusal for a non-https agent URI. */
   signatureAgentHttpError: string;
+  /** Streaming-digest segment: `contentDigestStream` over the three chunks. */
+  streamDigestContentDigest: string;
+  /** Streaming-digest segment: buffered `contentDigest` over the whole body (must match). */
+  streamDigestBufferedContentDigest: string;
+  /** Streaming-digest segment: `digestStream` (sha-256) over the three chunks. */
+  streamDigestLegacyDigest: string;
+  /** Streaming-digest segment: buffered `digest` over the whole body (must match). */
+  streamDigestBufferedLegacyDigest: string;
+  /** Streaming-digest segment: request signed over the streamed body. */
+  streamDigestSigned: SignedHttpRequest;
+  /** Streaming-digest segment: verification of that request. */
+  streamDigestVerification: VerifyResult;
   lines: string[];
 }
 
@@ -23162,6 +23204,81 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Streaming-digest segment (backlog #1670): the chunked hashing
+  // path for large bodies had tests and bench rows but no demo.
+  // The fixed body is fed as three chunks through an async
+  // iterable to `contentDigestStream` (sha-512) and its legacy
+  // twin `digestStream` (sha-256); both must be byte-identical to
+  // the buffered `contentDigest` / `digest` over the whole body,
+  // and the streamed digest is exactly the `content-digest`
+  // header the signer emits for that body, which then verifies.
+  // Only pinned digests and verdicts are printed, never signature
+  // bytes, so the segment is byte-identical between runs.
+  async function* streamDigestChunks(): AsyncGenerator<Buffer> {
+    for (const chunk of DEMO_STREAM_DIGEST_CHUNKS) {
+      yield Buffer.from(chunk, "utf8");
+    }
+  }
+  const streamDigestContentDigest = await contentDigestStream(
+    streamDigestChunks(),
+  );
+  const streamDigestBufferedContentDigest = contentDigest(
+    DEMO_STREAM_DIGEST_BODY,
+  );
+  const streamDigestLegacyDigest = await digestStream(
+    streamDigestChunks(),
+    "sha-256",
+  );
+  const streamDigestBufferedLegacyDigest = digest(
+    DEMO_STREAM_DIGEST_BODY,
+    "sha-256",
+  );
+  const streamDigestSigned = signRequest(
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEMO_STREAM_DIGEST_BODY,
+    },
+    {
+      keyId: DEMO_STREAM_DIGEST_KEY_ID,
+      alg: "ed25519",
+      key: privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_STREAM_DIGEST_NONCE,
+    },
+  );
+  const streamDigestVerification = verifyRequest(streamDigestSigned, {
+    key: publicKey,
+    now: DEMO_CREATED + 60,
+  });
+  if (
+    DEMO_STREAM_DIGEST_CHUNKS.join("") !== DEMO_STREAM_DIGEST_BODY ||
+    streamDigestContentDigest !== DEMO_STREAM_DIGEST_CONTENT_DIGEST ||
+    streamDigestBufferedContentDigest !==
+      DEMO_STREAM_DIGEST_CONTENT_DIGEST ||
+    streamDigestLegacyDigest !== DEMO_STREAM_DIGEST_LEGACY_DIGEST ||
+    streamDigestBufferedLegacyDigest !==
+      DEMO_STREAM_DIGEST_LEGACY_DIGEST ||
+    streamDigestSigned.headers["content-digest"] !==
+      streamDigestContentDigest ||
+    !streamDigestVerification.ok
+  ) {
+    throw new Error(
+      `demo fixture broken: streaming-digest segment gave streamed ` +
+        `${JSON.stringify(streamDigestContentDigest)} vs buffered ` +
+        `${JSON.stringify(streamDigestBufferedContentDigest)}, legacy ` +
+        `streamed ${JSON.stringify(streamDigestLegacyDigest)} vs ` +
+        `buffered ${JSON.stringify(streamDigestBufferedLegacyDigest)}, ` +
+        `signed header ` +
+        `${JSON.stringify(streamDigestSigned.headers["content-digest"])}, ` +
+        `verification ${streamDigestVerification.ok}, instead of the ` +
+        `pinned ${JSON.stringify(DEMO_STREAM_DIGEST_CONTENT_DIGEST)} / ` +
+        `${JSON.stringify(DEMO_STREAM_DIGEST_LEGACY_DIGEST)} with a ` +
+        `passing verification`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -24333,6 +24450,14 @@ export async function runDemo(): Promise<DemoResult> {
       ? `Tampered Signature-Agent URI (${DEMO_SIGNATURE_AGENT_TAMPERED_URI}): FAILED (code ${signatureAgentTamperedVerification.code}: ${signatureAgentTamperedVerification.reason}) — the covered member cannot be swapped`
       : "Tampered Signature-Agent URI: OK (unexpected — swapping the covered member was not detected)",
     `Non-https Signature-Agent URI refused on the sign side: ${signatureAgentHttpError}`,
+    "",
+    "Streaming digest: contentDigestStream hashes a body chunk by chunk as it arrives — the large-body path, never holding the whole body in memory — and digestStream is its legacy Digest twin for gateways that still send Digest instead of Content-Digest",
+    `Streamed body: ${DEMO_STREAM_DIGEST_BODY} (fed as ${DEMO_STREAM_DIGEST_CHUNKS.length} chunks of ${DEMO_STREAM_DIGEST_CHUNKS.map((c) => Buffer.byteLength(c, "utf8")).join("/")} bytes, splitting inside tokens)`,
+    `contentDigestStream (sha-512): ${streamDigestContentDigest} — byte-identical to contentDigest over the whole body: ${streamDigestContentDigest === streamDigestBufferedContentDigest}`,
+    `digestStream (sha-256): ${streamDigestLegacyDigest} — byte-identical to digest over the whole body: ${streamDigestLegacyDigest === streamDigestBufferedLegacyDigest}`,
+    streamDigestVerification.ok
+      ? `Verification: OK (label ${streamDigestVerification.label}, keyid="${streamDigestVerification.keyId}") — the signer emitted exactly the streamed digest as its content-digest header`
+      : `Verification: FAILED (code ${streamDigestVerification.code}: ${streamDigestVerification.reason}) (unexpected — the streamed-digest request was supposed to verify)`,
   ];
 
   return {
@@ -24997,6 +25122,12 @@ export async function runDemo(): Promise<DemoResult> {
     signatureAgentVerification,
     signatureAgentTamperedVerification,
     signatureAgentHttpError,
+    streamDigestContentDigest,
+    streamDigestBufferedContentDigest,
+    streamDigestLegacyDigest,
+    streamDigestBufferedLegacyDigest,
+    streamDigestSigned,
+    streamDigestVerification,
     lines,
   };
 }
