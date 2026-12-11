@@ -548,6 +548,15 @@ import {
   DEMO_PEM_PUBLIC_HEADER,
   DEMO_OTHER_NONCE,
   DEMO_SIGNATURE_LABELS,
+  DEMO_SIGNATURE_AGENT_COVERED_COMPONENT,
+  DEMO_SIGNATURE_AGENT_HEADER,
+  DEMO_SIGNATURE_AGENT_HTTP_ERROR,
+  DEMO_SIGNATURE_AGENT_HTTP_URI,
+  DEMO_SIGNATURE_AGENT_KEY_ID,
+  DEMO_SIGNATURE_AGENT_NONCE,
+  DEMO_SIGNATURE_AGENT_TAMPER_CODE,
+  DEMO_SIGNATURE_AGENT_TAMPERED_URI,
+  DEMO_SIGNATURE_AGENT_URI,
   DEMO_REPLAY_CACHE_MAX_ENTRIES,
   DEMO_REPLAY_CACHE_TTL_SEC,
   DEMO_MAX_AGE_BOUNDARY_AT_SEC,
@@ -15940,7 +15949,8 @@ test("demo async verified fetch handler segment rotates the keyid through create
   );
 
   // The segment is followed by the async verified-handler segment,
-  // which now closes the demo.
+  // which is itself followed by the Signature-Agent segment that
+  // now closes the demo.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Asynchronous verified fetch handler:"),
   );
@@ -15950,7 +15960,12 @@ test("demo async verified fetch handler segment rotates the keyid through create
   );
   assert.ok(asyncHandlerIdx !== -1);
   assert.equal(asyncHandlerIdx, headerIdx + 7);
-  assert.equal(asyncHandlerIdx + 7, lines.length);
+  const agentIdx = lines.findIndex((l) =>
+    l.startsWith("Signature-Agent:"),
+  );
+  assert.ok(agentIdx !== -1);
+  assert.equal(agentIdx, asyncHandlerIdx + 8);
+  assert.equal(agentIdx + 5, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16279,12 +16294,18 @@ test("demo async verified handler segment rotates the keyid through createVerifi
     DEMO_ASYNC_VERIFIED_HANDLER_CALLS_AFTER_EXPIRED,
   );
 
-  // The segment is the last one in the demo.
+  // The segment is followed by the Signature-Agent segment, which
+  // now closes the demo.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Asynchronous verified handler:"),
   );
   assert.ok(headerIdx !== -1);
-  assert.equal(headerIdx + 7, lines.length);
+  const agentIdx = lines.findIndex((l) =>
+    l.startsWith("Signature-Agent:"),
+  );
+  assert.ok(agentIdx !== -1);
+  assert.equal(agentIdx, headerIdx + 8);
+  assert.equal(agentIdx + 5, lines.length);
 });
 
 test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16304,8 +16325,8 @@ test("demo async verified handler segment lines print the rotation and the refus
   );
   assert.ok(fetchIdx !== -1 && headerIdx !== -1);
   // Ordering: the segment follows the async verified-fetch-handler
-  // segment and closes the demo — a blank separator, then the
-  // header and six verdict lines, then end of output.
+  // segment — a blank separator, then the header and six verdict
+  // lines, then the Signature-Agent segment closes the demo.
   assert.ok(fetchIdx < headerIdx);
   assert.equal(lines[headerIdx - 1], "");
   assert.deepEqual(lines.slice(headerIdx, headerIdx + 7), [
@@ -16317,7 +16338,12 @@ test("demo async verified handler segment lines print the rotation and the refus
     `Oversized request to the async verified handler: 413 (code BODY_TOO_LARGE, refused before verification)`,
     `Expired request to the async verified handler: 401 (code EXPIRED, business handler did not run)`,
   ]);
-  assert.equal(headerIdx + 7, lines.length);
+  const agentIdx = lines.findIndex((l) =>
+    l.startsWith("Signature-Agent:"),
+  );
+  assert.ok(agentIdx !== -1);
+  assert.equal(agentIdx, headerIdx + 8);
+  assert.equal(agentIdx + 5, lines.length);
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -16516,4 +16542,110 @@ test("demo async verified handler rotation re-derived outside the demo with a fr
     server.closeAllConnections();
     server.close();
   }
+});
+
+test("demo Signature-Agent segment emits and covers the agent member, echoes it on verify, and refuses a swap and a non-https URI", async () => {
+  const {
+    lines,
+    signatureAgentSigned,
+    signatureAgentVerification,
+    signatureAgentTamperedVerification,
+    signatureAgentHttpError,
+  } = await runDemo();
+
+  // Pinned segment constants.
+  assert.equal(
+    DEMO_SIGNATURE_AGENT_URI,
+    "https://keys.example.com/jwks.json",
+  );
+  assert.equal(DEMO_SIGNATURE_AGENT_KEY_ID, "demo-signature-agent-1");
+  assert.equal(
+    DEMO_SIGNATURE_AGENT_NONCE,
+    "demo-nonce-signature-agent-001",
+  );
+  assert.equal(
+    DEMO_SIGNATURE_AGENT_HEADER,
+    'sig1="https://keys.example.com/jwks.json"',
+  );
+  assert.equal(
+    DEMO_SIGNATURE_AGENT_COVERED_COMPONENT,
+    'signature-agent;key="sig1"',
+  );
+  assert.equal(
+    DEMO_SIGNATURE_AGENT_TAMPERED_URI,
+    "https://evil.example.com/jwks.json",
+  );
+  assert.equal(DEMO_SIGNATURE_AGENT_TAMPER_CODE, "SIGNATURE_MISMATCH");
+  assert.equal(
+    DEMO_SIGNATURE_AGENT_HTTP_URI,
+    "http://keys.example.com/jwks.json",
+  );
+  assert.equal(
+    DEMO_SIGNATURE_AGENT_HTTP_ERROR,
+    'signRequest: "signatureAgent" must be an absolute https URI, got "http://keys.example.com/jwks.json"',
+  );
+
+  // The emitted header, the echoed agent on the passing verdict,
+  // the covered ;key component, the swap rejection (still echoing
+  // the wire claim), and the sign-side non-https refusal.
+  assert.equal(
+    signatureAgentSigned.headers["signature-agent"],
+    DEMO_SIGNATURE_AGENT_HEADER,
+  );
+  assert.equal(signatureAgentVerification.ok, true);
+  assert.equal(
+    signatureAgentVerification.signatureAgent,
+    DEMO_SIGNATURE_AGENT_URI,
+  );
+  assert.ok(
+    signatureAgentVerification.coveredComponents?.includes(
+      DEMO_SIGNATURE_AGENT_COVERED_COMPONENT,
+    ),
+  );
+  assert.equal(signatureAgentTamperedVerification.ok, false);
+  assert.equal(
+    signatureAgentTamperedVerification.code,
+    DEMO_SIGNATURE_AGENT_TAMPER_CODE,
+  );
+  assert.equal(
+    signatureAgentTamperedVerification.signatureAgent,
+    DEMO_SIGNATURE_AGENT_TAMPERED_URI,
+  );
+  assert.equal(signatureAgentHttpError, DEMO_SIGNATURE_AGENT_HTTP_ERROR);
+
+  // The segment closes the demo.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Signature-Agent:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.equal(headerIdx + 5, lines.length);
+});
+
+test("demo Signature-Agent segment lines print the header, echo, and refusals — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Signature-Agent:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), [
+    "Signature-Agent: signRequest with signatureAgent emits the Web Bot Auth agent directory as a Dictionary member and covers it, so a receiver learns where the signer's keys live from inside the signature itself",
+    `Signature-Agent header: ${DEMO_SIGNATURE_AGENT_HEADER} (covered as ${DEMO_SIGNATURE_AGENT_COVERED_COMPONENT})`,
+    `Verification: OK (label sig1, keyid="${DEMO_SIGNATURE_AGENT_KEY_ID}", signatureAgent="${DEMO_SIGNATURE_AGENT_URI}")`,
+    `Tampered Signature-Agent URI (${DEMO_SIGNATURE_AGENT_TAMPERED_URI}): FAILED (code SIGNATURE_MISMATCH: signature mismatch) — the covered member cannot be swapped`,
+    `Non-https Signature-Agent URI refused on the sign side: ${DEMO_SIGNATURE_AGENT_HTTP_ERROR}`,
+  ]);
+  assert.equal(headerIdx + 5, lines.length);
+
+  // Deterministic double run: only the pinned header, URI, code
+  // and refusal are printed — never signature bytes.
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Signature-Agent:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 5),
+    lines.slice(headerIdx, headerIdx + 5),
+  );
 });

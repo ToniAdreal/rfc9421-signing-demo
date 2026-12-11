@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3456 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3458 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -502,7 +502,13 @@ one-byte body tamper is refused with `BODY_DIGEST_MISMATCH`, an
 over-large body is refused with `BODY_TOO_LARGE` before any
 verification, and an expired request is refused with `EXPIRED`;
 only statuses, codes and call counts are printed, never key
-bytes.
+bytes. A Signature-Agent segment closes the demo: signing with
+`signatureAgent` emits `sig1="https://keys.example.com/jwks.json"`
+on the `signature-agent` header and covers it as
+`signature-agent;key="sig1"`, verification echoes the URI on
+`VerifyResult.signatureAgent`, swapping the covered member is
+refused with `SIGNATURE_MISMATCH`, and a non-https agent URI is
+refused on the sign side before any signature is minted.
 
 ```bash
 npm run demo
@@ -7104,7 +7110,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3456 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3458 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

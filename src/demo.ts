@@ -5000,6 +5000,32 @@ export const DEMO_ASYNC_VERIFIED_HANDLER_OVERSIZED_CODE = "BODY_TOO_LARGE";
 export const DEMO_ASYNC_VERIFIED_HANDLER_EXPIRED_CODE: VerifyFailureCode =
   "EXPIRED";
 
+/** Agent directory URI the Signature-Agent segment signs with (Web Bot Auth). */
+export const DEMO_SIGNATURE_AGENT_URI =
+  "https://keys.example.com/jwks.json";
+/** Key id the Signature-Agent segment's signature carries. */
+export const DEMO_SIGNATURE_AGENT_KEY_ID = "demo-signature-agent-1";
+/** Nonce of the Signature-Agent segment's signed request. */
+export const DEMO_SIGNATURE_AGENT_NONCE = "demo-nonce-signature-agent-001";
+/** Hand-pinned emitted `signature-agent` header value (Dictionary member for `sig1`). */
+export const DEMO_SIGNATURE_AGENT_HEADER =
+  'sig1="https://keys.example.com/jwks.json"';
+/** Covered component that binds the member into the signature base. */
+export const DEMO_SIGNATURE_AGENT_COVERED_COMPONENT =
+  'signature-agent;key="sig1"';
+/** Tampered agent URI: swapping the covered member must break the signature. */
+export const DEMO_SIGNATURE_AGENT_TAMPERED_URI =
+  "https://evil.example.com/jwks.json";
+/** Hand-pinned failure code when the covered member is swapped (`SIGNATURE_MISMATCH`). */
+export const DEMO_SIGNATURE_AGENT_TAMPER_CODE: VerifyFailureCode =
+  "SIGNATURE_MISMATCH";
+/** Non-https agent URI the sign side must refuse before signing. */
+export const DEMO_SIGNATURE_AGENT_HTTP_URI =
+  "http://keys.example.com/jwks.json";
+/** Hand-pinned sign-side refusal for the non-https agent URI. */
+export const DEMO_SIGNATURE_AGENT_HTTP_ERROR =
+  'signRequest: "signatureAgent" must be an absolute https URI, got "http://keys.example.com/jwks.json"';
+
 /** Absolute URL the `@query-param` segment signs (`a` bound, `b` unbound). */
 export const DEMO_QUERY_PARAM_URL =
   "https://api.example.com/v1/payments?a=1&b=2";
@@ -9123,6 +9149,14 @@ export interface DemoResult {
   asyncVerifiedHandlerResolverCallsAfterOversized: number;
   /** Async verified-handler segment: resolver call count after the expired request. */
   asyncVerifiedHandlerResolverCallsAfterExpired: number;
+  /** Signature-Agent segment: the signed request carrying the emitted `signature-agent` header. */
+  signatureAgentSigned: SignedHttpRequest;
+  /** Signature-Agent segment: verification echoing `signatureAgent` (`DEMO_SIGNATURE_AGENT_URI`). */
+  signatureAgentVerification: VerifyResult;
+  /** Signature-Agent segment: verification after swapping the covered member (`SIGNATURE_MISMATCH`). */
+  signatureAgentTamperedVerification: VerifyResult;
+  /** Signature-Agent segment: sign-side refusal for a non-https agent URI. */
+  signatureAgentHttpError: string;
   lines: string[];
 }
 
@@ -23035,6 +23069,99 @@ export async function runDemo(): Promise<DemoResult> {
   // between runs.
   const asyncVerifiedHandler = await fetchVerifiedHandlerAsyncVerdicts();
 
+  // Signature-Agent segment (backlog #1664): the Web Bot Auth
+  // member landed in #1639 had tests and bench rows but no demo.
+  // Signing with `signatureAgent` emits the Dictionary member
+  // `sig1="<https URI>"` on the `signature-agent` header and covers
+  // it as `signature-agent;key="sig1"`, so the verifier echoes the
+  // URI on `VerifyResult.signatureAgent`, swapping the member
+  // breaks the signature, and a non-https URI is refused on the
+  // sign side before any signature is minted. Only the pinned
+  // header, URI, code and refusal are printed, never signature
+  // bytes, so the segment is byte-identical between runs.
+  const signatureAgentSigned = signRequest(
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEMO_BODY,
+    },
+    {
+      keyId: DEMO_SIGNATURE_AGENT_KEY_ID,
+      alg: "ed25519",
+      key: privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_SIGNATURE_AGENT_NONCE,
+      signatureAgent: DEMO_SIGNATURE_AGENT_URI,
+    },
+  );
+  const signatureAgentVerification = verifyRequest(signatureAgentSigned, {
+    key: publicKey,
+    now: DEMO_CREATED + 60,
+  });
+  const signatureAgentTamperedVerification = verifyRequest(
+    {
+      ...signatureAgentSigned,
+      headers: {
+        ...signatureAgentSigned.headers,
+        "signature-agent": `sig1="${DEMO_SIGNATURE_AGENT_TAMPERED_URI}"`,
+      },
+    },
+    { key: publicKey, now: DEMO_CREATED + 60 },
+  );
+  let signatureAgentHttpError = "";
+  try {
+    signRequest(
+      {
+        method: "POST",
+        url: "https://api.example.com/v1/payments",
+        headers: { "content-type": "application/json" },
+        body: DEMO_BODY,
+      },
+      {
+        keyId: DEMO_SIGNATURE_AGENT_KEY_ID,
+        alg: "ed25519",
+        key: privateKey,
+        created: DEMO_CREATED,
+        nonce: DEMO_SIGNATURE_AGENT_NONCE,
+        signatureAgent: DEMO_SIGNATURE_AGENT_HTTP_URI,
+      },
+    );
+  } catch (err) {
+    signatureAgentHttpError =
+      err instanceof Error ? err.message : String(err);
+  }
+  if (
+    signatureAgentSigned.headers["signature-agent"] !==
+      DEMO_SIGNATURE_AGENT_HEADER ||
+    !signatureAgentVerification.ok ||
+    signatureAgentVerification.signatureAgent !==
+      DEMO_SIGNATURE_AGENT_URI ||
+    !signatureAgentVerification.coveredComponents?.includes(
+      DEMO_SIGNATURE_AGENT_COVERED_COMPONENT,
+    ) ||
+    signatureAgentTamperedVerification.ok !== false ||
+    signatureAgentTamperedVerification.code !==
+      DEMO_SIGNATURE_AGENT_TAMPER_CODE ||
+    signatureAgentTamperedVerification.signatureAgent !==
+      DEMO_SIGNATURE_AGENT_TAMPERED_URI ||
+    signatureAgentHttpError !== DEMO_SIGNATURE_AGENT_HTTP_ERROR
+  ) {
+    throw new Error(
+      `demo fixture broken: Signature-Agent segment gave header ` +
+        `${JSON.stringify(signatureAgentSigned.headers["signature-agent"])}, ` +
+        `verification ${signatureAgentVerification.ok} ` +
+        `(agent ${JSON.stringify(signatureAgentVerification.signatureAgent)}), ` +
+        `tampered code ${signatureAgentTamperedVerification.code} ` +
+        `(agent ${JSON.stringify(signatureAgentTamperedVerification.signatureAgent)}), ` +
+        `http refusal ${JSON.stringify(signatureAgentHttpError)}, instead of the pinned ` +
+        `header ${JSON.stringify(DEMO_SIGNATURE_AGENT_HEADER)}, ok echoing ` +
+        `${DEMO_SIGNATURE_AGENT_URI}, tampered ${DEMO_SIGNATURE_AGENT_TAMPER_CODE} ` +
+        `echoing ${DEMO_SIGNATURE_AGENT_TAMPERED_URI}, refusal ` +
+        `${JSON.stringify(DEMO_SIGNATURE_AGENT_HTTP_ERROR)}`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -24196,6 +24323,16 @@ export async function runDemo(): Promise<DemoResult> {
     `Tampered body to the async verified handler: ${asyncVerifiedHandler.tamperedStatus} (code ${asyncVerifiedHandler.tamperedCode}, business handler did not run)`,
     `Oversized request to the async verified handler: ${asyncVerifiedHandler.oversizedStatus} (code ${asyncVerifiedHandler.oversizedCode}, refused before verification)`,
     `Expired request to the async verified handler: ${asyncVerifiedHandler.expiredStatus} (code ${asyncVerifiedHandler.expiredCode}, business handler did not run)`,
+    "",
+    "Signature-Agent: signRequest with signatureAgent emits the Web Bot Auth agent directory as a Dictionary member and covers it, so a receiver learns where the signer's keys live from inside the signature itself",
+    `Signature-Agent header: ${signatureAgentSigned.headers["signature-agent"]} (covered as ${DEMO_SIGNATURE_AGENT_COVERED_COMPONENT})`,
+    signatureAgentVerification.ok
+      ? `Verification: OK (label ${signatureAgentVerification.label}, keyid="${signatureAgentVerification.keyId}", signatureAgent="${signatureAgentVerification.signatureAgent}")`
+      : `Verification: FAILED (code ${signatureAgentVerification.code}: ${signatureAgentVerification.reason}) (unexpected — the signed agent member was supposed to verify)`,
+    signatureAgentTamperedVerification.ok === false
+      ? `Tampered Signature-Agent URI (${DEMO_SIGNATURE_AGENT_TAMPERED_URI}): FAILED (code ${signatureAgentTamperedVerification.code}: ${signatureAgentTamperedVerification.reason}) — the covered member cannot be swapped`
+      : "Tampered Signature-Agent URI: OK (unexpected — swapping the covered member was not detected)",
+    `Non-https Signature-Agent URI refused on the sign side: ${signatureAgentHttpError}`,
   ];
 
   return {
@@ -24856,6 +24993,10 @@ export async function runDemo(): Promise<DemoResult> {
       asyncVerifiedHandler.resolverCallsAfterOversized,
     asyncVerifiedHandlerResolverCallsAfterExpired:
       asyncVerifiedHandler.resolverCallsAfterExpired,
+    signatureAgentSigned,
+    signatureAgentVerification,
+    signatureAgentTamperedVerification,
+    signatureAgentHttpError,
     lines,
   };
 }
