@@ -1216,6 +1216,17 @@
  * same loopback shape with the key from a counting async resolver
  * over the same fixed `keyid`→key map, and an unknown keyid
  * answered 401 `KEY_RESOLUTION_FAILED` outside timing.
+ * plus the covered-component identity path every sign and
+ * verify pays per covered component (`coveredComponentKey`
+ * over a fixed ten-entry corpus of plain, quoted, cased and
+ * parameterized forms, each pinned to its hand-written key,
+ * with the non-string rejections asserted outside timing)
+ * and the body-normalization path every digest pays
+ * (`bodyToBuffer` over the string, `Buffer` and subarray
+ * `Uint8Array` forms of the same 31-byte fixture body, each
+ * pinned to the same hand-written hex, with the invalid-shape
+ * rejections, empty body, non-ASCII UTF-8 and copy
+ * independence asserted outside timing).
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -1240,10 +1251,12 @@ import {
   assertContentDigestAlg,
   assertHmacSecretLength,
   assertRsaModulusLength,
+  bodyToBuffer,
   buildJwksDocument,
   buildSignatureBase,
   canonicalizeStructuredFieldValue,
   canonicalizeStructuredFieldValueAs,
+  coveredComponentKey,
   contentDigest,
   contentDigestAlgOf,
   contentDigestStream,
@@ -27821,6 +27834,246 @@ function benchmarkResolveComponent(): number {
   }, ITERATIONS);
 }
 
+/**
+ * Fixed corpus for the `coveredComponentKey` path — ten
+ * covered-component entries written out here, each paired
+ * with the exact identity key the helper must return: plain
+ * and whitespace-padded derived components, the quoted and
+ * upper-cased spellings that must collapse onto the plain
+ * identity, the `;req` form that must stay distinct from
+ * the bare component, and the `;bs` / `;key="…"` / `;sf` /
+ * `;tr` parameterized forms (parameter names lowercased,
+ * parameter values preserved verbatim, so the two `;key`
+ * values stay distinct identities). Every expectation is
+ * hand-pinned here from the helper's contract, cross-checked
+ * against the values the duplicate-covered-components and
+ * input-guard test suites pin independently — never derived
+ * from `coveredComponentKey` at bench time.
+ */
+const COVERED_KEY_CORPUS: ReadonlyArray<{
+  entry: string;
+  expected: string;
+}> = [
+  { entry: "@method", expected: "@method" },
+  { entry: '"@METHOD"', expected: "@method" },
+  { entry: "  @path  ", expected: "@path" },
+  { entry: "@method;req", expected: "@method;req" },
+  { entry: "@METHOD;REQ", expected: "@method;req" },
+  { entry: "content-digest;BS", expected: "content-digest;bs" },
+  {
+    entry: 'content-digest;key="sha-512"',
+    expected: 'content-digest;key="sha-512"',
+  },
+  {
+    entry: 'content-digest;KEY="sha-256"',
+    expected: 'content-digest;key="sha-256"',
+  },
+  { entry: "example-dict;sf", expected: "example-dict;sf" },
+  { entry: "x-checksum;tr", expected: "x-checksum;tr" },
+];
+
+function assertCoveredKeyCorpus(label: string): void {
+  for (const entry of COVERED_KEY_CORPUS) {
+    const actual = coveredComponentKey(entry.entry);
+    if (actual !== entry.expected)
+      throw new Error(
+        `benchmark self-check failed (${label}): coveredComponentKey(${JSON.stringify(entry.entry)}) gave ${JSON.stringify(actual)} ` +
+          `(expected ${JSON.stringify(entry.expected)})`,
+      );
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the
+ * `coveredComponentKey` fixture: a non-string entry is a
+ * named configuration error (never a bare `TypeError` from
+ * dereferencing it), and the `;req` identity stays distinct
+ * from the bare component while case/quoting variants of
+ * the same identifier collapse onto one key — the two
+ * halves of the duplicate-coverage rule. Kept outside
+ * timing — the measured steady state is successful key
+ * derivations only.
+ */
+function assertCoveredKeyRejections(): void {
+  const cases: ReadonlyArray<{ entry: unknown; expectedError: string }> = [
+    {
+      entry: null,
+      expectedError: 'coveredComponentKey: "entry" must be a string, got null',
+    },
+    {
+      entry: 42,
+      expectedError: 'coveredComponentKey: "entry" must be a string, got number',
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      coveredComponentKey(entry.entry);
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): coveredComponentKey(${JSON.stringify(entry.entry)}) gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+  if (coveredComponentKey("@method") === coveredComponentKey("@method;req"))
+    throw new Error(
+      "benchmark self-check failed (outside timing): @method and @method;req collapsed onto one identity key",
+    );
+  if (coveredComponentKey('"@METHOD"') !== coveredComponentKey("@method"))
+    throw new Error(
+      "benchmark self-check failed (outside timing): quoted/upper-cased @method did not collapse onto the plain identity key",
+    );
+}
+
+/**
+ * `coveredComponentKey` steady state: one measured call is
+ * one pass over the whole fixed corpus (10 identity
+ * derivations per op) — the per-component step every sign
+ * and verify pays once per covered component to detect
+ * duplicate coverage, isolated here so its cost is visible
+ * apart from the `resolveComponent` row that prices value
+ * resolution and apart from the end-to-end rows that bundle
+ * it with cryptography. Self-checks: the whole corpus plus
+ * the rejection/distinctness halves are asserted
+ * exhaustively outside timing first, and the measured loop
+ * re-pins every case's key on every pass. Zero network,
+ * zero randomness, no wall-clock assertions.
+ */
+function benchmarkCoveredComponentKey(): number {
+  assertCoveredKeyCorpus("outside timing");
+  assertCoveredKeyRejections();
+  return measure(() => {
+    assertCoveredKeyCorpus("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Fixed body for the `bodyToBuffer` path: the shared bench
+ * fixture's 31-byte JSON payment body, with its exact bytes
+ * hand-pinned as hex here — never derived from `bodyToBuffer`
+ * (or from `Buffer.from`) at bench time, so a normalization
+ * bug cannot hide behind a tautological check.
+ */
+const BODY_HEX =
+  "7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d";
+/** The same body already in `Buffer` form (pass-through form). */
+const BODY_BUFFER = Buffer.from(BODY_HEX, "hex");
+/**
+ * The same body as a `Uint8Array` subarray over a larger
+ * backing store with sentinel bytes on both sides — the
+ * form a gateway holds after `arrayBuffer()` slicing, where
+ * only the viewed slice may enter the digest, never the
+ * whole backing store.
+ */
+const BODY_BACKING = Buffer.concat([
+  Buffer.from([0x00, 0xff]),
+  BODY_BUFFER,
+  Buffer.from([0xfe]),
+]);
+const BODY_VIEW = new Uint8Array(
+  BODY_BACKING.buffer,
+  BODY_BACKING.byteOffset + 2,
+  BODY_BUFFER.length,
+);
+
+function assertBodyForms(label: string): void {
+  const fromString = bodyToBuffer(fixture.body);
+  if (fromString.toString("hex") !== BODY_HEX)
+    throw new Error(
+      `benchmark self-check failed (${label}): bodyToBuffer(string) gave ${fromString.toString("hex")} ` +
+        `(expected ${BODY_HEX})`,
+    );
+  const fromBuffer = bodyToBuffer(BODY_BUFFER);
+  if (fromBuffer !== BODY_BUFFER || fromBuffer.toString("hex") !== BODY_HEX)
+    throw new Error(
+      `benchmark self-check failed (${label}): bodyToBuffer(Buffer) did not pass the buffer through untouched`,
+    );
+  const fromView = bodyToBuffer(BODY_VIEW);
+  if (!Buffer.isBuffer(fromView) || fromView.toString("hex") !== BODY_HEX)
+    throw new Error(
+      `benchmark self-check failed (${label}): bodyToBuffer(Uint8Array subarray) gave ${fromView.toString("hex")} ` +
+        `(expected ${BODY_HEX})`,
+    );
+}
+
+/**
+ * Exhaustive outside-timing assertions for the
+ * `bodyToBuffer` fixture: an invalid shape is a named
+ * configuration error, an empty string normalizes to zero
+ * bytes, a non-ASCII string encodes as UTF-8 (hand-pinned
+ * hex), and the `Uint8Array` form is a copy — mutating the
+ * view afterwards cannot rewrite bytes already normalized.
+ * Kept outside timing — the measured steady state is the
+ * three successful forms only.
+ */
+function assertBodyRejections(): void {
+  const cases: ReadonlyArray<{ body: unknown; expectedError: string }> = [
+    {
+      body: 123,
+      expectedError:
+        "body must be a string, a Buffer, or a Uint8Array, got number",
+    },
+    {
+      body: null,
+      expectedError:
+        "body must be a string, a Buffer, or a Uint8Array, got object",
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      bodyToBuffer(entry.body as string);
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): bodyToBuffer(${JSON.stringify(entry.body)}) gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+  if (bodyToBuffer("").length !== 0)
+    throw new Error(
+      "benchmark self-check failed (outside timing): bodyToBuffer(empty string) was not zero bytes",
+    );
+  if (bodyToBuffer("caf\u00e9").toString("hex") !== "636166c3a9")
+    throw new Error(
+      "benchmark self-check failed (outside timing): bodyToBuffer(non-ASCII string) did not encode as UTF-8",
+    );
+  const view = new Uint8Array([1, 2, 3]);
+  const copy = bodyToBuffer(view);
+  view[0] = 9;
+  if (copy.toString("hex") !== "010203")
+    throw new Error(
+      "benchmark self-check failed (outside timing): bodyToBuffer(Uint8Array) aliased the caller's view instead of copying it",
+    );
+}
+
+/**
+ * `bodyToBuffer` steady state: one measured call is one
+ * pass over the three body forms (string encode, `Buffer`
+ * pass-through, `Uint8Array` subarray copy — 3
+ * normalizations per op) — the step every content-digest
+ * computation pays before hashing, isolated here so its
+ * cost is visible apart from the `contentDigest` row that
+ * bundles it with SHA-512. Self-checks: all three forms
+ * plus the rejection/encoding/copy halves are asserted
+ * exhaustively outside timing first, and the measured loop
+ * re-pins every form's bytes (and the `Buffer` identity
+ * pass-through) on every pass. Zero network, zero
+ * randomness, no wall-clock assertions.
+ */
+function benchmarkBodyToBuffer(): number {
+  assertBodyForms("outside timing");
+  assertBodyRejections();
+  return measure(() => {
+    assertBodyForms("measured pass");
+  }, ITERATIONS);
+}
+
 function fmt(ops: number): string {
   const s = ops >= 1000 ? ops.toLocaleString("en-US", { maximumFractionDigits: 0 }) : ops.toFixed(1);
   const perOpUs = (1e6 / ops).toFixed(2);
@@ -28785,6 +29038,16 @@ results.push({
   alg: "resolveComponent (18 cases)",
   op: "resolve",
   ops: benchmarkResolveComponent(),
+});
+results.push({
+  alg: "coveredComponentKey (10 cases)",
+  op: "key",
+  ops: benchmarkCoveredComponentKey(),
+});
+results.push({
+  alg: "bodyToBuffer (3 forms)",
+  op: "convert",
+  ops: benchmarkBodyToBuffer(),
 });
 
 console.log("alg                                    op      throughput");
