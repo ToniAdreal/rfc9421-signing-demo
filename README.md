@@ -3328,6 +3328,25 @@ bytes for `hmac-sha256`, 64 for `hmac-sha512`) and refuses an explicit
 length below it; wrap the returned `Buffer` with `secretKey()` before
 signing or verifying.
 
+## Argument guards
+
+The five `assert*` shape guards exported from the package entry point.
+Every public entry point runs them before dereferencing its arguments,
+so a caller bug (a `null` options object, a label with a space, a
+repeated covered component) fails as a plain named `Error` pointing at
+the entry point the caller used, never as a bare `TypeError` from
+inside the library and never as a verification result. They are
+exported so wrappers and middleware can apply the same checks to
+their own arguments before calling in.
+
+| Guard | Guards | Rejects |
+| --- | --- | --- |
+| `assertObjectParam(caller, param, value)` | Request, response, options, and headers arguments | `null`, any non-object, and arrays (an array is never a valid request, options record, or headers map): `<caller>: <param> must be an object`. |
+| `assertStringParam(caller, param, value)` | Raw field values and labels | Any non-string, with `null` named explicitly instead of `typeof null` (`"object"`): `<caller>: "<param>" must be a string, got <type>`. An empty string passes. |
+| `assertStringArrayParam(caller, param, value)` | Covered-component lists and header-value lists | A non-array, or any non-string element, named by index (`"<param>[0]" must be a string, got null`). An empty list passes. |
+| `assertLabelShape(label, caller?)` | The signature label, which becomes a dictionary member key | A non-string, or anything that is not a token starting with a letter followed by letters, digits, or token punctuation — no commas, spaces, colons, or slashes, so the signer can never mint a label `verifyAllLabels` cannot parse back. `sig1`, `merchant-1`, and `gateway.key_sig` are accepted. `caller` defaults to `signRequest` and also accepts `addSignature` / `addResponseSignature`. |
+| `assertNoDuplicateCoveredComponents(caller, covered)` | The covered-component list, before the signature base is built | The same component twice under its identity key (trimmed, unquoted, lower-cased base plus normalized parameters), so `"@Method"` repeats `@method` while distinct parameterized forms such as `@method;req` stay distinct. `caller` is `signRequest` or `signResponse`. Assumes every entry is already a non-empty string. |
+
 ## FAQ (honest)
 
 - **Can I use this in production?**
