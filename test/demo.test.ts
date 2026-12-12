@@ -86,6 +86,7 @@ import {
   type NonceStore,
   type VerifyResult,
 } from "../src/index.js";
+import { checkSignatureHeaderLengths } from "../src/verify.js";
 import {
   DEMO_ALG_FALLBACK_BY_LABEL_COVERED,
   DEMO_ALG_FALLBACK_BY_LABEL_CREATED,
@@ -267,6 +268,23 @@ import {
   DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_CODE,
   DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_REASON,
   DEMO_FOUNDATION_BODY_BYTES,
+  DEMO_HEADER_LENGTH_AT_CAP_BYTES,
+  DEMO_HEADER_LENGTH_DEFAULT_BYTES,
+  DEMO_HEADER_LENGTH_DEFAULT_OVER_CODE,
+  DEMO_HEADER_LENGTH_DEFAULT_OVER_REASON,
+  DEMO_HEADER_LENGTH_DEFAULT_PADDING,
+  DEMO_HEADER_LENGTH_INPUT_CAP,
+  DEMO_HEADER_LENGTH_INPUT_OVER_CODE,
+  DEMO_HEADER_LENGTH_INPUT_OVER_REASON,
+  DEMO_HEADER_LENGTH_INPUT_PADDING,
+  DEMO_HEADER_LENGTH_LABEL,
+  DEMO_HEADER_LENGTH_OVER_BYTES,
+  DEMO_HEADER_LENGTH_SIGNATURE_CAP,
+  DEMO_HEADER_LENGTH_SIGNATURE_OVER_CODE,
+  DEMO_HEADER_LENGTH_SIGNATURE_OVER_REASON,
+  DEMO_HEADER_LENGTH_SIGNATURE_PADDING,
+  DEMO_HEADER_LENGTH_UTF8_CHARS,
+  DEMO_HEADER_LENGTH_UTF8_PADDING,
   DEMO_FOUNDATION_BODY_COPY_PROBE_HEX,
   DEMO_FOUNDATION_BODY_HEX,
   DEMO_FOUNDATION_COVERED_KEYS,
@@ -16004,8 +16022,9 @@ test("demo async verified fetch handler segment rotates the keyid through create
   assert.equal(agentIdx, asyncHandlerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
-  // default limits (5) + blank + foundation paths (5) close it.
-  assert.equal(agentIdx + 35, lines.length);
+  // default limits (5) + blank + foundation paths (5) + blank +
+  // header-length precheck (6) close it.
+  assert.equal(agentIdx + 42, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16347,8 +16366,9 @@ test("demo async verified handler segment rotates the keyid through createVerifi
   assert.equal(agentIdx, headerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
-  // default limits (5) + blank + foundation paths (5) close it.
-  assert.equal(agentIdx + 35, lines.length);
+  // default limits (5) + blank + foundation paths (5) + blank +
+  // header-length precheck (6) close it.
+  assert.equal(agentIdx + 42, lines.length);
 });
 
 test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16388,8 +16408,9 @@ test("demo async verified handler segment lines print the rotation and the refus
   assert.equal(agentIdx, headerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
-  // default limits (5) + blank + foundation paths (5) close it.
-  assert.equal(agentIdx + 35, lines.length);
+  // default limits (5) + blank + foundation paths (5) + blank +
+  // header-length precheck (6) close it.
+  assert.equal(agentIdx + 42, lines.length);
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -16861,14 +16882,15 @@ test("demo async or-throw segment resolves keys asynchronously and throws named 
   );
 
   // The segment sits right after streaming digest; the
-  // length-limit (#1700), default-limit (#1709) and
-  // foundation (#1712) segments close the demo after it.
+  // length-limit (#1700), default-limit (#1709), foundation
+  // (#1712) and header-length precheck (#1715) segments close
+  // the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Async or-throw verification:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 23, lines.length);
+  assert.equal(headerIdx + 30, lines.length);
 });
 
 test("demo async or-throw segment lines print labels, resolver order, and thrown codes — byte-identical across runs", async () => {
@@ -16885,7 +16907,7 @@ test("demo async or-throw segment lines print labels, resolver order, and thrown
     `verifyResponseOrThrowAsync on the dual-signed response: OK (label merchant, keyid="${DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS[0]}", alg="ed25519", nonce="demo-add-response-sig-merchant-nonce-1") — resolved through the async resolver`,
     "Status flipped 200 -> 500 under verifyResponseOrThrowAsync: threw VerifyError (code SIGNATURE_MISMATCH, label merchant)",
   ]);
-  assert.equal(headerIdx + 23, lines.length);
+  assert.equal(headerIdx + 30, lines.length);
 
   // Deterministic double run: only pinned labels, keyids, and
   // codes are printed — never signature bytes.
@@ -16946,14 +16968,15 @@ test("demo length-limit segment verifies at the keyid/nonce caps and refuses one
   );
 
   // The segment sits right after async or-throw; the
-  // default-limit (#1709) and foundation (#1712) segments
-  // close the demo after it.
+  // default-limit (#1709), foundation (#1712) and
+  // header-length precheck (#1715) segments close the demo
+  // after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Length limits:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 17, lines.length);
+  assert.equal(headerIdx + 24, lines.length);
 });
 
 test("demo length-limit segment lines print caps and refusals — byte-identical across runs", async () => {
@@ -16970,7 +16993,7 @@ test("demo length-limit segment lines print caps and refusals — byte-identical
     'Over-long nonce rejected at signing: signRequest: "nonce" must be at most 256 characters, got 257',
     "Over-long signature header rejected at verification: FAILED (code SIGNATURE_TOO_LARGE: signature header is 65537 bytes, over the maxSignatureLength=65536 byte limit)",
   ]);
-  assert.equal(headerIdx + 17, lines.length);
+  assert.equal(headerIdx + 24, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
@@ -17076,13 +17099,14 @@ test("demo default-limit segment verifies at the default signature-input cap and
   assert.equal(defaultLimitBodyHandlerCalls, 1);
 
   // The segment sits right after length limits; the
-  // foundation segment (#1712) closes the demo after it.
+  // foundation (#1712) and header-length precheck (#1715)
+  // segments close the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Default limits:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 11, lines.length);
+  assert.equal(headerIdx + 18, lines.length);
 });
 
 test("demo default-limit segment lines print defaults and refusals — byte-identical across runs", async () => {
@@ -17099,7 +17123,7 @@ test("demo default-limit segment lines print defaults and refusals — byte-iden
     "At the scaled-down body cap: a 64-byte signed body through createVerifiedFetchHandler with maxBodyBytes=64 reaches the business handler (status 200, handler calls 1) — the same boundary the 1048576-byte default applies at full scale",
     "Over the scaled-down body cap: a 65-byte body is answered 413 (code BODY_TOO_LARGE) before verification, handler calls still 1",
   ]);
-  assert.equal(headerIdx + 11, lines.length);
+  assert.equal(headerIdx + 18, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
@@ -17188,7 +17212,9 @@ test("demo foundation segment derives identity keys and normalizes the body thre
   );
   assert.equal(foundationBodyCopyProbeHex, "010203");
 
-  // The segment closes the demo, right after default limits.
+  // The segment sits right after default limits; the
+  // header-length precheck segment (#1715) closes the demo
+  // after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Foundation paths:"),
   );
@@ -17199,7 +17225,7 @@ test("demo foundation segment derives identity keys and normalizes the body thre
   );
   assert.ok(defaultIdx !== -1);
   assert.equal(headerIdx, defaultIdx + 6);
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(headerIdx + 12, lines.length);
 });
 
 test("demo foundation segment lines print keys and body hex — byte-identical across runs", async () => {
@@ -17216,7 +17242,7 @@ test("demo foundation segment lines print keys and body hex — byte-identical a
     'bodyToBuffer three forms: the string, Buffer and Uint8Array-subarray forms of {"amount":100,"currency":"USD"} all normalize to hex 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d (31 bytes) — string 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d, Buffer 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d, Uint8Array 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d',
     "Body form semantics: the Buffer form passes through untouched (same object back: true), the Uint8Array form copies only its 31 viewed bytes and never the 00ff / fe sentinel bytes around the slice, and mutating a view afterwards cannot rewrite bytes already copied (copy probe hex 010203)",
   ]);
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(headerIdx + 12, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
@@ -17225,5 +17251,155 @@ test("demo foundation segment lines print keys and body hex — byte-identical a
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 5),
     lines.slice(headerIdx, headerIdx + 5),
+  );
+});
+
+test("demo header-length precheck segment passes at the caps and refuses one byte over each", async () => {
+  const {
+    headerLengthAtCapVerdict,
+    headerLengthInputOverVerdict,
+    headerLengthSignatureOverVerdict,
+    headerLengthBothOverVerdict,
+    headerLengthUtf8Verdict,
+    headerLengthMissingVerdict,
+    headerLengthDefaultAtCapVerdict,
+    headerLengthDefaultOverVerdict,
+    lines,
+  } = await runDemo();
+
+  // The pinned sizes and reasons are literals, written out
+  // here independently of the demo constants they check.
+  assert.equal(DEMO_HEADER_LENGTH_INPUT_CAP, 96);
+  assert.equal(DEMO_HEADER_LENGTH_SIGNATURE_CAP, 96);
+  assert.equal(DEMO_HEADER_LENGTH_INPUT_PADDING, 53);
+  assert.equal(DEMO_HEADER_LENGTH_SIGNATURE_PADDING, 89);
+  assert.equal(DEMO_HEADER_LENGTH_UTF8_PADDING, 52);
+  assert.equal(DEMO_HEADER_LENGTH_DEFAULT_PADDING, 65493);
+  assert.equal(DEMO_HEADER_LENGTH_AT_CAP_BYTES, 96);
+  assert.equal(DEMO_HEADER_LENGTH_OVER_BYTES, 97);
+  assert.equal(DEMO_HEADER_LENGTH_UTF8_CHARS, 96);
+  assert.equal(DEMO_HEADER_LENGTH_DEFAULT_BYTES, 65536);
+  assert.equal(DEMO_HEADER_LENGTH_LABEL, "sig1");
+  assert.equal(
+    DEFAULT_MAX_SIGNATURE_INPUT_LENGTH,
+    DEMO_HEADER_LENGTH_DEFAULT_BYTES,
+  );
+  assert.equal(DEMO_HEADER_LENGTH_INPUT_OVER_CODE, "SIGNATURE_INPUT_TOO_LARGE");
+  assert.equal(
+    DEMO_HEADER_LENGTH_INPUT_OVER_REASON,
+    "signature-input header is 97 bytes, over the maxSignatureInputLength=96 byte limit",
+  );
+  assert.equal(DEMO_HEADER_LENGTH_SIGNATURE_OVER_CODE, "SIGNATURE_TOO_LARGE");
+  assert.equal(
+    DEMO_HEADER_LENGTH_SIGNATURE_OVER_REASON,
+    "signature header is 97 bytes, over the maxSignatureLength=96 byte limit",
+  );
+  assert.equal(
+    DEMO_HEADER_LENGTH_DEFAULT_OVER_CODE,
+    "SIGNATURE_INPUT_TOO_LARGE",
+  );
+  assert.equal(
+    DEMO_HEADER_LENGTH_DEFAULT_OVER_REASON,
+    "signature-input header is 65537 bytes, over the maxSignatureInputLength=65536 byte limit",
+  );
+
+  // Within bounds the gate returns undefined — not an ok
+  // result — and missing headers are skipped the same way.
+  assert.equal(headerLengthAtCapVerdict, undefined);
+  assert.equal(headerLengthMissingVerdict, undefined);
+  assert.equal(headerLengthDefaultAtCapVerdict, undefined);
+
+  // One byte over either cap returns the named verdict; with
+  // both over, the input verdict wins; the UTF-8 pair is
+  // refused by byte count at the same reason.
+  assert.deepEqual(headerLengthInputOverVerdict, {
+    ok: false,
+    code: "SIGNATURE_INPUT_TOO_LARGE",
+    reason:
+      "signature-input header is 97 bytes, over the maxSignatureInputLength=96 byte limit",
+    label: "sig1",
+  });
+  assert.deepEqual(headerLengthSignatureOverVerdict, {
+    ok: false,
+    code: "SIGNATURE_TOO_LARGE",
+    reason:
+      "signature header is 97 bytes, over the maxSignatureLength=96 byte limit",
+    label: "sig1",
+  });
+  assert.deepEqual(headerLengthBothOverVerdict, headerLengthInputOverVerdict);
+  assert.deepEqual(headerLengthUtf8Verdict, headerLengthInputOverVerdict);
+  assert.deepEqual(headerLengthDefaultOverVerdict, {
+    ok: false,
+    code: "SIGNATURE_INPUT_TOO_LARGE",
+    reason:
+      "signature-input header is 65537 bytes, over the maxSignatureInputLength=65536 byte limit",
+    label: "sig1",
+  });
+
+  // The library gate agrees on independently rebuilt fixtures:
+  // the at-cap pair passes, the UTF-8 input measures 97 bytes
+  // at 96 characters, and the default pair walks 65536/65537.
+  const prefix = `sig1=("@method" "x-header-length-padding-`;
+  const inputAtCap = `${prefix}${"a".repeat(53)}")`;
+  const signatureAtCap = `sig1=:${"A".repeat(89)}:`;
+  const caps = { maxSignatureInputLength: 96, maxSignatureLength: 96 };
+  assert.equal(Buffer.byteLength(inputAtCap, "utf8"), 96);
+  assert.equal(Buffer.byteLength(signatureAtCap, "utf8"), 96);
+  assert.equal(
+    checkSignatureHeaderLengths(inputAtCap, signatureAtCap, caps, "sig1"),
+    undefined,
+  );
+  const inputUtf8 = `${prefix}${"a".repeat(52)}é")`;
+  assert.equal(inputUtf8.length, 96);
+  assert.equal(Buffer.byteLength(inputUtf8, "utf8"), 97);
+  assert.deepEqual(
+    checkSignatureHeaderLengths(inputUtf8, signatureAtCap, caps, "sig1"),
+    headerLengthUtf8Verdict,
+  );
+  const inputDefaultAtCap = `${prefix}${"a".repeat(65493)}")`;
+  assert.equal(Buffer.byteLength(inputDefaultAtCap, "utf8"), 65536);
+  assert.equal(
+    checkSignatureHeaderLengths(inputDefaultAtCap, signatureAtCap, {}, "sig1"),
+    undefined,
+  );
+
+  // The segment closes the demo, right after foundation paths.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Header-length precheck:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(lines[headerIdx - 1], "");
+  const foundationIdx = lines.findIndex((l) =>
+    l.startsWith("Foundation paths:"),
+  );
+  assert.ok(foundationIdx !== -1);
+  assert.equal(headerIdx, foundationIdx + 6);
+  assert.equal(headerIdx + 6, lines.length);
+});
+
+test("demo header-length precheck segment lines print verdicts and reasons — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Header-length precheck:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 6), [
+    "Header-length precheck: checkSignatureHeaderLengths is the gate verifyRequest, verifyAllLabels and the response side run on the raw signature headers before any parsing — it measures signature-input and signature in UTF-8 bytes against maxSignatureInputLength / maxSignatureLength (65536 bytes each by default), returns undefined when both are within bounds, and returns a named too-large verdict instead of throwing when one is over",
+    "At the caps: a 96-byte signature-input and a 96-byte signature under explicit 96-byte caps pass the precheck (verdict: undefined — no too-large result, so parsing may proceed)",
+    "One byte over the input cap: FAILED (code SIGNATURE_INPUT_TOO_LARGE: signature-input header is 97 bytes, over the maxSignatureInputLength=96 byte limit) — a returned verdict, not a throw",
+    "One byte over the signature cap: FAILED (code SIGNATURE_TOO_LARGE: signature header is 97 bytes, over the maxSignatureLength=96 byte limit)",
+    "Precheck order and measurement: with both headers one byte over, the input verdict wins (code SIGNATURE_INPUT_TOO_LARGE) because signature-input is measured first; a 96-character input carrying one two-byte é measures 97 bytes and is refused the same way (bytes, not characters); and missing headers pass this gate untouched (verdict: undefined) — absence is the caller's MISSING_* checks to report, not this gate's",
+    "At the defaults: a 65536-byte signature-input with no explicit caps passes (verdict: undefined), and 65537 bytes is refused (code SIGNATURE_INPUT_TOO_LARGE: signature-input header is 65537 bytes, over the maxSignatureInputLength=65536 byte limit) — the same boundary the default-limit segment walks end to end, seen here at the gate itself",
+  ]);
+  assert.equal(headerIdx + 6, lines.length);
+
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Header-length precheck:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 6),
+    lines.slice(headerIdx, headerIdx + 6),
   );
 });

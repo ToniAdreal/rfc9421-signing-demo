@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3481 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3483 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3291,7 +3291,7 @@ silently truncated.
 | `VERIFY_OPTION_KEYS` | 25 keys | The `VerifyOptions` field names the unknown-option check accepts: `key`, `keyResolver`, `singleKeyFallback`, `candidateKeys`, `label`, `now`, `clockSkewToleranceSec`, `expiredToleranceSec`, `requireCreated`, `requireExpires`, `requireNonce`, `requireTag`, `requireContentDigest`, `maxSignatureAgeSec`, `maxSignatureInputLength`, `maxSignatureLength`, `expectedKeyId`, `expectedTag`, `expectedSignatureAgent`, `algFallback`, `allowedAlgs`, `replayCache`, `requiredComponents`, `allowEmptyCoveredComponents`, `structuredFieldTypes`. |
 | `VERIFY_ALL_OPTION_KEYS` | 47 keys | The `VerifyAllOptions` field names the unknown-option check accepts: `VERIFY_OPTION_KEYS` minus `label`, plus `keys`, `expectedKeyIds`, `expectedTags`, `expectedSignatureAgentByLabel`, `keyResolvers`, `candidateKeysByLabel`, `maxSignatureAgeSecByLabel`, `maxSignatureInputLengthByLabel`, `maxSignatureLengthByLabel`, `clockSkewToleranceSecByLabel`, `expiredToleranceSecByLabel`, `requiredComponentsByLabel`, `requiredLabels`, `algFallbackByLabel`, `allowedAlgsByLabel`, `requireCreatedByLabel`, `requireExpiresByLabel`, `requireNonceByLabel`, `replayCacheByLabel`, `requireTagByLabel`, `requireContentDigestByLabel`, `structuredFieldTypesByLabel`, `allowEmptyCoveredComponentsByLabel`. |
 
-The CLI demo (`npm run demo`) walks two segments over these caps.
+The CLI demo (`npm run demo`) walks three segments over these caps.
 The length-limit segment walks three of them: a 256-character `keyid`
 and `nonce` sign and verify at exactly `MAX_KEY_ID_LENGTH` /
 `MAX_NONCE_LENGTH`, one character past either is refused at signing by
@@ -3305,7 +3305,16 @@ with `SIGNATURE_INPUT_TOO_LARGE`, and the `DEFAULT_MAX_BODY_BYTES`
 boundary is shown at a scaled-down explicit `maxBodyBytes` of 64 bytes
 through `createVerifiedFetchHandler` — a signed 64-byte body reaches
 the business handler, a 65-byte body is answered 413 `BODY_TOO_LARGE`
-before verification.
+before verification. The header-length precheck segment then calls
+`checkSignatureHeaderLengths` itself — the gate the other two
+segments reach only through `verifyRequest` — at explicit 96-byte
+caps: both headers exactly at the caps pass with an `undefined`
+verdict, one byte over either returns its named too-large verdict
+(`SIGNATURE_INPUT_TOO_LARGE` / `SIGNATURE_TOO_LARGE`) instead of
+throwing, the input header wins when both are over, a
+96-character input carrying one two-byte `é` measures 97 bytes,
+missing headers pass untouched, and the real 65,536-byte default
+boundary is walked at the gate.
 
 An option key outside these lists is a caller configuration error and
 throws before any other validation runs, so a misspelled safety option
@@ -7398,7 +7407,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3481 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3483 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

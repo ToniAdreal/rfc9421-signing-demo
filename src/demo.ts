@@ -1705,6 +1705,7 @@ import {
   type VerifyOptions,
   type VerifyResult,
 } from "./index.js";
+import { checkSignatureHeaderLengths } from "./verify.js";
 
 export const DEMO_KEY_ID = "demo-key-1";
 export const DEMO_CREATED = 1700000000;
@@ -2596,6 +2597,57 @@ export const DEMO_FOUNDATION_BODY_HEX =
   "7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d";
 /** Hand-pinned hex of the copy probe: bytes [1, 2, 3] copied before the view mutates. */
 export const DEMO_FOUNDATION_BODY_COPY_PROBE_HEX = "010203";
+
+/**
+ * Header-length precheck segment (backlog #1715): hand-pinned
+ * fixtures for `checkSignatureHeaderLengths`, the pre-parse gate
+ * every verify entry point runs on the raw signature headers.
+ * The length-limit (#1700) and default-limit (#1709) segments
+ * walk the caps end to end through `verifyRequest`; this segment
+ * calls the gate itself so its verdict shape is visible: within
+ * bounds it returns `undefined` (not an ok result), one byte over
+ * it returns a named too-large `VerifyResult` (not a throw), the
+ * input header is measured first, lengths are UTF-8 bytes, and a
+ * missing header is skipped. The explicit caps are 96 bytes so
+ * the fixtures stay readable; the default pair then walks the
+ * real 65,536-byte boundary at the gate. The input fixture
+ * reaches its size with a covered header name padded by
+ * `DEMO_HEADER_LENGTH_INPUT_PADDING` `a` characters after the
+ * fixed `x-header-length-padding-` prefix, the signature fixture
+ * with `DEMO_HEADER_LENGTH_SIGNATURE_PADDING` `A` characters
+ * between the `sig1=:` / `:` byte-sequence markers, and the
+ * UTF-8 fixture swaps one padding `a` for a two-byte `é` so its
+ * character count stays at the cap while its byte count goes
+ * one over. Every size and reason below is a hand-pinned
+ * literal, never derived from the constants or the gate under
+ * test, so a mutated cap cannot resize the fixtures to match.
+ */
+export const DEMO_HEADER_LENGTH_INPUT_CAP = 96;
+export const DEMO_HEADER_LENGTH_SIGNATURE_CAP = 96;
+export const DEMO_HEADER_LENGTH_INPUT_PADDING = 53;
+export const DEMO_HEADER_LENGTH_SIGNATURE_PADDING = 89;
+export const DEMO_HEADER_LENGTH_UTF8_PADDING = 52;
+export const DEMO_HEADER_LENGTH_DEFAULT_PADDING = 65493;
+export const DEMO_HEADER_LENGTH_AT_CAP_BYTES = 96;
+export const DEMO_HEADER_LENGTH_OVER_BYTES = 97;
+export const DEMO_HEADER_LENGTH_UTF8_CHARS = 96;
+export const DEMO_HEADER_LENGTH_DEFAULT_BYTES = 65536;
+export const DEMO_HEADER_LENGTH_LABEL = "sig1";
+/** Hand-pinned gate verdict for a signature-input one byte over the explicit cap. */
+export const DEMO_HEADER_LENGTH_INPUT_OVER_CODE: VerifyFailureCode =
+  "SIGNATURE_INPUT_TOO_LARGE";
+export const DEMO_HEADER_LENGTH_INPUT_OVER_REASON =
+  "signature-input header is 97 bytes, over the maxSignatureInputLength=96 byte limit";
+/** Hand-pinned gate verdict for a signature header one byte over the explicit cap. */
+export const DEMO_HEADER_LENGTH_SIGNATURE_OVER_CODE: VerifyFailureCode =
+  "SIGNATURE_TOO_LARGE";
+export const DEMO_HEADER_LENGTH_SIGNATURE_OVER_REASON =
+  "signature header is 97 bytes, over the maxSignatureLength=96 byte limit";
+/** Hand-pinned gate verdict for a signature-input one byte over the default cap. */
+export const DEMO_HEADER_LENGTH_DEFAULT_OVER_CODE: VerifyFailureCode =
+  "SIGNATURE_INPUT_TOO_LARGE";
+export const DEMO_HEADER_LENGTH_DEFAULT_OVER_REASON =
+  "signature-input header is 65537 bytes, over the maxSignatureInputLength=65536 byte limit";
 
 /** Key id of the closing ECDSA P-256 segment's signed request. */
 export const DEMO_P256_KEY_ID = "demo-p256-key-1";
@@ -9389,6 +9441,22 @@ export interface DemoResult {
   foundationBodyBufferPassthrough: boolean;
   /** Foundation segment: hex of the copy probe after the source view mutated. */
   foundationBodyCopyProbeHex: string;
+  /** Header-length precheck segment: verdict for both headers exactly at the explicit caps (undefined). */
+  headerLengthAtCapVerdict: VerifyResult | undefined;
+  /** Header-length precheck segment: verdict for a signature-input one byte over the explicit cap. */
+  headerLengthInputOverVerdict: VerifyResult | undefined;
+  /** Header-length precheck segment: verdict for a signature header one byte over the explicit cap. */
+  headerLengthSignatureOverVerdict: VerifyResult | undefined;
+  /** Header-length precheck segment: verdict with both headers one byte over (the input verdict wins). */
+  headerLengthBothOverVerdict: VerifyResult | undefined;
+  /** Header-length precheck segment: verdict for a 96-character input measuring 97 UTF-8 bytes. */
+  headerLengthUtf8Verdict: VerifyResult | undefined;
+  /** Header-length precheck segment: verdict for missing headers (undefined — skipped by this gate). */
+  headerLengthMissingVerdict: VerifyResult | undefined;
+  /** Header-length precheck segment: verdict for a signature-input exactly at the default cap (undefined). */
+  headerLengthDefaultAtCapVerdict: VerifyResult | undefined;
+  /** Header-length precheck segment: verdict for a signature-input one byte over the default cap. */
+  headerLengthDefaultOverVerdict: VerifyResult | undefined;
   lines: string[];
 }
 
@@ -23939,6 +24007,139 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+
+  // Header-length precheck segment (backlog #1715):
+  // checkSignatureHeaderLengths had tests (#1394) but no demo,
+  // and the cap segments above reach it only through
+  // verifyRequest, so its own verdict shape — undefined within
+  // bounds, a named too-large result over, input measured
+  // first, UTF-8 bytes, missing headers skipped — was never
+  // visible. The segment calls the gate directly on fixed
+  // header pairs at explicit 96-byte caps, then walks the real
+  // 65,536-byte default pair. Every size and reason is a
+  // hand-pinned constant above, and the segment throws if a
+  // fixture size or a verdict drifts. Only fixed strings and
+  // byte counts are printed, so the segment is byte-identical
+  // between runs.
+  const headerLengthInputPrefix = `sig1=("@method" "x-header-length-padding-`;
+  const headerLengthInputAtCap = `${headerLengthInputPrefix}${"a".repeat(DEMO_HEADER_LENGTH_INPUT_PADDING)}")`;
+  const headerLengthInputOver = `${headerLengthInputPrefix}${"a".repeat(DEMO_HEADER_LENGTH_INPUT_PADDING + 1)}")`;
+  const headerLengthInputUtf8 = `${headerLengthInputPrefix}${"a".repeat(DEMO_HEADER_LENGTH_UTF8_PADDING)}é")`;
+  const headerLengthInputDefaultAtCap = `${headerLengthInputPrefix}${"a".repeat(DEMO_HEADER_LENGTH_DEFAULT_PADDING)}")`;
+  const headerLengthInputDefaultOver = `${headerLengthInputPrefix}${"a".repeat(DEMO_HEADER_LENGTH_DEFAULT_PADDING + 1)}")`;
+  const headerLengthSignatureAtCap = `sig1=:${"A".repeat(DEMO_HEADER_LENGTH_SIGNATURE_PADDING)}:`;
+  const headerLengthSignatureOver = `sig1=:${"A".repeat(DEMO_HEADER_LENGTH_SIGNATURE_PADDING + 1)}:`;
+  const headerLengthCaps = {
+    maxSignatureInputLength: DEMO_HEADER_LENGTH_INPUT_CAP,
+    maxSignatureLength: DEMO_HEADER_LENGTH_SIGNATURE_CAP,
+  };
+  const headerLengthAtCapVerdict = checkSignatureHeaderLengths(
+    headerLengthInputAtCap,
+    headerLengthSignatureAtCap,
+    headerLengthCaps,
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthInputOverVerdict = checkSignatureHeaderLengths(
+    headerLengthInputOver,
+    headerLengthSignatureAtCap,
+    headerLengthCaps,
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthSignatureOverVerdict = checkSignatureHeaderLengths(
+    headerLengthInputAtCap,
+    headerLengthSignatureOver,
+    headerLengthCaps,
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthBothOverVerdict = checkSignatureHeaderLengths(
+    headerLengthInputOver,
+    headerLengthSignatureOver,
+    headerLengthCaps,
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthUtf8Verdict = checkSignatureHeaderLengths(
+    headerLengthInputUtf8,
+    headerLengthSignatureAtCap,
+    headerLengthCaps,
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthMissingVerdict = checkSignatureHeaderLengths(
+    undefined,
+    undefined,
+    {},
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthDefaultAtCapVerdict = checkSignatureHeaderLengths(
+    headerLengthInputDefaultAtCap,
+    headerLengthSignatureAtCap,
+    {},
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthDefaultOverVerdict = checkSignatureHeaderLengths(
+    headerLengthInputDefaultOver,
+    headerLengthSignatureAtCap,
+    {},
+    DEMO_HEADER_LENGTH_LABEL,
+  );
+  const headerLengthIsInputOver = (
+    v: VerifyResult | undefined,
+  ): boolean =>
+    v !== undefined &&
+    v.ok === false &&
+    v.code === DEMO_HEADER_LENGTH_INPUT_OVER_CODE &&
+    v.reason === DEMO_HEADER_LENGTH_INPUT_OVER_REASON &&
+    v.label === DEMO_HEADER_LENGTH_LABEL;
+  if (
+    DEFAULT_MAX_SIGNATURE_INPUT_LENGTH !==
+      DEMO_HEADER_LENGTH_DEFAULT_BYTES ||
+    Buffer.byteLength(headerLengthInputAtCap, "utf8") !==
+      DEMO_HEADER_LENGTH_AT_CAP_BYTES ||
+    Buffer.byteLength(headerLengthSignatureAtCap, "utf8") !==
+      DEMO_HEADER_LENGTH_AT_CAP_BYTES ||
+    Buffer.byteLength(headerLengthInputOver, "utf8") !==
+      DEMO_HEADER_LENGTH_OVER_BYTES ||
+    Buffer.byteLength(headerLengthSignatureOver, "utf8") !==
+      DEMO_HEADER_LENGTH_OVER_BYTES ||
+    headerLengthInputUtf8.length !== DEMO_HEADER_LENGTH_UTF8_CHARS ||
+    Buffer.byteLength(headerLengthInputUtf8, "utf8") !==
+      DEMO_HEADER_LENGTH_OVER_BYTES ||
+    Buffer.byteLength(headerLengthInputDefaultAtCap, "utf8") !==
+      DEMO_HEADER_LENGTH_DEFAULT_BYTES ||
+    Buffer.byteLength(headerLengthInputDefaultOver, "utf8") !==
+      DEMO_HEADER_LENGTH_DEFAULT_BYTES + 1 ||
+    headerLengthAtCapVerdict !== undefined ||
+    !headerLengthIsInputOver(headerLengthInputOverVerdict) ||
+    headerLengthSignatureOverVerdict === undefined ||
+    headerLengthSignatureOverVerdict.ok !== false ||
+    headerLengthSignatureOverVerdict.code !==
+      DEMO_HEADER_LENGTH_SIGNATURE_OVER_CODE ||
+    headerLengthSignatureOverVerdict.reason !==
+      DEMO_HEADER_LENGTH_SIGNATURE_OVER_REASON ||
+    headerLengthSignatureOverVerdict.label !== DEMO_HEADER_LENGTH_LABEL ||
+    !headerLengthIsInputOver(headerLengthBothOverVerdict) ||
+    !headerLengthIsInputOver(headerLengthUtf8Verdict) ||
+    headerLengthMissingVerdict !== undefined ||
+    headerLengthDefaultAtCapVerdict !== undefined ||
+    headerLengthDefaultOverVerdict === undefined ||
+    headerLengthDefaultOverVerdict.ok !== false ||
+    headerLengthDefaultOverVerdict.code !==
+      DEMO_HEADER_LENGTH_DEFAULT_OVER_CODE ||
+    headerLengthDefaultOverVerdict.reason !==
+      DEMO_HEADER_LENGTH_DEFAULT_OVER_REASON ||
+    headerLengthDefaultOverVerdict.label !== DEMO_HEADER_LENGTH_LABEL
+  ) {
+    throw new Error(
+      `demo fixture broken: header-length precheck segment gave at-cap ${JSON.stringify(headerLengthAtCapVerdict)}, ` +
+        `input-over ${JSON.stringify(headerLengthInputOverVerdict)}, signature-over ${JSON.stringify(headerLengthSignatureOverVerdict)}, ` +
+        `both-over ${JSON.stringify(headerLengthBothOverVerdict)}, utf8 ${JSON.stringify(headerLengthUtf8Verdict)}, ` +
+        `missing ${JSON.stringify(headerLengthMissingVerdict)}, default-at-cap ${JSON.stringify(headerLengthDefaultAtCapVerdict)} and ` +
+        `default-over ${JSON.stringify(headerLengthDefaultOverVerdict)}, instead of undefined at the caps and for missing headers, ` +
+        `${DEMO_HEADER_LENGTH_INPUT_OVER_CODE} (${DEMO_HEADER_LENGTH_INPUT_OVER_REASON}) for the input-over, both-over and utf8 pairs, ` +
+        `${DEMO_HEADER_LENGTH_SIGNATURE_OVER_CODE} (${DEMO_HEADER_LENGTH_SIGNATURE_OVER_REASON}) for the signature-over pair, and ` +
+        `${DEMO_HEADER_LENGTH_DEFAULT_OVER_CODE} (${DEMO_HEADER_LENGTH_DEFAULT_OVER_REASON}) one byte over the default cap`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -25150,6 +25351,24 @@ export async function runDemo(): Promise<DemoResult> {
     `Identity collapse and distinctness: ${JSON.stringify(DEMO_FOUNDATION_COVERED_KEYS[1]!.entry)} and ${JSON.stringify(DEMO_FOUNDATION_COVERED_KEYS[0]!.entry)} collapse onto the one key ${JSON.stringify(foundationCoveredKeys[0]!)} (a quoting/case repeat is a duplicate), while ${JSON.stringify(foundationCoveredKeys[3]!)} stays distinct from ${JSON.stringify(foundationCoveredKeys[0]!)} and ${JSON.stringify(foundationCoveredKeys[6]!)} stays distinct from ${JSON.stringify(foundationCoveredKeys[7]!)} (parameter names fold case, values stay verbatim)`,
     `bodyToBuffer three forms: the string, Buffer and Uint8Array-subarray forms of ${DEMO_BODY} all normalize to hex ${foundationBodyStringHex} (${DEMO_FOUNDATION_BODY_BYTES} bytes) — string ${foundationBodyStringHex}, Buffer ${foundationBodyBufferHex}, Uint8Array ${foundationBodyViewHex}`,
     `Body form semantics: the Buffer form passes through untouched (same object back: ${foundationBodyBufferPassthrough}), the Uint8Array form copies only its ${DEMO_FOUNDATION_BODY_BYTES} viewed bytes and never the 00ff / fe sentinel bytes around the slice, and mutating a view afterwards cannot rewrite bytes already copied (copy probe hex ${foundationBodyCopyProbeHex})`,
+    "",
+    "Header-length precheck: checkSignatureHeaderLengths is the gate verifyRequest, verifyAllLabels and the response side run on the raw signature headers before any parsing — it measures signature-input and signature in UTF-8 bytes against maxSignatureInputLength / maxSignatureLength (65536 bytes each by default), returns undefined when both are within bounds, and returns a named too-large verdict instead of throwing when one is over",
+    headerLengthAtCapVerdict === undefined
+      ? `At the caps: a ${DEMO_HEADER_LENGTH_AT_CAP_BYTES}-byte signature-input and a ${DEMO_HEADER_LENGTH_AT_CAP_BYTES}-byte signature under explicit ${DEMO_HEADER_LENGTH_INPUT_CAP}-byte caps pass the precheck (verdict: undefined — no too-large result, so parsing may proceed)`
+      : `At the caps: FAILED (verdict ${JSON.stringify(headerLengthAtCapVerdict)}) (unexpected — the at-cap headers were supposed to pass the precheck)`,
+    headerLengthInputOverVerdict !== undefined &&
+    headerLengthInputOverVerdict.ok === false
+      ? `One byte over the input cap: FAILED (code ${headerLengthInputOverVerdict.code}: ${headerLengthInputOverVerdict.reason}) — a returned verdict, not a throw`
+      : "One byte over the input cap: OK (unexpected — the over-cap signature-input was supposed to be refused)",
+    headerLengthSignatureOverVerdict !== undefined &&
+    headerLengthSignatureOverVerdict.ok === false
+      ? `One byte over the signature cap: FAILED (code ${headerLengthSignatureOverVerdict.code}: ${headerLengthSignatureOverVerdict.reason})`
+      : "One byte over the signature cap: OK (unexpected — the over-cap signature was supposed to be refused)",
+    `Precheck order and measurement: with both headers one byte over, the input verdict wins (code ${DEMO_HEADER_LENGTH_INPUT_OVER_CODE}) because signature-input is measured first; a ${DEMO_HEADER_LENGTH_UTF8_CHARS}-character input carrying one two-byte é measures ${DEMO_HEADER_LENGTH_OVER_BYTES} bytes and is refused the same way (bytes, not characters); and missing headers pass this gate untouched (verdict: undefined) — absence is the caller's MISSING_* checks to report, not this gate's`,
+    headerLengthDefaultOverVerdict !== undefined &&
+    headerLengthDefaultOverVerdict.ok === false
+      ? `At the defaults: a ${DEMO_HEADER_LENGTH_DEFAULT_BYTES}-byte signature-input with no explicit caps passes (verdict: undefined), and ${DEMO_HEADER_LENGTH_DEFAULT_BYTES + 1} bytes is refused (code ${headerLengthDefaultOverVerdict.code}: ${headerLengthDefaultOverVerdict.reason}) — the same boundary the default-limit segment walks end to end, seen here at the gate itself`
+      : "At the defaults: OK (unexpected — the over-cap signature-input was supposed to be refused)",
   ];
 
   return {
@@ -25844,6 +26063,14 @@ export async function runDemo(): Promise<DemoResult> {
     foundationBodyViewHex,
     foundationBodyBufferPassthrough,
     foundationBodyCopyProbeHex,
+    headerLengthAtCapVerdict,
+    headerLengthInputOverVerdict,
+    headerLengthSignatureOverVerdict,
+    headerLengthBothOverVerdict,
+    headerLengthUtf8Verdict,
+    headerLengthMissingVerdict,
+    headerLengthDefaultAtCapVerdict,
+    headerLengthDefaultOverVerdict,
     lines,
   };
 }
