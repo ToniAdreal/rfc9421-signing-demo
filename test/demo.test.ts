@@ -52,7 +52,10 @@ import {
   inferAlgFromKeyShape,
   joinHeaderValues,
   JwksKeyStore,
+  DEFAULT_MAX_SIGNATURE_LENGTH,
   MAX_COVERED_COMPONENTS,
+  MAX_KEY_ID_LENGTH,
+  MAX_NONCE_LENGTH,
   MAX_TAG_LENGTH,
   parseSignatureField,
   parseSignatureInput,
@@ -242,6 +245,12 @@ import {
   DEMO_SF_TYPES_BY_LABEL_URL,
   DEMO_SIG_PARAMS_SERIALIZATION,
   DEMO_SIGN_GUARD_ERRORS,
+  DEMO_LENGTH_LIMIT_ERRORS,
+  DEMO_LENGTH_LIMIT_KEY_ID_LENGTH,
+  DEMO_LENGTH_LIMIT_NONCE_LENGTH,
+  DEMO_LENGTH_LIMIT_SIGNATURE_BYTES,
+  DEMO_LENGTH_LIMIT_SIGNATURE_CODE,
+  DEMO_LENGTH_LIMIT_SIGNATURE_REASON,
   DEMO_SIGN_GUARD_LONG_TAG,
   DEMO_SIGN_GUARD_LONG_TAG_LENGTH,
   DEMO_SIGN_GUARD_MANY_COMPONENTS_COUNT,
@@ -15975,8 +15984,8 @@ test("demo async verified fetch handler segment rotates the keyid through create
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, asyncHandlerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
-  // async or-throw (5) close it.
-  assert.equal(agentIdx + 17, lines.length);
+  // async or-throw (5) + blank + length limits (5) close it.
+  assert.equal(agentIdx + 23, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16317,8 +16326,8 @@ test("demo async verified handler segment rotates the keyid through createVerifi
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, headerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
-  // async or-throw (5) close it.
-  assert.equal(agentIdx + 17, lines.length);
+  // async or-throw (5) + blank + length limits (5) close it.
+  assert.equal(agentIdx + 23, lines.length);
 });
 
 test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16357,8 +16366,8 @@ test("demo async verified handler segment lines print the rotation and the refus
   assert.ok(agentIdx !== -1);
   assert.equal(agentIdx, headerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
-  // async or-throw (5) close it.
-  assert.equal(agentIdx + 17, lines.length);
+  // async or-throw (5) + blank + length limits (5) close it.
+  assert.equal(agentIdx + 23, lines.length);
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -16829,13 +16838,14 @@ test("demo async or-throw segment resolves keys asynchronously and throws named 
     DEMO_ADD_RESPONSE_SIG_MERCHANT_LABEL,
   );
 
-  // The segment closes the demo, right after streaming digest.
+  // The segment sits right after streaming digest; the
+  // length-limit segment (#1700) closes the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Async or-throw verification:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(headerIdx + 11, lines.length);
 });
 
 test("demo async or-throw segment lines print labels, resolver order, and thrown codes — byte-identical across runs", async () => {
@@ -16852,13 +16862,94 @@ test("demo async or-throw segment lines print labels, resolver order, and thrown
     `verifyResponseOrThrowAsync on the dual-signed response: OK (label merchant, keyid="${DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS[0]}", alg="ed25519", nonce="demo-add-response-sig-merchant-nonce-1") — resolved through the async resolver`,
     "Status flipped 200 -> 500 under verifyResponseOrThrowAsync: threw VerifyError (code SIGNATURE_MISMATCH, label merchant)",
   ]);
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(headerIdx + 11, lines.length);
 
   // Deterministic double run: only pinned labels, keyids, and
   // codes are printed — never signature bytes.
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
     l.startsWith("Async or-throw verification:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 5),
+    lines.slice(headerIdx, headerIdx + 5),
+  );
+});
+
+test("demo length-limit segment verifies at the keyid/nonce caps and refuses one past each cap", async () => {
+  const {
+    lengthLimitVerification,
+    lengthLimitErrors,
+    lengthLimitSignatureVerification,
+    lines,
+  } = await runDemo();
+
+  // The pinned boundary lengths are literals that must still
+  // match the exported caps.
+  assert.equal(DEMO_LENGTH_LIMIT_KEY_ID_LENGTH, 256);
+  assert.equal(DEMO_LENGTH_LIMIT_NONCE_LENGTH, 256);
+  assert.equal(DEMO_LENGTH_LIMIT_SIGNATURE_BYTES, 65536);
+  assert.equal(MAX_KEY_ID_LENGTH, DEMO_LENGTH_LIMIT_KEY_ID_LENGTH);
+  assert.equal(MAX_NONCE_LENGTH, DEMO_LENGTH_LIMIT_NONCE_LENGTH);
+  assert.equal(
+    DEFAULT_MAX_SIGNATURE_LENGTH,
+    DEMO_LENGTH_LIMIT_SIGNATURE_BYTES,
+  );
+
+  // At the caps the identity echoes both values at full length.
+  assert.equal(lengthLimitVerification.ok, true);
+  assert.equal(lengthLimitVerification.label, "sig1");
+  assert.equal(lengthLimitVerification.alg, "ed25519");
+  assert.equal(lengthLimitVerification.keyId, "k".repeat(256));
+  assert.equal(lengthLimitVerification.nonce, "n".repeat(256));
+
+  // One character past either cap is refused at signing, and a
+  // signature header one byte past the default cap is refused
+  // at verification, both with the pinned wording.
+  assert.deepEqual(lengthLimitErrors, DEMO_LENGTH_LIMIT_ERRORS);
+  assert.deepEqual(lengthLimitErrors, [
+    'signRequest: "keyId" must be at most 256 characters, got 257',
+    'signRequest: "nonce" must be at most 256 characters, got 257',
+  ]);
+  assert.equal(lengthLimitSignatureVerification.ok, false);
+  assert.equal(
+    lengthLimitSignatureVerification.code,
+    DEMO_LENGTH_LIMIT_SIGNATURE_CODE,
+  );
+  assert.equal(lengthLimitSignatureVerification.code, "SIGNATURE_TOO_LARGE");
+  assert.equal(
+    lengthLimitSignatureVerification.reason,
+    DEMO_LENGTH_LIMIT_SIGNATURE_REASON,
+  );
+
+  // The segment closes the demo, right after async or-throw.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Length limits:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(lines[headerIdx - 1], "");
+  assert.equal(headerIdx + 5, lines.length);
+});
+
+test("demo length-limit segment lines print caps and refusals — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Length limits:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), [
+    "Length limits: keyid and nonce are capped at 256 characters on the sign side (MAX_KEY_ID_LENGTH / MAX_NONCE_LENGTH) and the signature header at 65536 bytes by default on the verify side (DEFAULT_MAX_SIGNATURE_LENGTH) — at the cap everything still works, one past it is refused by name before any signature base is built or any crypto runs",
+    'At the caps: a 256-character keyid and a 256-character nonce sign and verify OK (label sig1, alg="ed25519")',
+    'Over-long keyid rejected at signing: signRequest: "keyId" must be at most 256 characters, got 257',
+    'Over-long nonce rejected at signing: signRequest: "nonce" must be at most 256 characters, got 257',
+    "Over-long signature header rejected at verification: FAILED (code SIGNATURE_TOO_LARGE: signature header is 65537 bytes, over the maxSignatureLength=65536 byte limit)",
+  ]);
+  assert.equal(headerIdx + 5, lines.length);
+
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Length limits:"),
   );
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 5),

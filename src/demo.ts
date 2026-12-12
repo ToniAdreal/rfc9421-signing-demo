@@ -1635,8 +1635,11 @@ import {
   importPublicKeyJwkRsa,
   importSymmetricKeyJwk,
   inferAlgFromKeyShape,
+  DEFAULT_MAX_SIGNATURE_LENGTH,
   isVerifyError,
   jwkThumbprint,
+  MAX_KEY_ID_LENGTH,
+  MAX_NONCE_LENGTH,
   JwksKeyStore,
   joinHeaderValues,
   listSignatureLabels,
@@ -2489,6 +2492,29 @@ export const DEMO_SIGN_GUARD_ERRORS: ReadonlyArray<string> = [
   `signRequest: "tag" must be at most 256 characters, got 257`,
   `signRequest: too many covered components: 65 (max 64)`,
 ];
+
+/**
+ * Length-limit segment (backlog #1700): hand-pinned boundary
+ * lengths for the three caps the demo had never shown —
+ * `MAX_KEY_ID_LENGTH` / `MAX_NONCE_LENGTH` (256 characters,
+ * sign side) and `DEFAULT_MAX_SIGNATURE_LENGTH` (65,536 bytes,
+ * verify side). Written as literals, never derived from the
+ * constants under test, so a mutated cap cannot resize the
+ * fixtures to match.
+ */
+export const DEMO_LENGTH_LIMIT_KEY_ID_LENGTH = 256;
+export const DEMO_LENGTH_LIMIT_NONCE_LENGTH = 256;
+export const DEMO_LENGTH_LIMIT_SIGNATURE_BYTES = 65536;
+/** Hand-pinned sign-side rejections one character past each cap. */
+export const DEMO_LENGTH_LIMIT_ERRORS: ReadonlyArray<string> = [
+  `signRequest: "keyId" must be at most 256 characters, got 257`,
+  `signRequest: "nonce" must be at most 256 characters, got 257`,
+];
+/** Hand-pinned verify-side verdict for an over-long signature header. */
+export const DEMO_LENGTH_LIMIT_SIGNATURE_CODE: VerifyFailureCode =
+  "SIGNATURE_TOO_LARGE";
+export const DEMO_LENGTH_LIMIT_SIGNATURE_REASON =
+  "signature header is 65537 bytes, over the maxSignatureLength=65536 byte limit";
 
 /** Key id of the closing ECDSA P-256 segment's signed request. */
 export const DEMO_P256_KEY_ID = "demo-p256-key-1";
@@ -9250,6 +9276,12 @@ export interface DemoResult {
   asyncOrThrowResponseTamperedError: VerifyError;
   /** Async or-throw segment: whether the response tamper error passed the `isVerifyError` guard. */
   asyncOrThrowResponseTamperedIsVerifyError: boolean;
+  /** Length-limit segment: verification at exactly the keyid/nonce caps (ok). */
+  lengthLimitVerification: VerifyResult;
+  /** Length-limit segment: sign-side rejections one character past each cap. */
+  lengthLimitErrors: ReadonlyArray<string>;
+  /** Length-limit segment: verdict for a signature header one byte over the default cap. */
+  lengthLimitSignatureVerification: VerifyResult;
   lines: string[];
 }
 
@@ -23493,6 +23525,84 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Length-limit segment (backlog #1700): the keyid/nonce caps
+  // and the default signature-header cap had tests but no demo.
+  // A request signed with a keyid and nonce exactly at the
+  // 256-character caps verifies (the identity echoes both at
+  // full length); one character past either cap is refused at
+  // signing with the pinned message; and the at-cap signed
+  // request with its signature header padded one byte past
+  // DEFAULT_MAX_SIGNATURE_LENGTH is refused at verification
+  // with SIGNATURE_TOO_LARGE before any parsing or crypto.
+  // Only lengths, codes, and messages are printed, never the
+  // 256-character values themselves, so the segment is
+  // byte-identical between runs.
+  const lengthLimitKeyId = "k".repeat(DEMO_LENGTH_LIMIT_KEY_ID_LENGTH);
+  const lengthLimitNonce = "n".repeat(DEMO_LENGTH_LIMIT_NONCE_LENGTH);
+  const lengthLimitSigned = signRequest(signGuardRequest, {
+    keyId: lengthLimitKeyId,
+    alg: "ed25519",
+    key: privateKey,
+    created: DEMO_CREATED,
+    nonce: lengthLimitNonce,
+  });
+  const lengthLimitVerification = verifyRequest(lengthLimitSigned, {
+    key: publicKey,
+    now: DEMO_CREATED + 60,
+  });
+  const lengthLimitErrors: string[] = [];
+  for (const attempt of [
+    { keyId: lengthLimitKeyId + "k", nonce: DEMO_NONCE },
+    { keyId: DEMO_KEY_ID, nonce: lengthLimitNonce + "n" },
+  ]) {
+    let error = "";
+    try {
+      signRequest(signGuardRequest, {
+        keyId: attempt.keyId,
+        alg: "ed25519",
+        key: privateKey,
+        created: DEMO_CREATED,
+        nonce: attempt.nonce,
+      });
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+    lengthLimitErrors.push(error);
+  }
+  const lengthLimitSignatureVerification = verifyRequest(
+    {
+      ...lengthLimitSigned,
+      headers: {
+        ...lengthLimitSigned.headers,
+        signature: "y".repeat(DEMO_LENGTH_LIMIT_SIGNATURE_BYTES + 1),
+      },
+    },
+    { key: publicKey, now: DEMO_CREATED + 60 },
+  );
+  if (
+    MAX_KEY_ID_LENGTH !== DEMO_LENGTH_LIMIT_KEY_ID_LENGTH ||
+    MAX_NONCE_LENGTH !== DEMO_LENGTH_LIMIT_NONCE_LENGTH ||
+    DEFAULT_MAX_SIGNATURE_LENGTH !== DEMO_LENGTH_LIMIT_SIGNATURE_BYTES ||
+    !lengthLimitVerification.ok ||
+    lengthLimitVerification.keyId !== lengthLimitKeyId ||
+    lengthLimitVerification.nonce !== lengthLimitNonce ||
+    lengthLimitErrors.some((e, i) => e !== DEMO_LENGTH_LIMIT_ERRORS[i]) ||
+    lengthLimitSignatureVerification.ok ||
+    lengthLimitSignatureVerification.code !==
+      DEMO_LENGTH_LIMIT_SIGNATURE_CODE ||
+    lengthLimitSignatureVerification.reason !==
+      DEMO_LENGTH_LIMIT_SIGNATURE_REASON
+  ) {
+    throw new Error(
+      `demo fixture broken: length-limit segment verification ` +
+        `${JSON.stringify({ ok: lengthLimitVerification.ok, keyIdLength: lengthLimitVerification.keyId?.length, nonceLength: lengthLimitVerification.nonce?.length })} ` +
+        `errors ${JSON.stringify(lengthLimitErrors)} signature verdict ` +
+        `${JSON.stringify(lengthLimitSignatureVerification)} instead of the pinned caps ` +
+        `${DEMO_LENGTH_LIMIT_KEY_ID_LENGTH}/${DEMO_LENGTH_LIMIT_NONCE_LENGTH}/${DEMO_LENGTH_LIMIT_SIGNATURE_BYTES} ` +
+        `and ${JSON.stringify(DEMO_LENGTH_LIMIT_ERRORS)}`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -24678,6 +24788,16 @@ export async function runDemo(): Promise<DemoResult> {
     `Tampered body under verifyAllLabelsOrThrowAsync: threw VerifyError (code ${asyncOrThrowTamperedError.code}, label ${asyncOrThrowTamperedError.label}) with both labels failing in the attached verifyResults — the first failure does not hide the gateway one`,
     `verifyResponseOrThrowAsync on the dual-signed response: OK (label ${asyncOrThrowResponseVerification.label}, keyid="${asyncOrThrowResponseVerification.keyId}", alg="${asyncOrThrowResponseVerification.alg}", nonce="${asyncOrThrowResponseVerification.nonce}") — resolved through the async resolver`,
     `Status flipped ${DEMO_GATEWAY_RESPONSE_STATUS} -> ${DEMO_GATEWAY_RESPONSE_TAMPERED_STATUS} under verifyResponseOrThrowAsync: threw VerifyError (code ${asyncOrThrowResponseTamperedError.code}, label ${asyncOrThrowResponseTamperedError.label})`,
+    "",
+    "Length limits: keyid and nonce are capped at 256 characters on the sign side (MAX_KEY_ID_LENGTH / MAX_NONCE_LENGTH) and the signature header at 65536 bytes by default on the verify side (DEFAULT_MAX_SIGNATURE_LENGTH) — at the cap everything still works, one past it is refused by name before any signature base is built or any crypto runs",
+    lengthLimitVerification.ok
+      ? `At the caps: a ${DEMO_LENGTH_LIMIT_KEY_ID_LENGTH}-character keyid and a ${DEMO_LENGTH_LIMIT_NONCE_LENGTH}-character nonce sign and verify OK (label ${lengthLimitVerification.label}, alg="ed25519")`
+      : `At the caps: FAILED (code ${lengthLimitVerification.code}: ${lengthLimitVerification.reason}) (unexpected — the at-cap keyid and nonce were supposed to verify)`,
+    `Over-long keyid rejected at signing: ${lengthLimitErrors[0]}`,
+    `Over-long nonce rejected at signing: ${lengthLimitErrors[1]}`,
+    lengthLimitSignatureVerification.ok === false
+      ? `Over-long signature header rejected at verification: FAILED (code ${lengthLimitSignatureVerification.code}: ${lengthLimitSignatureVerification.reason})`
+      : "Over-long signature header rejected at verification: OK (unexpected — the over-cap header was supposed to be refused)",
   ];
 
   return {
@@ -25356,6 +25476,9 @@ export async function runDemo(): Promise<DemoResult> {
     asyncOrThrowResponseResolverKeyIds,
     asyncOrThrowResponseTamperedError,
     asyncOrThrowResponseTamperedIsVerifyError,
+    lengthLimitVerification,
+    lengthLimitErrors,
+    lengthLimitSignatureVerification,
     lines,
   };
 }
