@@ -1240,6 +1240,13 @@
  * strings, and `assertStringArrayParam` over fixed
  * component-id and header-value lists, with the
  * null/array/non-string/non-array rejections asserted
+ * outside timing), plus the sign-side cap paths at their
+ * exact boundaries (`signRequest` with a 256-character
+ * `tag`, at `MAX_TAG_LENGTH`, and with 64 covered
+ * components, at `MAX_COVERED_COMPONENTS`, each signing
+ * ed25519 with `created` pinned and self-checked on every
+ * measured pass, with the one-past rejections — a
+ * 257-character tag and 65 covered components — pinned
  * outside timing).
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
@@ -1331,6 +1338,8 @@ import {
   joinHeaderValues,
   jwkThumbprint,
   listSignatureLabels,
+  MAX_COVERED_COMPONENTS,
+  MAX_TAG_LENGTH,
   memoizeAsyncKeyResolver,
   memoizeKeyResolver,
   parseSignatureField,
@@ -28473,6 +28482,166 @@ function benchmarkAssertStringArrayParam(): number {
   }, ITERATIONS);
 }
 
+/**
+ * Fixed boundary fixtures for the sign-side cap paths:
+ * a tag of exactly 256 characters (at `MAX_TAG_LENGTH`)
+ * and a covered list of exactly 64 pad headers (at
+ * `MAX_COVERED_COMPONENTS`), each present on the request
+ * so the signature base resolves. The boundary sizes are
+ * hand-pinned literals, never derived from the constants,
+ * and the constants themselves are pinned to the same
+ * literals outside timing — a mutated cap cannot resize
+ * the fixtures to match.
+ */
+const CAP_TAG = "t".repeat(256);
+const CAP_COVERED: string[] = Array.from(
+  { length: 64 },
+  (_, i) => `x-bench-pad-${String(i + 1).padStart(2, "0")}`,
+);
+const CAP_REQUEST = {
+  method: "POST",
+  url: "https://api.example.com/v1/payments",
+  headers: {
+    "content-type": "application/json",
+    ...Object.fromEntries(CAP_COVERED.map((name) => [name, "v"])),
+  },
+  body: fixture.body,
+};
+const CAP_CREATED = 1735689600;
+
+/**
+ * Outside-timing pins for the sign-side caps: the exported
+ * constants equal the hand-pinned literals, one character
+ * / one component past each cap is refused with the exact
+ * named message before any crypto runs, and the input
+ * request's headers are byte-identical after the refusals.
+ */
+function assertSignCapRejections(
+  privateKey: Parameters<typeof signRequest>[1]["key"],
+): void {
+  if (MAX_TAG_LENGTH !== 256 || MAX_COVERED_COMPONENTS !== 64)
+    throw new Error(
+      `benchmark self-check failed (outside timing): MAX_TAG_LENGTH=${MAX_TAG_LENGTH} MAX_COVERED_COMPONENTS=${MAX_COVERED_COMPONENTS} (expected 256 and 64)`,
+    );
+  const headersBefore = JSON.stringify(CAP_REQUEST.headers);
+  const cases: ReadonlyArray<{ run: () => void; expectedError: string }> = [
+    {
+      run: () =>
+        signRequest(CAP_REQUEST, {
+          keyId: "bench-key",
+          alg: "ed25519",
+          key: privateKey,
+          created: CAP_CREATED,
+          tag: "t".repeat(257),
+        }),
+      expectedError:
+        'signRequest: "tag" must be at most 256 characters, got 257',
+    },
+    {
+      run: () =>
+        signRequest(CAP_REQUEST, {
+          keyId: "bench-key",
+          alg: "ed25519",
+          key: privateKey,
+          created: CAP_CREATED,
+          coveredComponents: [...CAP_COVERED, "x-bench-pad-65"],
+        }),
+      expectedError:
+        "signRequest: too many covered components: 65 (max 64)",
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      entry.run();
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): sign-side cap gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+  if (JSON.stringify(CAP_REQUEST.headers) !== headersBefore)
+    throw new Error(
+      "benchmark self-check failed (outside timing): sign-side cap refusals mutated the input request headers",
+    );
+}
+
+/**
+ * Sign-side cap steady states: one measured call is one
+ * ed25519 `signRequest` exactly at the cap — a
+ * 256-character `tag` on the default coverage, or all 64
+ * pad headers covered — with `created` pinned, so the
+ * rows price what a caller at the documented limit pays
+ * (guard, base build and crypto together). Self-checks:
+ * the boundary signature verifies and echoes the pinned
+ * tag / first-and-last covered components outside timing,
+ * the one-past rejections are pinned there too, and the
+ * measured loop re-pins the emitted `signature-input`
+ * shape on every pass. Zero network, zero randomness, no
+ * wall-clock assertions.
+ */
+function benchmarkSignMaxTag(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  assertSignCapRejections(privateKey);
+  const sign = () =>
+    signRequest(CAP_REQUEST, {
+      keyId: "bench-key",
+      alg: "ed25519",
+      key: privateKey,
+      created: CAP_CREATED,
+      tag: CAP_TAG,
+    });
+  const control = verifyRequest(sign(), {
+    key: publicKey,
+    now: CAP_CREATED + 60,
+  });
+  if (!control.ok || control.tag !== CAP_TAG)
+    throw new Error(
+      `benchmark self-check failed (outside timing): 256-character tag control gave ${JSON.stringify(control)}`,
+    );
+  return measure(() => {
+    const input = sign().headers["signature-input"] ?? "";
+    if (!input.includes(`tag="${CAP_TAG}"`))
+      throw new Error(
+        "benchmark self-check failed (measured pass): signature-input does not carry the 256-character tag",
+      );
+  }, ITERATIONS);
+}
+
+function benchmarkSignMaxCovered(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const sign = () =>
+    signRequest(CAP_REQUEST, {
+      keyId: "bench-key",
+      alg: "ed25519",
+      key: privateKey,
+      created: CAP_CREATED,
+      coveredComponents: [...CAP_COVERED],
+    });
+  const control = verifyRequest(sign(), {
+    key: publicKey,
+    now: CAP_CREATED + 60,
+  });
+  if (!control.ok)
+    throw new Error(
+      `benchmark self-check failed (outside timing): 64-component control gave ${JSON.stringify(control)}`,
+    );
+  return measure(() => {
+    const input = sign().headers["signature-input"] ?? "";
+    if (
+      !input.includes('"x-bench-pad-01"') ||
+      !input.includes('"x-bench-pad-64"') ||
+      input.includes("x-bench-pad-65")
+    )
+      throw new Error(
+        "benchmark self-check failed (measured pass): signature-input does not carry exactly the 64 pad components",
+      );
+  }, ITERATIONS);
+}
+
 function fmt(ops: number): string {
   const s = ops >= 1000 ? ops.toLocaleString("en-US", { maximumFractionDigits: 0 }) : ops.toFixed(1);
   const perOpUs = (1e6 / ops).toFixed(2);
@@ -29472,6 +29641,16 @@ results.push({
   alg: "assertStringArrayParam (2 lists)",
   op: "guard",
   ops: benchmarkAssertStringArrayParam(),
+});
+results.push({
+  alg: "signRequest MAX_TAG_LENGTH (256-char tag)",
+  op: "sign",
+  ops: benchmarkSignMaxTag(),
+});
+results.push({
+  alg: "signRequest MAX_COVERED_COMPONENTS (64)",
+  op: "sign",
+  ops: benchmarkSignMaxCovered(),
 });
 
 console.log("alg                                    op      throughput");
