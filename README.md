@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3479 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3481 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3291,7 +3291,7 @@ silently truncated.
 | `VERIFY_OPTION_KEYS` | 25 keys | The `VerifyOptions` field names the unknown-option check accepts: `key`, `keyResolver`, `singleKeyFallback`, `candidateKeys`, `label`, `now`, `clockSkewToleranceSec`, `expiredToleranceSec`, `requireCreated`, `requireExpires`, `requireNonce`, `requireTag`, `requireContentDigest`, `maxSignatureAgeSec`, `maxSignatureInputLength`, `maxSignatureLength`, `expectedKeyId`, `expectedTag`, `expectedSignatureAgent`, `algFallback`, `allowedAlgs`, `replayCache`, `requiredComponents`, `allowEmptyCoveredComponents`, `structuredFieldTypes`. |
 | `VERIFY_ALL_OPTION_KEYS` | 47 keys | The `VerifyAllOptions` field names the unknown-option check accepts: `VERIFY_OPTION_KEYS` minus `label`, plus `keys`, `expectedKeyIds`, `expectedTags`, `expectedSignatureAgentByLabel`, `keyResolvers`, `candidateKeysByLabel`, `maxSignatureAgeSecByLabel`, `maxSignatureInputLengthByLabel`, `maxSignatureLengthByLabel`, `clockSkewToleranceSecByLabel`, `expiredToleranceSecByLabel`, `requiredComponentsByLabel`, `requiredLabels`, `algFallbackByLabel`, `allowedAlgsByLabel`, `requireCreatedByLabel`, `requireExpiresByLabel`, `requireNonceByLabel`, `replayCacheByLabel`, `requireTagByLabel`, `requireContentDigestByLabel`, `structuredFieldTypesByLabel`, `allowEmptyCoveredComponentsByLabel`. |
 
-The CLI demo (`npm run demo`) closes with two segments over these caps.
+The CLI demo (`npm run demo`) walks two segments over these caps.
 The length-limit segment walks three of them: a 256-character `keyid`
 and `nonce` sign and verify at exactly `MAX_KEY_ID_LENGTH` /
 `MAX_NONCE_LENGTH`, one character past either is refused at signing by
@@ -3528,7 +3528,12 @@ their own arguments before calling in.
   covered component, or sends a very long component list, is rejected
   rather than silently verified; 64 leaves roughly an order of
   magnitude of headroom over any realistic signature (this library's
-  own fixtures cover at most seven components).
+  own fixtures cover at most seven components). The CLI demo
+  (`npm run demo`) closes with a foundation segment that prints
+  `coveredComponentKey` identity keys for plain, quoted, upper-cased,
+  whitespace-padded and parameterized entries — the quoting/case
+  variants collapsing onto one key, `;req` and the `;key` values
+  staying distinct.
 - **Authority normalization** uses WHATWG `URL` semantics (lowercased, default
   ports elided). Both sides of this library agree with each other, but a
   foreign implementation with different normalization would disagree.
@@ -3556,7 +3561,12 @@ their own arguments before calling in.
   Streaming digest helpers (`contentDigestStream` / `digestStream`)
   compute the digest value chunk by chunk for a signer that hashes
   before signing, but signing and verification themselves still buffer
-  the whole body; there is no streaming verify path.
+  the whole body; there is no streaming verify path. The closing
+  foundation demo segment shows `bodyToBuffer` normalizing the same
+  31-byte payment body from its string, `Buffer` and
+  `Uint8Array`-subarray forms to one hand-pinned hex — the `Buffer`
+  passing through untouched, the subarray copying only its viewed
+  slice.
 - **In-memory replay cache only.** The optional `ReplayCache` is a
   per-process helper with a configurable TTL and LRU capacity cap. It
   can survive its *own* process's restart — export a snapshot before
@@ -7388,7 +7398,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3479 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3481 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

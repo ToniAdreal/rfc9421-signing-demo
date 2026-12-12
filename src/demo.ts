@@ -1585,11 +1585,13 @@ import {
   assertRsaModulusLength,
   buildJwksDocument,
   buildSignatureBase,
+  bodyToBuffer,
   canonicalizeStructuredFieldValue,
   canonicalizeStructuredFieldValueAs,
   contentDigest,
   contentDigestAlgOf,
   contentDigestStream,
+  coveredComponentKey,
   createVerifiedFetchHandler,
   createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
@@ -2550,6 +2552,50 @@ export const DEMO_DEFAULT_LIMIT_BODY_AT_CAP_STATUS = 200;
 export const DEMO_DEFAULT_LIMIT_BODY_OVER_STATUS = 413;
 export const DEMO_DEFAULT_LIMIT_BODY_OVER_CODE = "BODY_TOO_LARGE";
 export const DEMO_DEFAULT_LIMIT_BODY_HANDLER_CALLS = 1;
+
+/**
+ * Foundation segment (backlog #1712): hand-pinned expectations
+ * for the two foundation helpers the demo had never shown —
+ * `coveredComponentKey`, the identity key every sign and verify
+ * derives once per covered component to detect duplicate
+ * coverage, and `bodyToBuffer`, the normalization every
+ * content-digest computation pays before hashing. The covered
+ * corpus pairs each entry with the exact identity key the
+ * helper must return: plain, quoted and upper-cased spellings
+ * that collapse onto one identity, the whitespace-padded form,
+ * the `;req` form that stays distinct from the bare component,
+ * and parameterized forms whose parameter names fold case
+ * while their values stay verbatim. The body expectations pin
+ * `DEMO_BODY` (31 bytes) as literal hex, never derived from
+ * `bodyToBuffer` or `Buffer.from` at demo time, so a
+ * normalization bug cannot hide behind a tautological check.
+ */
+export const DEMO_FOUNDATION_COVERED_KEYS: ReadonlyArray<{
+  entry: string;
+  expected: string;
+}> = [
+  { entry: "@method", expected: "@method" },
+  { entry: '"@METHOD"', expected: "@method" },
+  { entry: "  @path  ", expected: "@path" },
+  { entry: "@method;req", expected: "@method;req" },
+  { entry: "@METHOD;REQ", expected: "@method;req" },
+  { entry: "content-digest;BS", expected: "content-digest;bs" },
+  {
+    entry: 'content-digest;key="sha-512"',
+    expected: 'content-digest;key="sha-512"',
+  },
+  {
+    entry: 'content-digest;KEY="sha-256"',
+    expected: 'content-digest;key="sha-256"',
+  },
+];
+/** Hand-pinned byte length of `DEMO_BODY`. */
+export const DEMO_FOUNDATION_BODY_BYTES = 31;
+/** Hand-pinned hex of `DEMO_BODY`'s exact bytes. */
+export const DEMO_FOUNDATION_BODY_HEX =
+  "7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d";
+/** Hand-pinned hex of the copy probe: bytes [1, 2, 3] copied before the view mutates. */
+export const DEMO_FOUNDATION_BODY_COPY_PROBE_HEX = "010203";
 
 /** Key id of the closing ECDSA P-256 segment's signed request. */
 export const DEMO_P256_KEY_ID = "demo-p256-key-1";
@@ -9331,6 +9377,18 @@ export interface DemoResult {
   defaultLimitBodyOverCode: string;
   /** Default-limit segment: business-handler invocations across both body requests (1). */
   defaultLimitBodyHandlerCalls: number;
+  /** Foundation segment: identity keys derived for the covered corpus, in corpus order. */
+  foundationCoveredKeys: string[];
+  /** Foundation segment: hex of `DEMO_BODY` normalized from its string form. */
+  foundationBodyStringHex: string;
+  /** Foundation segment: hex of `DEMO_BODY` normalized from its `Buffer` form. */
+  foundationBodyBufferHex: string;
+  /** Foundation segment: hex of `DEMO_BODY` normalized from its `Uint8Array` subarray form. */
+  foundationBodyViewHex: string;
+  /** Foundation segment: whether the `Buffer` form passed through as the same object. */
+  foundationBodyBufferPassthrough: boolean;
+  /** Foundation segment: hex of the copy probe after the source view mutated. */
+  foundationBodyCopyProbeHex: string;
   lines: string[];
 }
 
@@ -23815,6 +23873,72 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Foundation segment (backlog #1712): coveredComponentKey
+  // and bodyToBuffer had tests and bench rows (#1679) but no
+  // demo, so a caller could not see the identity key a covered
+  // entry collapses to or the bytes a body form hashes as.
+  // The segment derives the identity key for a fixed corpus —
+  // plain, quoted, upper-cased, whitespace-padded and
+  // parameterized entries — and normalizes the same 31-byte
+  // DEMO_BODY from its string, Buffer and Uint8Array-subarray
+  // forms, printing the keys and the shared hex. Every
+  // expectation is a hand-pinned constant above, never derived
+  // from the helpers under test, and the segment throws if a
+  // key, a collapse/distinctness half, a hex form, the Buffer
+  // pass-through, or the Uint8Array copy semantics drift.
+  // Only fixed strings and hex are printed, so the segment is
+  // byte-identical between runs.
+  const foundationCoveredKeys = DEMO_FOUNDATION_COVERED_KEYS.map((c) =>
+    coveredComponentKey(c.entry),
+  );
+  const foundationBodyBufferForm = Buffer.from(DEMO_BODY, "utf8");
+  const foundationBodyBacking = Buffer.concat([
+    Buffer.from([0x00, 0xff]),
+    foundationBodyBufferForm,
+    Buffer.from([0xfe]),
+  ]);
+  const foundationBodyView = new Uint8Array(
+    foundationBodyBacking.buffer,
+    foundationBodyBacking.byteOffset + 2,
+    foundationBodyBufferForm.length,
+  );
+  const foundationBodyStringHex = bodyToBuffer(DEMO_BODY).toString("hex");
+  const foundationBodyBuffer = bodyToBuffer(foundationBodyBufferForm);
+  const foundationBodyBufferHex = foundationBodyBuffer.toString("hex");
+  const foundationBodyBufferPassthrough =
+    foundationBodyBuffer === foundationBodyBufferForm;
+  const foundationBodyViewHex = bodyToBuffer(foundationBodyView).toString(
+    "hex",
+  );
+  const foundationCopyView = new Uint8Array([1, 2, 3]);
+  const foundationCopy = bodyToBuffer(foundationCopyView);
+  foundationCopyView[0] = 9;
+  const foundationBodyCopyProbeHex = foundationCopy.toString("hex");
+  if (
+    !DEMO_FOUNDATION_COVERED_KEYS.every(
+      (c, i) => foundationCoveredKeys[i] === c.expected,
+    ) ||
+    foundationCoveredKeys[0] !== foundationCoveredKeys[1] ||
+    foundationCoveredKeys[3] !== foundationCoveredKeys[4] ||
+    foundationCoveredKeys[0] === foundationCoveredKeys[3] ||
+    foundationCoveredKeys[6] === foundationCoveredKeys[7] ||
+    foundationBodyBufferForm.length !== DEMO_FOUNDATION_BODY_BYTES ||
+    foundationBodyStringHex !== DEMO_FOUNDATION_BODY_HEX ||
+    foundationBodyBufferHex !== DEMO_FOUNDATION_BODY_HEX ||
+    foundationBodyViewHex !== DEMO_FOUNDATION_BODY_HEX ||
+    !foundationBodyBufferPassthrough ||
+    foundationBodyCopyProbeHex !== DEMO_FOUNDATION_BODY_COPY_PROBE_HEX
+  ) {
+    throw new Error(
+      `demo fixture broken: foundation segment gave covered keys ${JSON.stringify(foundationCoveredKeys)} ` +
+        `and body hex string ${foundationBodyStringHex}, Buffer ${foundationBodyBufferHex}, Uint8Array ${foundationBodyViewHex} ` +
+        `(Buffer pass-through ${foundationBodyBufferPassthrough}, copy probe ${foundationBodyCopyProbeHex}), instead of the pinned keys ` +
+        `${JSON.stringify(DEMO_FOUNDATION_COVERED_KEYS.map((c) => c.expected))} with the quoting/case variants collapsed and ;req / ;key values distinct, ` +
+        `and hex ${DEMO_FOUNDATION_BODY_HEX} (${DEMO_FOUNDATION_BODY_BYTES} bytes) from all three forms with the Buffer passing through ` +
+        `and the copy probe at ${DEMO_FOUNDATION_BODY_COPY_PROBE_HEX}`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -25020,6 +25144,12 @@ export async function runDemo(): Promise<DemoResult> {
       : "Over the default signature-input cap: OK (unexpected — the over-cap signature-input was supposed to be refused)",
     `At the scaled-down body cap: a ${DEMO_DEFAULT_LIMIT_BODY_CAP}-byte signed body through createVerifiedFetchHandler with maxBodyBytes=${DEMO_DEFAULT_LIMIT_BODY_CAP} reaches the business handler (status ${defaultLimitBodyAtCapStatus}, handler calls ${defaultLimitBodyHandlerCalls}) — the same boundary the ${DEMO_DEFAULT_LIMIT_BODY_BYTES}-byte default applies at full scale`,
     `Over the scaled-down body cap: a ${DEMO_DEFAULT_LIMIT_BODY_CAP + 1}-byte body is answered ${defaultLimitBodyOverStatus} (code ${defaultLimitBodyOverCode}) before verification, handler calls still ${defaultLimitBodyHandlerCalls}`,
+    "",
+    "Foundation paths: coveredComponentKey derives the identity key every sign and verify pays once per covered component to detect duplicate coverage, and bodyToBuffer normalizes the body every content-digest computation hashes — both run before any cryptography, so their exact outputs are shown below",
+    `coveredComponentKey identity keys: ${DEMO_FOUNDATION_COVERED_KEYS.map((c, i) => `${JSON.stringify(c.entry)} -> ${JSON.stringify(foundationCoveredKeys[i]!)}`).join(", ")}`,
+    `Identity collapse and distinctness: ${JSON.stringify(DEMO_FOUNDATION_COVERED_KEYS[1]!.entry)} and ${JSON.stringify(DEMO_FOUNDATION_COVERED_KEYS[0]!.entry)} collapse onto the one key ${JSON.stringify(foundationCoveredKeys[0]!)} (a quoting/case repeat is a duplicate), while ${JSON.stringify(foundationCoveredKeys[3]!)} stays distinct from ${JSON.stringify(foundationCoveredKeys[0]!)} and ${JSON.stringify(foundationCoveredKeys[6]!)} stays distinct from ${JSON.stringify(foundationCoveredKeys[7]!)} (parameter names fold case, values stay verbatim)`,
+    `bodyToBuffer three forms: the string, Buffer and Uint8Array-subarray forms of ${DEMO_BODY} all normalize to hex ${foundationBodyStringHex} (${DEMO_FOUNDATION_BODY_BYTES} bytes) — string ${foundationBodyStringHex}, Buffer ${foundationBodyBufferHex}, Uint8Array ${foundationBodyViewHex}`,
+    `Body form semantics: the Buffer form passes through untouched (same object back: ${foundationBodyBufferPassthrough}), the Uint8Array form copies only its ${DEMO_FOUNDATION_BODY_BYTES} viewed bytes and never the 00ff / fe sentinel bytes around the slice, and mutating a view afterwards cannot rewrite bytes already copied (copy probe hex ${foundationBodyCopyProbeHex})`,
   ];
 
   return {
@@ -25708,6 +25838,12 @@ export async function runDemo(): Promise<DemoResult> {
     defaultLimitBodyOverStatus,
     defaultLimitBodyOverCode,
     defaultLimitBodyHandlerCalls,
+    foundationCoveredKeys,
+    foundationBodyStringHex,
+    foundationBodyBufferHex,
+    foundationBodyViewHex,
+    foundationBodyBufferPassthrough,
+    foundationBodyCopyProbeHex,
     lines,
   };
 }

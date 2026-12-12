@@ -62,10 +62,12 @@ import {
   parseSignatureField,
   parseSignatureInput,
   ReplayCache,
+  bodyToBuffer,
   buildSignatureBase,
   canonicalizeStructuredFieldValue,
   canonicalizeStructuredFieldValueAs,
   contentDigest,
+  coveredComponentKey,
   createVerifiedFetchHandler,
   createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
@@ -264,6 +266,10 @@ import {
   DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_BYTES,
   DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_CODE,
   DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_REASON,
+  DEMO_FOUNDATION_BODY_BYTES,
+  DEMO_FOUNDATION_BODY_COPY_PROBE_HEX,
+  DEMO_FOUNDATION_BODY_HEX,
+  DEMO_FOUNDATION_COVERED_KEYS,
   DEMO_SIGN_GUARD_LONG_TAG,
   DEMO_SIGN_GUARD_LONG_TAG_LENGTH,
   DEMO_SIGN_GUARD_MANY_COMPONENTS_COUNT,
@@ -15998,8 +16004,8 @@ test("demo async verified fetch handler segment rotates the keyid through create
   assert.equal(agentIdx, asyncHandlerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
-  // default limits (5) close it.
-  assert.equal(agentIdx + 29, lines.length);
+  // default limits (5) + blank + foundation paths (5) close it.
+  assert.equal(agentIdx + 35, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16341,8 +16347,8 @@ test("demo async verified handler segment rotates the keyid through createVerifi
   assert.equal(agentIdx, headerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
-  // default limits (5) close it.
-  assert.equal(agentIdx + 29, lines.length);
+  // default limits (5) + blank + foundation paths (5) close it.
+  assert.equal(agentIdx + 35, lines.length);
 });
 
 test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16382,8 +16388,8 @@ test("demo async verified handler segment lines print the rotation and the refus
   assert.equal(agentIdx, headerIdx + 8);
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
-  // default limits (5) close it.
-  assert.equal(agentIdx + 29, lines.length);
+  // default limits (5) + blank + foundation paths (5) close it.
+  assert.equal(agentIdx + 35, lines.length);
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -16855,14 +16861,14 @@ test("demo async or-throw segment resolves keys asynchronously and throws named 
   );
 
   // The segment sits right after streaming digest; the
-  // length-limit (#1700) and default-limit (#1709) segments
-  // close the demo after it.
+  // length-limit (#1700), default-limit (#1709) and
+  // foundation (#1712) segments close the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Async or-throw verification:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 17, lines.length);
+  assert.equal(headerIdx + 23, lines.length);
 });
 
 test("demo async or-throw segment lines print labels, resolver order, and thrown codes — byte-identical across runs", async () => {
@@ -16879,7 +16885,7 @@ test("demo async or-throw segment lines print labels, resolver order, and thrown
     `verifyResponseOrThrowAsync on the dual-signed response: OK (label merchant, keyid="${DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS[0]}", alg="ed25519", nonce="demo-add-response-sig-merchant-nonce-1") — resolved through the async resolver`,
     "Status flipped 200 -> 500 under verifyResponseOrThrowAsync: threw VerifyError (code SIGNATURE_MISMATCH, label merchant)",
   ]);
-  assert.equal(headerIdx + 17, lines.length);
+  assert.equal(headerIdx + 23, lines.length);
 
   // Deterministic double run: only pinned labels, keyids, and
   // codes are printed — never signature bytes.
@@ -16940,13 +16946,14 @@ test("demo length-limit segment verifies at the keyid/nonce caps and refuses one
   );
 
   // The segment sits right after async or-throw; the
-  // default-limit segment (#1709) closes the demo after it.
+  // default-limit (#1709) and foundation (#1712) segments
+  // close the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Length limits:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 11, lines.length);
+  assert.equal(headerIdx + 17, lines.length);
 });
 
 test("demo length-limit segment lines print caps and refusals — byte-identical across runs", async () => {
@@ -16963,7 +16970,7 @@ test("demo length-limit segment lines print caps and refusals — byte-identical
     'Over-long nonce rejected at signing: signRequest: "nonce" must be at most 256 characters, got 257',
     "Over-long signature header rejected at verification: FAILED (code SIGNATURE_TOO_LARGE: signature header is 65537 bytes, over the maxSignatureLength=65536 byte limit)",
   ]);
-  assert.equal(headerIdx + 11, lines.length);
+  assert.equal(headerIdx + 17, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
@@ -17068,13 +17075,14 @@ test("demo default-limit segment verifies at the default signature-input cap and
   );
   assert.equal(defaultLimitBodyHandlerCalls, 1);
 
-  // The segment closes the demo, right after length limits.
+  // The segment sits right after length limits; the
+  // foundation segment (#1712) closes the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Default limits:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(headerIdx + 11, lines.length);
 });
 
 test("demo default-limit segment lines print defaults and refusals — byte-identical across runs", async () => {
@@ -17091,11 +17099,128 @@ test("demo default-limit segment lines print defaults and refusals — byte-iden
     "At the scaled-down body cap: a 64-byte signed body through createVerifiedFetchHandler with maxBodyBytes=64 reaches the business handler (status 200, handler calls 1) — the same boundary the 1048576-byte default applies at full scale",
     "Over the scaled-down body cap: a 65-byte body is answered 413 (code BODY_TOO_LARGE) before verification, handler calls still 1",
   ]);
-  assert.equal(headerIdx + 5, lines.length);
+  assert.equal(headerIdx + 11, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
     l.startsWith("Default limits:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 5),
+    lines.slice(headerIdx, headerIdx + 5),
+  );
+});
+
+test("demo foundation segment derives identity keys and normalizes the body three ways", async () => {
+  const {
+    foundationCoveredKeys,
+    foundationBodyStringHex,
+    foundationBodyBufferHex,
+    foundationBodyViewHex,
+    foundationBodyBufferPassthrough,
+    foundationBodyCopyProbeHex,
+    lines,
+  } = await runDemo();
+
+  // The pinned expectations are literals, written out here
+  // independently of the demo constants they check.
+  assert.equal(DEMO_FOUNDATION_BODY_BYTES, 31);
+  assert.equal(
+    DEMO_FOUNDATION_BODY_HEX,
+    "7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d",
+  );
+  assert.equal(DEMO_FOUNDATION_BODY_COPY_PROBE_HEX, "010203");
+  assert.deepEqual(DEMO_FOUNDATION_COVERED_KEYS, [
+    { entry: "@method", expected: "@method" },
+    { entry: '"@METHOD"', expected: "@method" },
+    { entry: "  @path  ", expected: "@path" },
+    { entry: "@method;req", expected: "@method;req" },
+    { entry: "@METHOD;REQ", expected: "@method;req" },
+    { entry: "content-digest;BS", expected: "content-digest;bs" },
+    {
+      entry: 'content-digest;key="sha-512"',
+      expected: 'content-digest;key="sha-512"',
+    },
+    {
+      entry: 'content-digest;KEY="sha-256"',
+      expected: 'content-digest;key="sha-256"',
+    },
+  ]);
+
+  // The derived keys match the hand-pinned identities, and the
+  // library helper agrees entry by entry.
+  assert.deepEqual(foundationCoveredKeys, [
+    "@method",
+    "@method",
+    "@path",
+    "@method;req",
+    "@method;req",
+    "content-digest;bs",
+    'content-digest;key="sha-512"',
+    'content-digest;key="sha-256"',
+  ]);
+  for (const c of DEMO_FOUNDATION_COVERED_KEYS)
+    assert.equal(coveredComponentKey(c.entry), c.expected);
+
+  // Quoting/case variants collapse onto one identity (a
+  // duplicate), while ;req and the two ;key values stay
+  // distinct identities.
+  assert.equal(foundationCoveredKeys[0], foundationCoveredKeys[1]);
+  assert.equal(foundationCoveredKeys[3], foundationCoveredKeys[4]);
+  assert.notEqual(foundationCoveredKeys[0], foundationCoveredKeys[3]);
+  assert.notEqual(foundationCoveredKeys[6], foundationCoveredKeys[7]);
+
+  // All three body forms normalize to the one pinned hex, the
+  // Buffer form passes through as the same object, and the
+  // copy probe survives its view mutating.
+  assert.equal(Buffer.byteLength(DEMO_BODY, "utf8"), 31);
+  assert.equal(
+    bodyToBuffer(DEMO_BODY).toString("hex"),
+    "7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d",
+  );
+  assert.equal(foundationBodyStringHex, DEMO_FOUNDATION_BODY_HEX);
+  assert.equal(foundationBodyBufferHex, DEMO_FOUNDATION_BODY_HEX);
+  assert.equal(foundationBodyViewHex, DEMO_FOUNDATION_BODY_HEX);
+  assert.equal(foundationBodyBufferPassthrough, true);
+  assert.equal(
+    foundationBodyCopyProbeHex,
+    DEMO_FOUNDATION_BODY_COPY_PROBE_HEX,
+  );
+  assert.equal(foundationBodyCopyProbeHex, "010203");
+
+  // The segment closes the demo, right after default limits.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Foundation paths:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(lines[headerIdx - 1], "");
+  const defaultIdx = lines.findIndex((l) =>
+    l.startsWith("Default limits:"),
+  );
+  assert.ok(defaultIdx !== -1);
+  assert.equal(headerIdx, defaultIdx + 6);
+  assert.equal(headerIdx + 5, lines.length);
+});
+
+test("demo foundation segment lines print keys and body hex — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Foundation paths:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 5), [
+    "Foundation paths: coveredComponentKey derives the identity key every sign and verify pays once per covered component to detect duplicate coverage, and bodyToBuffer normalizes the body every content-digest computation hashes — both run before any cryptography, so their exact outputs are shown below",
+    'coveredComponentKey identity keys: "@method" -> "@method", "\\"@METHOD\\"" -> "@method", "  @path  " -> "@path", "@method;req" -> "@method;req", "@METHOD;REQ" -> "@method;req", "content-digest;BS" -> "content-digest;bs", "content-digest;key=\\"sha-512\\"" -> "content-digest;key=\\"sha-512\\"", "content-digest;KEY=\\"sha-256\\"" -> "content-digest;key=\\"sha-256\\""',
+    'Identity collapse and distinctness: "\\"@METHOD\\"" and "@method" collapse onto the one key "@method" (a quoting/case repeat is a duplicate), while "@method;req" stays distinct from "@method" and "content-digest;key=\\"sha-512\\"" stays distinct from "content-digest;key=\\"sha-256\\"" (parameter names fold case, values stay verbatim)',
+    'bodyToBuffer three forms: the string, Buffer and Uint8Array-subarray forms of {"amount":100,"currency":"USD"} all normalize to hex 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d (31 bytes) — string 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d, Buffer 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d, Uint8Array 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d',
+    "Body form semantics: the Buffer form passes through untouched (same object back: true), the Uint8Array form copies only its 31 viewed bytes and never the 00ff / fe sentinel bytes around the slice, and mutating a view afterwards cannot rewrite bytes already copied (copy probe hex 010203)",
+  ]);
+  assert.equal(headerIdx + 5, lines.length);
+
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Foundation paths:"),
   );
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 5),
