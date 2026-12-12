@@ -1346,6 +1346,7 @@ import {
   parseSignatureInput,
   ReplayCache,
   SIGN_OPTION_KEYS,
+  VERIFY_ALL_OPTION_KEYS,
   VERIFY_OPTION_KEYS,
   resolveComponent,
   secretKey,
@@ -28221,6 +28222,124 @@ function benchmarkAssertNoUnknownOptions(): number {
 }
 
 /**
+ * Fixed legal verify-all option set for the
+ * `VERIFY_ALL_OPTION_KEYS` guard path: 12 keys mixing the
+ * shared verify-side fields with the per-label maps only
+ * `verifyAllLabels` / `verifyAllLabelsAsync` accept
+ * (`keys`, `expectedKeyIds`, `requiredLabels`,
+ * `maxSignatureAgeSecByLabel`, `requireNonceByLabel`).
+ * Values are inert placeholders — the guard reads only own
+ * enumerable keys, never values — so the row prices exactly
+ * the fail-closed key scan the multi-label entry points pay
+ * before any other validation, against the longest of the
+ * three option allowlists (the shared verify keys minus
+ * `label`, plus the per-label keys).
+ */
+const GUARD_VERIFY_ALL_OPTS = {
+  keys: { sig1: null, sig2: null },
+  clockSkewToleranceSec: 60,
+  requireCreated: true,
+  requireExpires: true,
+  requireNonce: true,
+  maxSignatureAgeSec: 300,
+  expectedKeyIds: { sig1: "bench-key-1", sig2: "bench-key-2" },
+  allowedAlgs: ["ed25519"],
+  requiredComponents: ["@method", "content-digest"],
+  requiredLabels: ["sig1", "sig2"],
+  maxSignatureAgeSecByLabel: { sig1: 300, sig2: 600 },
+  requireNonceByLabel: { sig1: true, sig2: true },
+};
+
+function assertVerifyAllOptionGuardPass(label: string): void {
+  try {
+    assertNoUnknownOptions(
+      GUARD_VERIFY_ALL_OPTS,
+      VERIFY_ALL_OPTION_KEYS,
+      "verifyAllLabels",
+    );
+  } catch (e) {
+    throw new Error(
+      `benchmark self-check failed (${label}): assertNoUnknownOptions rejected a legal verify-all option set: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the verify-all
+ * guard fixture: a misspelled per-label safety option is
+ * rejected with the pinned named error, the single-label
+ * `label` key — deliberately absent from
+ * `VERIFY_ALL_OPTION_KEYS` — is rejected under the
+ * verify-all caller's name, and an unknown key set to
+ * `undefined` still counts as present, while a known
+ * per-label key set to `undefined` and an empty set pass.
+ * Kept outside timing — the measured steady state is the
+ * one successful scan only.
+ */
+function assertVerifyAllOptionRejections(): void {
+  const cases: ReadonlyArray<{ opts: object; expectedError: string }> = [
+    {
+      opts: { keys: {}, requireNoncesByLabel: { sig1: true } },
+      expectedError:
+        'invalid verifyAllLabels options: unknown option "requireNoncesByLabel"',
+    },
+    {
+      opts: { keys: {}, label: "sig1" },
+      expectedError:
+        'invalid verifyAllLabels options: unknown option "label"',
+    },
+    {
+      opts: { keys: {}, maxSignatureAgeByLabel: undefined },
+      expectedError:
+        'invalid verifyAllLabels options: unknown option "maxSignatureAgeByLabel"',
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      assertNoUnknownOptions(entry.opts, VERIFY_ALL_OPTION_KEYS, "verifyAllLabels");
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): assertNoUnknownOptions(verifyAllLabels) gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+  assertNoUnknownOptions({}, VERIFY_ALL_OPTION_KEYS, "verifyAllLabels");
+  assertNoUnknownOptions(
+    { requiredLabels: undefined },
+    VERIFY_ALL_OPTION_KEYS,
+    "verifyAllLabels",
+  );
+}
+
+/**
+ * `VERIFY_ALL_OPTION_KEYS` guard steady state: one measured
+ * call is one scan of the fixed 12-key verify-all option
+ * set against the verify-all allowlist — the fail-closed
+ * unknown-option check `verifyAllLabels` and
+ * `verifyAllLabelsAsync` run first, isolated here so the
+ * longest allowlist's cost is visible apart from the
+ * sign/verify pair row above and the end-to-end multi-label
+ * rows that bundle it with cryptography. Self-checks: the
+ * legal set plus the typo / `label` / undefined-unknown
+ * rejections are asserted exhaustively outside timing
+ * first, and the measured loop re-runs the scan on every
+ * pass (a fixture key typo would throw and fail the
+ * bench). Zero network, zero randomness, no wall-clock
+ * assertions.
+ */
+function benchmarkAssertVerifyAllOptions(): number {
+  assertVerifyAllOptionGuardPass("outside timing");
+  assertVerifyAllOptionRejections();
+  return measure(() => {
+    assertVerifyAllOptionGuardPass("measured pass");
+  }, ITERATIONS);
+}
+
+/**
  * Fixed legal covered lists for the
  * `assertCoveredComponentsShape` path: the bench fixture's
  * request coverage and a response coverage carrying
@@ -29621,6 +29740,11 @@ results.push({
   alg: "assertNoUnknownOptions (2 sets)",
   op: "guard",
   ops: benchmarkAssertNoUnknownOptions(),
+});
+results.push({
+  alg: "assertNoUnknownOptions verify-all (1 set)",
+  op: "guard",
+  ops: benchmarkAssertVerifyAllOptions(),
 });
 results.push({
   alg: "assertCoveredComponentsShape (2 lists)",
