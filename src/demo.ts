@@ -1635,6 +1635,8 @@ import {
   importPublicKeyJwkRsa,
   importSymmetricKeyJwk,
   inferAlgFromKeyShape,
+  DEFAULT_MAX_BODY_BYTES,
+  DEFAULT_MAX_SIGNATURE_INPUT_LENGTH,
   DEFAULT_MAX_SIGNATURE_LENGTH,
   isVerifyError,
   jwkThumbprint,
@@ -2515,6 +2517,39 @@ export const DEMO_LENGTH_LIMIT_SIGNATURE_CODE: VerifyFailureCode =
   "SIGNATURE_TOO_LARGE";
 export const DEMO_LENGTH_LIMIT_SIGNATURE_REASON =
   "signature header is 65537 bytes, over the maxSignatureLength=65536 byte limit";
+
+/**
+ * Default-limit segment (backlog #1709): hand-pinned boundary
+ * sizes for the two default caps the demo had never shown —
+ * `DEFAULT_MAX_SIGNATURE_INPUT_LENGTH` (65,536 bytes, verify
+ * side) and `DEFAULT_MAX_BODY_BYTES` (1,048,576 bytes, handler
+ * side). Written as literals, never derived from the constants
+ * under test, so a mutated default cannot resize the fixtures
+ * to match. The signature-input fixture reaches the cap with a
+ * covered header name padded by
+ * `DEMO_DEFAULT_LIMIT_PADDING_LENGTH` `a` characters after the
+ * fixed `x-default-limit-padding-` prefix; the body fixture
+ * walks the same boundary at a scaled-down explicit cap so the
+ * demo output stays small.
+ */
+export const DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_BYTES = 65536;
+export const DEMO_DEFAULT_LIMIT_BODY_BYTES = 1048576;
+export const DEMO_DEFAULT_LIMIT_PADDING_LENGTH = 65380;
+/** Hand-pinned verify-side verdict for a signature-input one byte over the default cap. */
+export const DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_CODE: VerifyFailureCode =
+  "SIGNATURE_INPUT_TOO_LARGE";
+export const DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_REASON =
+  "signature-input header is 65537 bytes, over the maxSignatureInputLength=65536 byte limit";
+/** Scaled-down explicit body cap the segment walks in place of the 1 MiB default. */
+export const DEMO_DEFAULT_LIMIT_BODY_CAP = 64;
+/** Signed body of exactly `DEMO_DEFAULT_LIMIT_BODY_CAP` bytes. */
+export const DEMO_DEFAULT_LIMIT_BODY =
+  '{"amount":100,"currency":"USD","note":"ppppppppppppppppppppppp"}';
+/** Hand-pinned handler verdicts for the scaled-down body boundary. */
+export const DEMO_DEFAULT_LIMIT_BODY_AT_CAP_STATUS = 200;
+export const DEMO_DEFAULT_LIMIT_BODY_OVER_STATUS = 413;
+export const DEMO_DEFAULT_LIMIT_BODY_OVER_CODE = "BODY_TOO_LARGE";
+export const DEMO_DEFAULT_LIMIT_BODY_HANDLER_CALLS = 1;
 
 /** Key id of the closing ECDSA P-256 segment's signed request. */
 export const DEMO_P256_KEY_ID = "demo-p256-key-1";
@@ -9282,6 +9317,20 @@ export interface DemoResult {
   lengthLimitErrors: ReadonlyArray<string>;
   /** Length-limit segment: verdict for a signature header one byte over the default cap. */
   lengthLimitSignatureVerification: VerifyResult;
+  /** Default-limit segment: verification of a signature-input exactly at the default cap (ok). */
+  defaultLimitSignatureInputVerification: VerifyResult;
+  /** Default-limit segment: measured signature-input size in bytes (65536). */
+  defaultLimitSignatureInputBytes: number;
+  /** Default-limit segment: verdict for a signature-input one byte over the default cap. */
+  defaultLimitSignatureInputOverVerification: VerifyResult;
+  /** Default-limit segment: handler status for a body exactly at the scaled-down cap (200). */
+  defaultLimitBodyAtCapStatus: number;
+  /** Default-limit segment: handler status for a body one byte over the scaled-down cap (413). */
+  defaultLimitBodyOverStatus: number;
+  /** Default-limit segment: `code` from the 413 body for the over-cap request. */
+  defaultLimitBodyOverCode: string;
+  /** Default-limit segment: business-handler invocations across both body requests (1). */
+  defaultLimitBodyHandlerCalls: number;
   lines: string[];
 }
 
@@ -23603,6 +23652,169 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Default-limit segment (backlog #1709): the two default
+  // caps — DEFAULT_MAX_SIGNATURE_INPUT_LENGTH and
+  // DEFAULT_MAX_BODY_BYTES — had tests and a constants table
+  // but no demo. The signature-input cap is walked at its real
+  // default: a covered header name padded to bring the header
+  // to exactly 65,536 bytes still verifies, and one more
+  // padding character is refused with SIGNATURE_INPUT_TOO_LARGE
+  // before any parsing or crypto. The body cap is walked at a
+  // scaled-down explicit maxBodyBytes of 64 bytes through
+  // createVerifiedFetchHandler (the 1 MiB default applies the
+  // same boundary at full scale, pinned by
+  // test/defaultMaxBodyBytes.test.ts): a signed 64-byte body
+  // reaches the business handler, a 65-byte body is answered
+  // 413 BODY_TOO_LARGE before verification. Only sizes,
+  // statuses, and codes are printed, never the padded header
+  // name, so the segment is byte-identical between runs.
+  const defaultLimitPaddingName =
+    "x-default-limit-padding-" +
+    "a".repeat(DEMO_DEFAULT_LIMIT_PADDING_LENGTH);
+  const defaultLimitRequest = {
+    method: "POST",
+    url: "https://api.example.com/v1/payments",
+    headers: {
+      "content-type": "application/json",
+      [defaultLimitPaddingName]: "1",
+    },
+    body: DEMO_BODY,
+  };
+  const defaultLimitSigned = signRequest(defaultLimitRequest, {
+    keyId: DEMO_KEY_ID,
+    alg: "ed25519",
+    key: privateKey,
+    created: DEMO_CREATED,
+    nonce: DEMO_NONCE,
+    coveredComponents: [...DEMO_COVERED_COMPONENTS, defaultLimitPaddingName],
+  });
+  const defaultLimitSignatureInputBytes = Buffer.byteLength(
+    defaultLimitSigned.headers["signature-input"] as string,
+    "utf8",
+  );
+  const defaultLimitSignatureInputVerification = verifyRequest(
+    defaultLimitSigned,
+    { key: publicKey, now: DEMO_CREATED + 60 },
+  );
+  const defaultLimitOverName = defaultLimitPaddingName + "a";
+  const defaultLimitOverSigned = signRequest(
+    {
+      ...defaultLimitRequest,
+      headers: {
+        "content-type": "application/json",
+        [defaultLimitOverName]: "1",
+      },
+    },
+    {
+      keyId: DEMO_KEY_ID,
+      alg: "ed25519",
+      key: privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_NONCE,
+      coveredComponents: [...DEMO_COVERED_COMPONENTS, defaultLimitOverName],
+    },
+  );
+  const defaultLimitSignatureInputOverVerification = verifyRequest(
+    defaultLimitOverSigned,
+    { key: publicKey, now: DEMO_CREATED + 60 },
+  );
+  let defaultLimitBodyHandlerCalls = 0;
+  const defaultLimitFetchHandler = createVerifiedFetchHandler(
+    { key: publicKey, now: DEMO_CREATED + 60 },
+    () => {
+      defaultLimitBodyHandlerCalls += 1;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+    { maxBodyBytes: DEMO_DEFAULT_LIMIT_BODY_CAP },
+  );
+  const defaultLimitBodySigned = signRequest(
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEMO_DEFAULT_LIMIT_BODY,
+    },
+    {
+      keyId: DEMO_KEY_ID,
+      alg: "ed25519",
+      key: privateKey,
+      created: DEMO_CREATED,
+      nonce: DEMO_NONCE,
+    },
+  );
+  const defaultLimitBodyWireHeaders = {
+    "Content-Type": "application/json",
+    "Signature-Input": defaultLimitBodySigned.headers[
+      "signature-input"
+    ] as string,
+    Signature: defaultLimitBodySigned.headers["signature"] as string,
+    "Content-Digest": defaultLimitBodySigned.headers[
+      "content-digest"
+    ] as string,
+  };
+  const defaultLimitBodyAtCapRes = await defaultLimitFetchHandler(
+    new Request("https://api.example.com/v1/payments", {
+      method: "POST",
+      headers: defaultLimitBodyWireHeaders,
+      body: DEMO_DEFAULT_LIMIT_BODY,
+    }),
+  );
+  const defaultLimitBodyAtCapStatus = defaultLimitBodyAtCapRes.status;
+  await defaultLimitBodyAtCapRes.text();
+  const defaultLimitBodyOverRes = await defaultLimitFetchHandler(
+    new Request("https://api.example.com/v1/payments", {
+      method: "POST",
+      headers: defaultLimitBodyWireHeaders,
+      body: DEMO_DEFAULT_LIMIT_BODY + "x",
+    }),
+  );
+  const defaultLimitBodyOverStatus = defaultLimitBodyOverRes.status;
+  let defaultLimitBodyOverCode = "";
+  try {
+    const parsed = JSON.parse(
+      await defaultLimitBodyOverRes.text(),
+    ) as { code?: unknown };
+    defaultLimitBodyOverCode =
+      typeof parsed.code === "string" ? parsed.code : "";
+  } catch {
+    defaultLimitBodyOverCode = "";
+  }
+  if (
+    DEFAULT_MAX_SIGNATURE_INPUT_LENGTH !==
+      DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_BYTES ||
+    DEFAULT_MAX_BODY_BYTES !== DEMO_DEFAULT_LIMIT_BODY_BYTES ||
+    defaultLimitSignatureInputBytes !==
+      DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_BYTES ||
+    !defaultLimitSignatureInputVerification.ok ||
+    defaultLimitSignatureInputVerification.keyId !== DEMO_KEY_ID ||
+    defaultLimitSignatureInputVerification.nonce !== DEMO_NONCE ||
+    defaultLimitSignatureInputOverVerification.ok ||
+    defaultLimitSignatureInputOverVerification.code !==
+      DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_CODE ||
+    defaultLimitSignatureInputOverVerification.reason !==
+      DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_REASON ||
+    Buffer.byteLength(DEMO_DEFAULT_LIMIT_BODY, "utf8") !==
+      DEMO_DEFAULT_LIMIT_BODY_CAP ||
+    defaultLimitBodyAtCapStatus !== DEMO_DEFAULT_LIMIT_BODY_AT_CAP_STATUS ||
+    defaultLimitBodyOverStatus !== DEMO_DEFAULT_LIMIT_BODY_OVER_STATUS ||
+    defaultLimitBodyOverCode !== DEMO_DEFAULT_LIMIT_BODY_OVER_CODE ||
+    defaultLimitBodyHandlerCalls !== DEMO_DEFAULT_LIMIT_BODY_HANDLER_CALLS
+  ) {
+    throw new Error(
+      `demo fixture broken: default-limit segment gave signature-input ${defaultLimitSignatureInputBytes} bytes ` +
+        `verifying ${JSON.stringify({ ok: defaultLimitSignatureInputVerification.ok, code: defaultLimitSignatureInputVerification.code, reason: defaultLimitSignatureInputVerification.reason })} ` +
+        `and one byte over ${JSON.stringify({ ok: defaultLimitSignatureInputOverVerification.ok, code: defaultLimitSignatureInputOverVerification.code, reason: defaultLimitSignatureInputOverVerification.reason })}, ` +
+        `body at the scaled-down cap ${defaultLimitBodyAtCapStatus} and one byte over ${defaultLimitBodyOverStatus} (${defaultLimitBodyOverCode}) ` +
+        `with ${defaultLimitBodyHandlerCalls} handler calls, instead of the pinned defaults ` +
+        `${DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_BYTES}/${DEMO_DEFAULT_LIMIT_BODY_BYTES}, an at-cap verification, ` +
+        `${DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_CODE} one byte over, and body ${DEMO_DEFAULT_LIMIT_BODY_AT_CAP_STATUS} / ` +
+        `${DEMO_DEFAULT_LIMIT_BODY_OVER_STATUS} (${DEMO_DEFAULT_LIMIT_BODY_OVER_CODE}) with ${DEMO_DEFAULT_LIMIT_BODY_HANDLER_CALLS} handler call`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -24798,6 +25010,16 @@ export async function runDemo(): Promise<DemoResult> {
     lengthLimitSignatureVerification.ok === false
       ? `Over-long signature header rejected at verification: FAILED (code ${lengthLimitSignatureVerification.code}: ${lengthLimitSignatureVerification.reason})`
       : "Over-long signature header rejected at verification: OK (unexpected — the over-cap header was supposed to be refused)",
+    "",
+    `Default limits: DEFAULT_MAX_SIGNATURE_INPUT_LENGTH is ${DEMO_DEFAULT_LIMIT_SIGNATURE_INPUT_BYTES} bytes and DEFAULT_MAX_BODY_BYTES is ${DEMO_DEFAULT_LIMIT_BODY_BYTES} bytes (1 MiB) — the signature-input cap is walked at its real default below and the body cap at a scaled-down explicit maxBodyBytes of ${DEMO_DEFAULT_LIMIT_BODY_CAP} bytes so the demo stays small; at either cap the request still verifies, one byte past it is refused by name before any crypto or business handler runs`,
+    defaultLimitSignatureInputVerification.ok
+      ? `At the default signature-input cap: a signature-input header of exactly ${defaultLimitSignatureInputBytes} bytes (a covered header name padded to reach the cap) signs and verifies OK (label ${defaultLimitSignatureInputVerification.label}, alg="ed25519")`
+      : `At the default signature-input cap: FAILED (code ${defaultLimitSignatureInputVerification.code}: ${defaultLimitSignatureInputVerification.reason}) (unexpected — the at-cap signature-input was supposed to verify)`,
+    defaultLimitSignatureInputOverVerification.ok === false
+      ? `Over the default signature-input cap: FAILED (code ${defaultLimitSignatureInputOverVerification.code}: ${defaultLimitSignatureInputOverVerification.reason})`
+      : "Over the default signature-input cap: OK (unexpected — the over-cap signature-input was supposed to be refused)",
+    `At the scaled-down body cap: a ${DEMO_DEFAULT_LIMIT_BODY_CAP}-byte signed body through createVerifiedFetchHandler with maxBodyBytes=${DEMO_DEFAULT_LIMIT_BODY_CAP} reaches the business handler (status ${defaultLimitBodyAtCapStatus}, handler calls ${defaultLimitBodyHandlerCalls}) — the same boundary the ${DEMO_DEFAULT_LIMIT_BODY_BYTES}-byte default applies at full scale`,
+    `Over the scaled-down body cap: a ${DEMO_DEFAULT_LIMIT_BODY_CAP + 1}-byte body is answered ${defaultLimitBodyOverStatus} (code ${defaultLimitBodyOverCode}) before verification, handler calls still ${defaultLimitBodyHandlerCalls}`,
   ];
 
   return {
@@ -25479,6 +25701,13 @@ export async function runDemo(): Promise<DemoResult> {
     lengthLimitVerification,
     lengthLimitErrors,
     lengthLimitSignatureVerification,
+    defaultLimitSignatureInputVerification,
+    defaultLimitSignatureInputBytes,
+    defaultLimitSignatureInputOverVerification,
+    defaultLimitBodyAtCapStatus,
+    defaultLimitBodyOverStatus,
+    defaultLimitBodyOverCode,
+    defaultLimitBodyHandlerCalls,
     lines,
   };
 }
