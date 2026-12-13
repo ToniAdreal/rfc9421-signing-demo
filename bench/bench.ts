@@ -1242,12 +1242,15 @@
  * null/array/non-string/non-array rejections asserted
  * outside timing), plus the sign-side cap paths at their
  * exact boundaries (`signRequest` with a 256-character
- * `tag`, at `MAX_TAG_LENGTH`, and with 64 covered
- * components, at `MAX_COVERED_COMPONENTS`, each signing
- * ed25519 with `created` pinned and self-checked on every
- * measured pass, with the one-past rejections — a
- * 257-character tag and 65 covered components — pinned
- * outside timing).
+ * `tag`, at `MAX_TAG_LENGTH`, with 64 covered
+ * components, at `MAX_COVERED_COMPONENTS`, with a
+ * 256-character `keyId`, at `MAX_KEY_ID_LENGTH`, and
+ * with a 256-character `nonce`, at `MAX_NONCE_LENGTH`,
+ * each signing ed25519 with `created` pinned and
+ * self-checked on every measured pass, with the one-past
+ * rejections — a 257-character tag, 65 covered
+ * components, a 257-character keyId and a 257-character
+ * nonce — pinned outside timing).
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -1339,6 +1342,8 @@ import {
   jwkThumbprint,
   listSignatureLabels,
   MAX_COVERED_COMPONENTS,
+  MAX_KEY_ID_LENGTH,
+  MAX_NONCE_LENGTH,
   MAX_TAG_LENGTH,
   memoizeAsyncKeyResolver,
   memoizeKeyResolver,
@@ -16581,19 +16586,28 @@ const JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE =
  * under the hold can only settle by hitting its deadline.
  *
  * Outside timing, three halves of the timeout contract are pinned
- * once: the priming refresh installs the one-key snapshot (one
- * fetch, the kid resolves, exactly one `stats().refreshes`, zero
- * failures); a held refresh rejects with the pinned timeout error,
- * makes exactly one fetch, counts exactly one more
- * `stats().refreshFailures` and no more `stats().refreshes`, and
- * leaves the snapshot and freshness untouched — the timeout is
- * terminal for retries, so no second attempt is ever started; and
- * a plain refresh afterwards still succeeds under the same
- * `fetchTimeoutMs` configuration, so a timeout never wedges the
- * store — the normal endpoint under the same deadline is the
- * proof the bench only prices the hung path. Every measured pass
+ * once: the priming refresh installs the one-key snapshot (the kid
+ * resolves, exactly one `stats().refreshes`); a held refresh
+ * rejects with the pinned timeout error, makes exactly one fetch,
+ * counts exactly one more `stats().refreshFailures` and no more
+ * `stats().refreshes`, and leaves the snapshot and freshness
+ * untouched — the timeout is terminal for retries, so no second
+ * attempt is ever started; and a plain refresh afterwards still
+ * succeeds under the same `fetchTimeoutMs` configuration, so a
+ * timeout never wedges the store — the normal endpoint under the
+ * same deadline is the proof the bench only prices the hung path.
+ * The two non-held outside-timing refreshes (priming and
+ * recovery) retry, bounded, when they reject with the pinned
+ * timeout error: on a loaded host even the loopback round trip
+ * can miss the 10ms deadline, which says nothing about the
+ * contract priced here, so the pins count those attempts (one
+ * request and one refresh failure each) instead of assuming a
+ * quiet host. Every measured pass
  * holds the response and re-proves the timeout half: the exact
- * timeout error, exactly one more fetch, exactly one more
+ * timeout error, at most one more fetch (a client-side abort can
+ * fire before the loopback request is counted server-side on a
+ * loaded host, so the server count is an upper bound; the exact
+ * per-pass proof is the failure counter), exactly one more
  * `stats().refreshFailures` and no more `stats().refreshes`, the
  * snapshot and freshness untouched, and the primed kid still
  * resolving — so the number prices the hung-endpoint bound a
@@ -16645,28 +16659,43 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
       fetchTimeoutMs: JWKS_REFRESH_FETCH_TIMEOUT_MS,
     });
     // Outside timing: the priming refresh installs the snapshot.
-    await store.refresh();
+    // A non-held refresh can still miss the 10ms deadline on a
+    // loaded host (the loopback round trip alone can exceed it),
+    // which says nothing about the timeout contract this row
+    // prices — so a priming attempt that rejects with the pinned
+    // timeout error is retried, bounded, and counted: every
+    // attempt reaches the server (one request each) and every
+    // timed-out attempt counts one refresh failure, and the pins
+    // below expect exactly those counted totals. Any other error
+    // still throws immediately. The measured passes are
+    // untouched: host load moves only these outside-timing
+    // attempt counts, never the row.
+    let primingTimeouts = 0;
+    for (;;) {
+      try {
+        await store.refresh();
+        break;
+      } catch (e) {
+        if (
+          !(e instanceof Error) ||
+          e.message !== JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE ||
+          primingTimeouts >= 9
+        )
+          throw e;
+        primingTimeouts++;
+      }
+    }
     const primedAt = store.lastRefreshedAt;
-    // `number`, not the inferred literal `1`: the `!== 1` throws
-    // below would otherwise narrow the counter to `1` and the
-    // `!== 2` check after the timeout would fail to compile
-    // (TS2367) — the expected counts are therefore `number`
-    // constants, the same dodge as
-    // `SIGNAL_ABORT_EXPECTED_REQUESTS` in
-    // benchmarkJwksRefreshSignal.
-    const FETCH_TIMEOUT_PRIMED_REQUESTS: number = 1;
-    const FETCH_TIMEOUT_POST_TIMEOUT_REQUESTS: number = 2;
-    const FETCH_TIMEOUT_POST_RECOVERY_REQUESTS: number = 3;
     if (
-      requests !== FETCH_TIMEOUT_PRIMED_REQUESTS ||
+      requests !== primingTimeouts + 1 ||
       primedAt === null ||
       store.size !== 1 ||
       store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
       store.stats().refreshes !== 1 ||
-      store.stats().refreshFailures !== 0
+      store.stats().refreshFailures !== primingTimeouts
     )
       throw new Error(
-        `benchmark self-check failed: priming fetchTimeoutMs refresh gave requests ${requests}, lastRefreshedAt ${primedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 1, a lastRefreshedAt, size 1, refreshes 1, refreshFailures 0, pinned kid resolving)`,
+        `benchmark self-check failed: priming fetchTimeoutMs refresh gave requests ${requests}, lastRefreshedAt ${primedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests ${primingTimeouts + 1} over ${primingTimeouts} timed-out priming attempts, a lastRefreshedAt, size 1, refreshes 1, refreshFailures ${primingTimeouts}, pinned kid resolving)`,
       );
     // Outside timing: a held refresh hits the deadline and rejects
     // with the pinned timeout error, terminal for retries.
@@ -16686,34 +16715,51 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
         `benchmark self-check failed: held fetchTimeoutMs refresh threw ${timeoutErr instanceof Error ? JSON.stringify(timeoutErr.message) : String(timeoutErr)} (expected ${JSON.stringify(JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE)})`,
       );
     if (
-      requests !== FETCH_TIMEOUT_POST_TIMEOUT_REQUESTS ||
+      requests !== primingTimeouts + 2 ||
       store.lastRefreshedAt !== primedAt ||
       store.size !== 1 ||
       store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
       store.stats().refreshes !== 1 ||
-      store.stats().refreshFailures !== 1
+      store.stats().refreshFailures !== primingTimeouts + 1
     )
       throw new Error(
-        `benchmark self-check failed: held fetchTimeoutMs refresh left requests ${requests}, lastRefreshedAt ${store.lastRefreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 2, lastRefreshedAt ${primedAt}, size 1, refreshes 1, refreshFailures 1, pinned kid resolving)`,
+        `benchmark self-check failed: held fetchTimeoutMs refresh left requests ${requests}, lastRefreshedAt ${store.lastRefreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests ${primingTimeouts + 2}, lastRefreshedAt ${primedAt}, size 1, refreshes 1, refreshFailures ${primingTimeouts + 1}, pinned kid resolving)`,
       );
     // Outside timing: a plain refresh afterwards still succeeds
     // under the same `fetchTimeoutMs` configuration — a timeout
     // never wedges the store, and the normal endpoint under the
     // same deadline is the proof the bench only prices the hung
-    // path.
-    await store.refresh();
+    // path. Like the priming refresh, a recovery attempt that
+    // misses the deadline on a loaded host is retried, bounded
+    // and counted; the pins expect the counted totals.
+    let recoveryTimeouts = 0;
+    for (;;) {
+      try {
+        await store.refresh();
+        break;
+      } catch (e) {
+        if (
+          !(e instanceof Error) ||
+          e.message !== JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE ||
+          recoveryTimeouts >= 9
+        )
+          throw e;
+        recoveryTimeouts++;
+      }
+    }
     const recoveredAt = store.lastRefreshedAt;
     if (
-      requests !== FETCH_TIMEOUT_POST_RECOVERY_REQUESTS ||
+      requests !== primingTimeouts + recoveryTimeouts + 3 ||
       recoveredAt === null ||
       recoveredAt < primedAt ||
       store.size !== 1 ||
       store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
       store.stats().refreshes !== 2 ||
-      store.stats().refreshFailures !== 1
+      store.stats().refreshFailures !==
+        primingTimeouts + recoveryTimeouts + 1
     )
       throw new Error(
-        `benchmark self-check failed: post-timeout refresh gave requests ${requests}, lastRefreshedAt ${recoveredAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests 3, lastRefreshedAt >= ${primedAt}, size 1, refreshes 2, refreshFailures 1, pinned kid resolving)`,
+        `benchmark self-check failed: post-timeout refresh gave requests ${requests}, lastRefreshedAt ${recoveredAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests ${primingTimeouts + recoveryTimeouts + 3}, lastRefreshedAt >= ${primedAt}, size 1, refreshes 2, refreshFailures ${primingTimeouts + recoveryTimeouts + 1}, pinned kid resolving)`,
       );
     // Baselines for the timed loop: each timed pass must move the
     // fetch count and the failure count by exactly one and nothing
@@ -16740,9 +16786,16 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
         throw new Error(
           `benchmark self-check failed: held fetchTimeoutMs refresh threw ${timedErr instanceof Error ? JSON.stringify(timedErr.message) : String(timedErr)} (expected ${JSON.stringify(JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE)})`,
         );
-      if (requests - timedRequests !== timedPasses)
+      // At most one fetch per pass: more would mean a retry after
+      // the timeout. Fewer server-side counts than passes is not
+      // a contract break — the client abort can fire before the
+      // loopback request is counted server-side on a loaded host
+      // (observed: 1 fetch counted over 2 passes, both rejecting
+      // with the pinned timeout error). The exact per-pass proof
+      // is the `refreshFailures` counter pinned just below.
+      if (requests - timedRequests > timedPasses)
         throw new Error(
-          `benchmark self-check failed: held fetchTimeoutMs refreshes made ${requests - timedRequests} fetches over ${timedPasses} passes (expected exactly one fetch per pass)`,
+          `benchmark self-check failed: held fetchTimeoutMs refreshes made ${requests - timedRequests} fetches over ${timedPasses} passes (expected at most one fetch per pass)`,
         );
       const stats = store.stats();
       if (
@@ -16765,12 +16818,12 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
         );
     }, ITERATIONS);
     if (
-      requests - timedRequests !== WARMUP + ITERATIONS ||
+      requests - timedRequests > WARMUP + ITERATIONS ||
       store.stats().refreshFailures !==
         timedStats.refreshFailures + WARMUP + ITERATIONS
     )
       throw new Error(
-        `benchmark self-check failed: timed fetchTimeoutMs refreshes made ${requests - timedRequests} fetches and counted ${store.stats().refreshFailures - timedStats.refreshFailures} failures (expected ${WARMUP + ITERATIONS} of each)`,
+        `benchmark self-check failed: timed fetchTimeoutMs refreshes made ${requests - timedRequests} fetches and counted ${store.stats().refreshFailures - timedStats.refreshFailures} failures (expected at most ${WARMUP + ITERATIONS} fetches and exactly ${WARMUP + ITERATIONS} failures)`,
       );
     return ops;
   } finally {
@@ -28603,16 +28656,21 @@ function benchmarkAssertStringArrayParam(): number {
 
 /**
  * Fixed boundary fixtures for the sign-side cap paths:
- * a tag of exactly 256 characters (at `MAX_TAG_LENGTH`)
- * and a covered list of exactly 64 pad headers (at
- * `MAX_COVERED_COMPONENTS`), each present on the request
- * so the signature base resolves. The boundary sizes are
- * hand-pinned literals, never derived from the constants,
- * and the constants themselves are pinned to the same
- * literals outside timing — a mutated cap cannot resize
- * the fixtures to match.
+ * a tag of exactly 256 characters (at `MAX_TAG_LENGTH`),
+ * a covered list of exactly 64 pad headers (at
+ * `MAX_COVERED_COMPONENTS`), a keyId of exactly 256
+ * characters (at `MAX_KEY_ID_LENGTH`) and a nonce of
+ * exactly 256 characters (at `MAX_NONCE_LENGTH`), the
+ * covered list present on the request so the signature
+ * base resolves. The boundary sizes are hand-pinned
+ * literals, never derived from the constants, and the
+ * constants themselves are pinned to the same literals
+ * outside timing — a mutated cap cannot resize the
+ * fixtures to match.
  */
 const CAP_TAG = "t".repeat(256);
+const CAP_KEY_ID = "k".repeat(256);
+const CAP_NONCE = "n".repeat(256);
 const CAP_COVERED: string[] = Array.from(
   { length: 64 },
   (_, i) => `x-bench-pad-${String(i + 1).padStart(2, "0")}`,
@@ -28638,9 +28696,14 @@ const CAP_CREATED = 1735689600;
 function assertSignCapRejections(
   privateKey: Parameters<typeof signRequest>[1]["key"],
 ): void {
-  if (MAX_TAG_LENGTH !== 256 || MAX_COVERED_COMPONENTS !== 64)
+  if (
+    MAX_TAG_LENGTH !== 256 ||
+    MAX_COVERED_COMPONENTS !== 64 ||
+    MAX_KEY_ID_LENGTH !== 256 ||
+    MAX_NONCE_LENGTH !== 256
+  )
     throw new Error(
-      `benchmark self-check failed (outside timing): MAX_TAG_LENGTH=${MAX_TAG_LENGTH} MAX_COVERED_COMPONENTS=${MAX_COVERED_COMPONENTS} (expected 256 and 64)`,
+      `benchmark self-check failed (outside timing): MAX_TAG_LENGTH=${MAX_TAG_LENGTH} MAX_COVERED_COMPONENTS=${MAX_COVERED_COMPONENTS} MAX_KEY_ID_LENGTH=${MAX_KEY_ID_LENGTH} MAX_NONCE_LENGTH=${MAX_NONCE_LENGTH} (expected 256, 64, 256 and 256)`,
     );
   const headersBefore = JSON.stringify(CAP_REQUEST.headers);
   const cases: ReadonlyArray<{ run: () => void; expectedError: string }> = [
@@ -28668,6 +28731,29 @@ function assertSignCapRejections(
       expectedError:
         "signRequest: too many covered components: 65 (max 64)",
     },
+    {
+      run: () =>
+        signRequest(CAP_REQUEST, {
+          keyId: "k".repeat(257),
+          alg: "ed25519",
+          key: privateKey,
+          created: CAP_CREATED,
+        }),
+      expectedError:
+        'signRequest: "keyId" must be at most 256 characters, got 257',
+    },
+    {
+      run: () =>
+        signRequest(CAP_REQUEST, {
+          keyId: "bench-key",
+          alg: "ed25519",
+          key: privateKey,
+          created: CAP_CREATED,
+          nonce: "n".repeat(257),
+        }),
+      expectedError:
+        'signRequest: "nonce" must be at most 256 characters, got 257',
+    },
   ];
   for (const entry of cases) {
     let message: string | null = null;
@@ -28691,16 +28777,17 @@ function assertSignCapRejections(
 /**
  * Sign-side cap steady states: one measured call is one
  * ed25519 `signRequest` exactly at the cap — a
- * 256-character `tag` on the default coverage, or all 64
- * pad headers covered — with `created` pinned, so the
+ * 256-character `tag` on the default coverage, all 64
+ * pad headers covered, a 256-character `keyId`, or a
+ * 256-character `nonce` — with `created` pinned, so the
  * rows price what a caller at the documented limit pays
  * (guard, base build and crypto together). Self-checks:
  * the boundary signature verifies and echoes the pinned
- * tag / first-and-last covered components outside timing,
- * the one-past rejections are pinned there too, and the
- * measured loop re-pins the emitted `signature-input`
- * shape on every pass. Zero network, zero randomness, no
- * wall-clock assertions.
+ * tag / first-and-last covered components / keyId /
+ * nonce outside timing, the one-past rejections are
+ * pinned there too, and the measured loop re-pins the
+ * emitted `signature-input` shape on every pass. Zero
+ * network, zero randomness, no wall-clock assertions.
  */
 function benchmarkSignMaxTag(): number {
   const { publicKey, privateKey } = generateEd25519KeyPair();
@@ -28757,6 +28844,61 @@ function benchmarkSignMaxCovered(): number {
     )
       throw new Error(
         "benchmark self-check failed (measured pass): signature-input does not carry exactly the 64 pad components",
+      );
+  }, ITERATIONS);
+}
+
+function benchmarkSignMaxKeyId(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  assertSignCapRejections(privateKey);
+  const sign = () =>
+    signRequest(CAP_REQUEST, {
+      keyId: CAP_KEY_ID,
+      alg: "ed25519",
+      key: privateKey,
+      created: CAP_CREATED,
+    });
+  const control = verifyRequest(sign(), {
+    key: publicKey,
+    now: CAP_CREATED + 60,
+  });
+  if (!control.ok || control.keyId !== CAP_KEY_ID)
+    throw new Error(
+      `benchmark self-check failed (outside timing): 256-character keyId control gave ${JSON.stringify(control)}`,
+    );
+  return measure(() => {
+    const input = sign().headers["signature-input"] ?? "";
+    if (!input.includes(`keyid="${CAP_KEY_ID}"`))
+      throw new Error(
+        "benchmark self-check failed (measured pass): signature-input does not carry the 256-character keyId",
+      );
+  }, ITERATIONS);
+}
+
+function benchmarkSignMaxNonce(): number {
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  assertSignCapRejections(privateKey);
+  const sign = () =>
+    signRequest(CAP_REQUEST, {
+      keyId: "bench-key",
+      alg: "ed25519",
+      key: privateKey,
+      created: CAP_CREATED,
+      nonce: CAP_NONCE,
+    });
+  const control = verifyRequest(sign(), {
+    key: publicKey,
+    now: CAP_CREATED + 60,
+  });
+  if (!control.ok || control.nonce !== CAP_NONCE)
+    throw new Error(
+      `benchmark self-check failed (outside timing): 256-character nonce control gave ${JSON.stringify(control)}`,
+    );
+  return measure(() => {
+    const input = sign().headers["signature-input"] ?? "";
+    if (!input.includes(`nonce="${CAP_NONCE}"`))
+      throw new Error(
+        "benchmark self-check failed (measured pass): signature-input does not carry the 256-character nonce",
       );
   }, ITERATIONS);
 }
@@ -29775,6 +29917,16 @@ results.push({
   alg: "signRequest MAX_COVERED_COMPONENTS (64)",
   op: "sign",
   ops: benchmarkSignMaxCovered(),
+});
+results.push({
+  alg: "signRequest MAX_KEY_ID_LENGTH (256-char keyId)",
+  op: "sign",
+  ops: benchmarkSignMaxKeyId(),
+});
+results.push({
+  alg: "signRequest MAX_NONCE_LENGTH (256-char nonce)",
+  op: "sign",
+  ops: benchmarkSignMaxNonce(),
 });
 
 console.log("alg                                    op      throughput");
