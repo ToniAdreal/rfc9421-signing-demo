@@ -1250,7 +1250,23 @@
  * self-checked on every measured pass, with the one-past
  * rejections — a 257-character tag, 65 covered
  * components, a 257-character keyId and a 257-character
- * nonce — pinned outside timing).
+ * nonce — pinned outside timing), plus the default-limit
+ * guard paths (`verifyRequest` with a `signature` header
+ * padded to exactly 65,536 bytes, at
+ * `DEFAULT_MAX_SIGNATURE_LENGTH`, verifying under the real
+ * default with no explicit limit option, and
+ * `createVerifiedFetchHandler` with a signed body exactly
+ * at an explicit scaled-down `maxBodyBytes` of 1,024
+ * bytes — the `DEFAULT_MAX_BODY_BYTES` default of
+ * 1,048,576 bytes applies the same boundary at full
+ * scale, pinned by `test/defaultMaxBodyBytes.test.ts`, so
+ * the bench fixture stays small — each self-checked on
+ * every measured pass, with the one-past rejections — a
+ * 65,537-byte signature header refused with
+ * `SIGNATURE_TOO_LARGE` and a 1,025-byte body answered
+ * 413 `BODY_TOO_LARGE` before verification — pinned
+ * outside timing, and both exported constants pinned to
+ * their hand-written literals there).
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -1296,7 +1312,9 @@ import {
   createVerifiedFetchHandlerAsync,
   createVerifiedHandler,
   createVerifiedHandlerAsync,
+  DEFAULT_MAX_BODY_BYTES,
   DEFAULT_MAX_SIGNATURE_INPUT_LENGTH,
+  DEFAULT_MAX_SIGNATURE_LENGTH,
   describeKey,
   exportPrivateKeyJwk,
   exportPrivateKeyJwkP256,
@@ -28903,6 +28921,274 @@ function benchmarkSignMaxNonce(): number {
   }, ITERATIONS);
 }
 
+/**
+ * Fixed boundary fixtures for the default-limit guard
+ * paths (backlog #1724): the verify-side signature-header
+ * cap is walked at its real default — a signed request
+ * whose `signature` dictionary carries an unreferenced
+ * `pad` member sized so the whole header is exactly
+ * 65,536 bytes, at `DEFAULT_MAX_SIGNATURE_LENGTH`, still
+ * verifies under the default (no explicit
+ * `maxSignatureLength` option is passed, so the default
+ * itself is what prices). The body cap is walked at a
+ * scaled-down explicit `maxBodyBytes` of 1,024 bytes
+ * through `createVerifiedFetchHandler`: the
+ * `DEFAULT_MAX_BODY_BYTES` default of 1,048,576 bytes
+ * applies the same boundary at full scale (pinned by
+ * `test/defaultMaxBodyBytes.test.ts`), and the scaled
+ * fixture keeps the bench from buffering a megabyte per
+ * pass. The boundary sizes are hand-pinned literals,
+ * never derived from the constants, and both constants
+ * are pinned to the same literals outside timing — a
+ * mutated default cannot resize the fixtures to match.
+ */
+const DEFAULT_CAP_SIGNATURE_BYTES = 65_536;
+const DEFAULT_CAP_BODY_BYTES = 1_048_576;
+const DEFAULT_CAP_SCALED_BODY_BYTES = 1024;
+const DEFAULT_CAP_KEY_ID = "bench-default-cap-1";
+const DEFAULT_CAP_NONCE = "bench-default-cap-nonce-1";
+const DEFAULT_CAP_BODY_PREFIX =
+  '{"amount":10000,"currency":"USD","pad":"';
+const DEFAULT_CAP_BODY =
+  DEFAULT_CAP_BODY_PREFIX +
+  "x".repeat(
+    DEFAULT_CAP_SCALED_BODY_BYTES -
+      DEFAULT_CAP_BODY_PREFIX.length -
+      '"}'.length,
+  ) +
+  '"}';
+/** Pinned 200 body for the body-cap row: the business handler echoes the verified keyid. */
+const DEFAULT_CAP_RESPONSE_BODY = JSON.stringify({
+  ok: true,
+  keyId: DEFAULT_CAP_KEY_ID,
+});
+
+/**
+ * Outside-timing pins for the default limits: both
+ * exported constants equal the hand-pinned literals and
+ * the scaled body fixture is exactly its pinned size.
+ */
+function assertDefaultCapConstants(): void {
+  if (
+    DEFAULT_MAX_SIGNATURE_LENGTH !== 65_536 ||
+    DEFAULT_MAX_BODY_BYTES !== 1_048_576
+  )
+    throw new Error(
+      `benchmark self-check failed (outside timing): DEFAULT_MAX_SIGNATURE_LENGTH=${DEFAULT_MAX_SIGNATURE_LENGTH} DEFAULT_MAX_BODY_BYTES=${DEFAULT_MAX_BODY_BYTES} (expected 65536 and 1048576)`,
+    );
+  if (
+    Buffer.byteLength(DEFAULT_CAP_BODY, "utf8") !==
+    DEFAULT_CAP_SCALED_BODY_BYTES
+  )
+    throw new Error(
+      `benchmark self-check failed (outside timing): scaled body fixture is ${Buffer.byteLength(DEFAULT_CAP_BODY, "utf8")} bytes (expected ${DEFAULT_CAP_SCALED_BODY_BYTES})`,
+    );
+}
+
+/**
+ * Default signature-length guard steady state: one
+ * measured call is one ed25519 `verifyRequest` over a
+ * `signature` header of exactly 65,536 bytes — the
+ * `sig1` member plus an unreferenced `pad` dictionary
+ * member sized to reach the cap — under the real
+ * `DEFAULT_MAX_SIGNATURE_LENGTH` default (no explicit
+ * limit option), so the row prices what a caller at the
+ * documented limit pays (the pre-parse byte-length gate,
+ * the dictionary scan and the crypto together).
+ * Self-checks: the at-cap signature verifies and echoes
+ * the pinned keyId / nonce outside timing, one byte past
+ * the cap is refused there with the exact
+ * `SIGNATURE_TOO_LARGE` code and reason before any
+ * parsing or crypto, and the measured loop re-pins the
+ * ok verdict and keyId on every pass. Zero network, zero
+ * randomness, no wall-clock assertions.
+ */
+function benchmarkVerifyDefaultMaxSignatureLength(): number {
+  assertDefaultCapConstants();
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  const signed = signRequest(fixture, {
+    keyId: DEFAULT_CAP_KEY_ID,
+    alg: "ed25519",
+    key: privateKey,
+    created: CAP_CREATED,
+    nonce: DEFAULT_CAP_NONCE,
+  });
+  const baseSignature = signed.headers["signature"] as string;
+  const padPrefix = `${baseSignature}, pad=:`;
+  const padLength =
+    DEFAULT_CAP_SIGNATURE_BYTES -
+    Buffer.byteLength(padPrefix, "utf8") -
+    1;
+  if (padLength <= 0)
+    throw new Error(
+      `benchmark self-check failed (outside timing): base signature header leaves no room for the pad member (pad length ${padLength})`,
+    );
+  const atCapSignature = `${padPrefix}${"A".repeat(padLength)}:`;
+  if (
+    Buffer.byteLength(atCapSignature, "utf8") !==
+    DEFAULT_CAP_SIGNATURE_BYTES
+  )
+    throw new Error(
+      `benchmark self-check failed (outside timing): padded signature header is ${Buffer.byteLength(atCapSignature, "utf8")} bytes (expected ${DEFAULT_CAP_SIGNATURE_BYTES})`,
+    );
+  const atCap = {
+    ...signed,
+    headers: { ...signed.headers, signature: atCapSignature },
+  };
+  const control = verifyRequest(atCap, {
+    key: publicKey,
+    now: CAP_CREATED + 60,
+  });
+  if (
+    !control.ok ||
+    control.keyId !== DEFAULT_CAP_KEY_ID ||
+    control.nonce !== DEFAULT_CAP_NONCE
+  )
+    throw new Error(
+      `benchmark self-check failed (outside timing): at-cap signature control gave ${JSON.stringify(control)}`,
+    );
+  const over = verifyRequest(
+    {
+      ...signed,
+      headers: { ...signed.headers, signature: `${atCapSignature}A` },
+    },
+    { key: publicKey, now: CAP_CREATED + 60 },
+  );
+  if (
+    over.ok ||
+    over.code !== "SIGNATURE_TOO_LARGE" ||
+    over.reason !==
+      "signature header is 65537 bytes, over the maxSignatureLength=65536 byte limit"
+  )
+    throw new Error(
+      `benchmark self-check failed (outside timing): one byte past the signature cap gave ${JSON.stringify(over)} ` +
+        `(expected SIGNATURE_TOO_LARGE with the pinned reason)`,
+    );
+  return measure(() => {
+    const r = verifyRequest(atCap, {
+      key: publicKey,
+      now: CAP_CREATED + 60,
+    });
+    if (!r.ok || r.keyId !== DEFAULT_CAP_KEY_ID)
+      throw new Error(
+        "benchmark self-check failed (measured pass): at-cap signature did not verify with the pinned keyId",
+      );
+  }, ITERATIONS);
+}
+
+/**
+ * Default body-cap guard steady state, at scaled scale:
+ * one measured call is one `createVerifiedFetchHandler`
+ * delivery of a signed body of exactly 1,024 bytes under
+ * an explicit `maxBodyBytes` of 1,024 — the
+ * `DEFAULT_MAX_BODY_BYTES` default (1,048,576 bytes,
+ * pinned to its literal outside timing) applies the
+ * same boundary at full scale, and the scaled fixture
+ * keeps the bench from buffering a megabyte per pass.
+ * Self-checks on every measured pass pin the 200 status
+ * and the exact response body; asserted outside timing:
+ * one probe delivery reaches the business handler
+ * exactly once, a body one byte past the scaled cap is
+ * answered 413 `BODY_TOO_LARGE` before verification and
+ * never reaches the handler, and after the timed loop
+ * the handler-call count equals 1 + WARMUP + ITERATIONS.
+ * Zero network, zero randomness, no wall-clock
+ * assertions.
+ */
+async function benchmarkVerifiedFetchHandlerDefaultMaxBodyBytes(): Promise<number> {
+  assertDefaultCapConstants();
+  const { publicKey, privateKey } = generateEd25519KeyPair();
+  let calls = 0;
+  const handler = createVerifiedFetchHandler(
+    { key: publicKey, now: CAP_CREATED + 60 },
+    (_req, result) => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({ ok: true, keyId: result.keyId ?? null }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      );
+    },
+    { maxBodyBytes: DEFAULT_CAP_SCALED_BODY_BYTES },
+  );
+  const signed = signRequest(
+    {
+      method: "POST",
+      url: "https://api.example.com/v1/payments",
+      headers: { "content-type": "application/json" },
+      body: DEFAULT_CAP_BODY,
+    },
+    {
+      keyId: DEFAULT_CAP_KEY_ID,
+      alg: "ed25519",
+      key: privateKey,
+      created: CAP_CREATED,
+      nonce: DEFAULT_CAP_NONCE,
+    },
+  );
+  const wireHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Signature-Input": signed.headers["signature-input"] as string,
+    Signature: signed.headers["signature"] as string,
+    "Content-Digest": signed.headers["content-digest"] as string,
+  };
+  const deliver = async (body: string, where: string): Promise<void> => {
+    const res = await handler(
+      new Request("https://api.example.com/v1/payments", {
+        method: "POST",
+        headers: wireHeaders,
+        body,
+      }),
+    );
+    const text = await res.text();
+    if (res.status !== 200 || text !== DEFAULT_CAP_RESPONSE_BODY)
+      throw new Error(
+        `benchmark self-check failed: default body-cap ${where} delivery gave ${res.status} ${JSON.stringify(text)} ` +
+          `(expected 200 ${JSON.stringify(DEFAULT_CAP_RESPONSE_BODY)})`,
+      );
+  };
+  await deliver(DEFAULT_CAP_BODY, "probe");
+  if (calls !== 1)
+    throw new Error(
+      `benchmark self-check failed: probe called the handler ${calls} times (expected 1)`,
+    );
+  const overRes = await handler(
+    new Request("https://api.example.com/v1/payments", {
+      method: "POST",
+      headers: wireHeaders,
+      body: `${DEFAULT_CAP_BODY}x`,
+    }),
+  );
+  let overCode = "";
+  try {
+    const parsed = JSON.parse(await overRes.text()) as {
+      code?: unknown;
+    };
+    overCode = typeof parsed.code === "string" ? parsed.code : "";
+  } catch {
+    overCode = "";
+  }
+  if (overRes.status !== 413 || overCode !== "BODY_TOO_LARGE")
+    throw new Error(
+      `benchmark self-check failed: one byte past the scaled body cap gave ${overRes.status} (${overCode}) ` +
+        `(expected 413 BODY_TOO_LARGE)`,
+    );
+  if (calls !== 1)
+    throw new Error(
+      `benchmark self-check failed: over-cap probe called the handler ${calls} times (expected 1)`,
+    );
+  const ops = await measureAsync(async () => {
+    await deliver(DEFAULT_CAP_BODY, "timed");
+  }, ITERATIONS);
+  if (calls !== 1 + WARMUP + ITERATIONS)
+    throw new Error(
+      `benchmark self-check failed: handler called ${calls} times (expected ${1 + WARMUP + ITERATIONS})`,
+    );
+  return ops;
+}
+
 function fmt(ops: number): string {
   const s = ops >= 1000 ? ops.toLocaleString("en-US", { maximumFractionDigits: 0 }) : ops.toFixed(1);
   const perOpUs = (1e6 / ops).toFixed(2);
@@ -29927,6 +30213,16 @@ results.push({
   alg: "signRequest MAX_NONCE_LENGTH (256-char nonce)",
   op: "sign",
   ops: benchmarkSignMaxNonce(),
+});
+results.push({
+  alg: "verifyRequest DEFAULT_MAX_SIGNATURE_LENGTH (64KiB signature)",
+  op: "verify",
+  ops: benchmarkVerifyDefaultMaxSignatureLength(),
+});
+results.push({
+  alg: "createVerifiedFetchHandler DEFAULT_MAX_BODY_BYTES (scaled 1KiB)",
+  op: "verify",
+  ops: await benchmarkVerifiedFetchHandlerDefaultMaxBodyBytes(),
 });
 
 console.log("alg                                    op      throughput");
