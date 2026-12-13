@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3483 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3485 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2557,7 +2557,16 @@ values. Without a request to bind to, keep using the request-side API
   `SIGNATURE_BASE_BUILD_FAILED` on the verify side instead of
   being rescued by the trial order; unregistered fields keep the
   trial order, and the registry is caller configuration, never
-  wire data. In `verifyAllLabels`, `structuredFieldTypesByLabel`
+  wire data. The CLI demo closes with a structured-field type
+  registry segment that calls the registry helpers directly: three
+  registered fields resolve under differently-cased spellings
+  (field names match case-insensitively), an unregistered field
+  and a no-registry lookup both return `undefined` and keep the
+  trial order, the legal registry passes validation, an illegal
+  type (`"dict"`) is refused by name both at validation time and
+  on a direct lookup (which fails closed instead of falling
+  back), and one field mapped under two spellings is refused.
+  In `verifyAllLabels`, `structuredFieldTypesByLabel`
   maps a label to its own registry, replacing the global registry
   for that label (not merged); unmapped labels fall back to the
   global registry. `;sf` combines
@@ -3538,7 +3547,7 @@ their own arguments before calling in.
   rather than silently verified; 64 leaves roughly an order of
   magnitude of headroom over any realistic signature (this library's
   own fixtures cover at most seven components). The CLI demo
-  (`npm run demo`) closes with a foundation segment that prints
+  (`npm run demo`) includes a foundation segment that prints
   `coveredComponentKey` identity keys for plain, quoted, upper-cased,
   whitespace-padded and parameterized entries — the quoting/case
   variants collapsing onto one key, `;req` and the `;key` values
@@ -3570,7 +3579,7 @@ their own arguments before calling in.
   Streaming digest helpers (`contentDigestStream` / `digestStream`)
   compute the digest value chunk by chunk for a signer that hashes
   before signing, but signing and verification themselves still buffer
-  the whole body; there is no streaming verify path. The closing
+  the whole body; there is no streaming verify path. The
   foundation demo segment shows `bodyToBuffer` normalizing the same
   31-byte payment body from its string, `Buffer` and
   `Uint8Array`-subarray forms to one hand-pinned hex — the `Buffer`
@@ -7407,7 +7416,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3483 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3485 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

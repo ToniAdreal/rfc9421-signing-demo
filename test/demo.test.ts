@@ -88,6 +88,10 @@ import {
 } from "../src/index.js";
 import { checkSignatureHeaderLengths } from "../src/verify.js";
 import {
+  assertStructuredFieldTypes,
+  lookupStructuredFieldType,
+} from "../src/structuredFields.js";
+import {
   DEMO_ALG_FALLBACK_BY_LABEL_COVERED,
   DEMO_ALG_FALLBACK_BY_LABEL_CREATED,
   DEMO_ALG_FALLBACK_BY_LABEL_GATEWAY_ALG,
@@ -288,6 +292,15 @@ import {
   DEMO_FOUNDATION_BODY_COPY_PROBE_HEX,
   DEMO_FOUNDATION_BODY_HEX,
   DEMO_FOUNDATION_COVERED_KEYS,
+  DEMO_STRUCTURED_FIELD_CONTEXT,
+  DEMO_STRUCTURED_FIELD_DUPLICATE_ERROR,
+  DEMO_STRUCTURED_FIELD_INVALID_ASSERT_ERROR,
+  DEMO_STRUCTURED_FIELD_INVALID_FIELD,
+  DEMO_STRUCTURED_FIELD_INVALID_LOOKUP_ERROR,
+  DEMO_STRUCTURED_FIELD_INVALID_TYPE,
+  DEMO_STRUCTURED_FIELD_LOOKUPS,
+  DEMO_STRUCTURED_FIELD_REGISTRY,
+  DEMO_STRUCTURED_FIELD_UNREGISTERED,
   DEMO_SIGN_GUARD_LONG_TAG,
   DEMO_SIGN_GUARD_LONG_TAG_LENGTH,
   DEMO_SIGN_GUARD_MANY_COMPONENTS_COUNT,
@@ -16023,8 +16036,9 @@ test("demo async verified fetch handler segment rotates the keyid through create
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
   // default limits (5) + blank + foundation paths (5) + blank +
-  // header-length precheck (6) close it.
-  assert.equal(agentIdx + 42, lines.length);
+  // header-length precheck (6) + blank + structured-field
+  // registry (6) close it.
+  assert.equal(agentIdx + 49, lines.length);
 });
 
 test("demo async verified fetch handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16367,8 +16381,9 @@ test("demo async verified handler segment rotates the keyid through createVerifi
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
   // default limits (5) + blank + foundation paths (5) + blank +
-  // header-length precheck (6) close it.
-  assert.equal(agentIdx + 42, lines.length);
+  // header-length precheck (6) + blank + structured-field
+  // registry (6) close it.
+  assert.equal(agentIdx + 49, lines.length);
 });
 
 test("demo async verified handler segment lines print the rotation and the refusals — byte-identical across runs", async () => {
@@ -16409,8 +16424,9 @@ test("demo async verified handler segment lines print the rotation and the refus
   // Signature-Agent (5) + blank + streaming digest (5) + blank +
   // async or-throw (5) + blank + length limits (5) + blank +
   // default limits (5) + blank + foundation paths (5) + blank +
-  // header-length precheck (6) close it.
-  assert.equal(agentIdx + 42, lines.length);
+  // header-length precheck (6) + blank + structured-field
+  // registry (6) close it.
+  assert.equal(agentIdx + 49, lines.length);
 
   // Deterministic double run: only statuses, codes and call
   // counts are printed — never fresh key material — so the
@@ -16883,14 +16899,15 @@ test("demo async or-throw segment resolves keys asynchronously and throws named 
 
   // The segment sits right after streaming digest; the
   // length-limit (#1700), default-limit (#1709), foundation
-  // (#1712) and header-length precheck (#1715) segments close
-  // the demo after it.
+  // (#1712), header-length precheck (#1715) and
+  // structured-field registry (#1718) segments close the
+  // demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Async or-throw verification:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 30, lines.length);
+  assert.equal(headerIdx + 37, lines.length);
 });
 
 test("demo async or-throw segment lines print labels, resolver order, and thrown codes — byte-identical across runs", async () => {
@@ -16907,7 +16924,7 @@ test("demo async or-throw segment lines print labels, resolver order, and thrown
     `verifyResponseOrThrowAsync on the dual-signed response: OK (label merchant, keyid="${DEMO_ASYNC_OR_THROW_RESPONSE_RESOLVER_KEY_IDS[0]}", alg="ed25519", nonce="demo-add-response-sig-merchant-nonce-1") — resolved through the async resolver`,
     "Status flipped 200 -> 500 under verifyResponseOrThrowAsync: threw VerifyError (code SIGNATURE_MISMATCH, label merchant)",
   ]);
-  assert.equal(headerIdx + 30, lines.length);
+  assert.equal(headerIdx + 37, lines.length);
 
   // Deterministic double run: only pinned labels, keyids, and
   // codes are printed — never signature bytes.
@@ -16968,15 +16985,15 @@ test("demo length-limit segment verifies at the keyid/nonce caps and refuses one
   );
 
   // The segment sits right after async or-throw; the
-  // default-limit (#1709), foundation (#1712) and
-  // header-length precheck (#1715) segments close the demo
-  // after it.
+  // default-limit (#1709), foundation (#1712),
+  // header-length precheck (#1715) and structured-field
+  // registry (#1718) segments close the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Length limits:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 24, lines.length);
+  assert.equal(headerIdx + 31, lines.length);
 });
 
 test("demo length-limit segment lines print caps and refusals — byte-identical across runs", async () => {
@@ -16993,7 +17010,7 @@ test("demo length-limit segment lines print caps and refusals — byte-identical
     'Over-long nonce rejected at signing: signRequest: "nonce" must be at most 256 characters, got 257',
     "Over-long signature header rejected at verification: FAILED (code SIGNATURE_TOO_LARGE: signature header is 65537 bytes, over the maxSignatureLength=65536 byte limit)",
   ]);
-  assert.equal(headerIdx + 24, lines.length);
+  assert.equal(headerIdx + 31, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
@@ -17099,14 +17116,15 @@ test("demo default-limit segment verifies at the default signature-input cap and
   assert.equal(defaultLimitBodyHandlerCalls, 1);
 
   // The segment sits right after length limits; the
-  // foundation (#1712) and header-length precheck (#1715)
-  // segments close the demo after it.
+  // foundation (#1712), header-length precheck (#1715) and
+  // structured-field registry (#1718) segments close the
+  // demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Default limits:"),
   );
   assert.ok(headerIdx !== -1);
   assert.equal(lines[headerIdx - 1], "");
-  assert.equal(headerIdx + 18, lines.length);
+  assert.equal(headerIdx + 25, lines.length);
 });
 
 test("demo default-limit segment lines print defaults and refusals — byte-identical across runs", async () => {
@@ -17123,7 +17141,7 @@ test("demo default-limit segment lines print defaults and refusals — byte-iden
     "At the scaled-down body cap: a 64-byte signed body through createVerifiedFetchHandler with maxBodyBytes=64 reaches the business handler (status 200, handler calls 1) — the same boundary the 1048576-byte default applies at full scale",
     "Over the scaled-down body cap: a 65-byte body is answered 413 (code BODY_TOO_LARGE) before verification, handler calls still 1",
   ]);
-  assert.equal(headerIdx + 18, lines.length);
+  assert.equal(headerIdx + 25, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
@@ -17213,8 +17231,8 @@ test("demo foundation segment derives identity keys and normalizes the body thre
   assert.equal(foundationBodyCopyProbeHex, "010203");
 
   // The segment sits right after default limits; the
-  // header-length precheck segment (#1715) closes the demo
-  // after it.
+  // header-length precheck (#1715) and structured-field
+  // registry (#1718) segments close the demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Foundation paths:"),
   );
@@ -17225,7 +17243,7 @@ test("demo foundation segment derives identity keys and normalizes the body thre
   );
   assert.ok(defaultIdx !== -1);
   assert.equal(headerIdx, defaultIdx + 6);
-  assert.equal(headerIdx + 12, lines.length);
+  assert.equal(headerIdx + 19, lines.length);
 });
 
 test("demo foundation segment lines print keys and body hex — byte-identical across runs", async () => {
@@ -17242,7 +17260,7 @@ test("demo foundation segment lines print keys and body hex — byte-identical a
     'bodyToBuffer three forms: the string, Buffer and Uint8Array-subarray forms of {"amount":100,"currency":"USD"} all normalize to hex 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d (31 bytes) — string 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d, Buffer 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d, Uint8Array 7b22616d6f756e74223a3130302c2263757272656e6379223a22555344227d',
     "Body form semantics: the Buffer form passes through untouched (same object back: true), the Uint8Array form copies only its 31 viewed bytes and never the 00ff / fe sentinel bytes around the slice, and mutating a view afterwards cannot rewrite bytes already copied (copy probe hex 010203)",
   ]);
-  assert.equal(headerIdx + 12, lines.length);
+  assert.equal(headerIdx + 19, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
@@ -17363,7 +17381,9 @@ test("demo header-length precheck segment passes at the caps and refuses one byt
     undefined,
   );
 
-  // The segment closes the demo, right after foundation paths.
+  // The segment sits right after foundation paths; the
+  // structured-field registry segment (#1718) closes the
+  // demo after it.
   const headerIdx = lines.findIndex((l) =>
     l.startsWith("Header-length precheck:"),
   );
@@ -17374,7 +17394,7 @@ test("demo header-length precheck segment passes at the caps and refuses one byt
   );
   assert.ok(foundationIdx !== -1);
   assert.equal(headerIdx, foundationIdx + 6);
-  assert.equal(headerIdx + 6, lines.length);
+  assert.equal(headerIdx + 13, lines.length);
 });
 
 test("demo header-length precheck segment lines print verdicts and reasons — byte-identical across runs", async () => {
@@ -17392,11 +17412,196 @@ test("demo header-length precheck segment lines print verdicts and reasons — b
     "Precheck order and measurement: with both headers one byte over, the input verdict wins (code SIGNATURE_INPUT_TOO_LARGE) because signature-input is measured first; a 96-character input carrying one two-byte é measures 97 bytes and is refused the same way (bytes, not characters); and missing headers pass this gate untouched (verdict: undefined) — absence is the caller's MISSING_* checks to report, not this gate's",
     "At the defaults: a 65536-byte signature-input with no explicit caps passes (verdict: undefined), and 65537 bytes is refused (code SIGNATURE_INPUT_TOO_LARGE: signature-input header is 65537 bytes, over the maxSignatureInputLength=65536 byte limit) — the same boundary the default-limit segment walks end to end, seen here at the gate itself",
   ]);
-  assert.equal(headerIdx + 6, lines.length);
+  assert.equal(headerIdx + 13, lines.length);
 
   const second = await runDemo();
   const secondIdx = second.lines.findIndex((l) =>
     l.startsWith("Header-length precheck:"),
+  );
+  assert.deepEqual(
+    second.lines.slice(secondIdx, secondIdx + 6),
+    lines.slice(headerIdx, headerIdx + 6),
+  );
+});
+
+test("demo structured-field registry segment resolves registered types and refuses illegal registries", async () => {
+  const {
+    structuredFieldLookups,
+    structuredFieldUnregisteredType,
+    structuredFieldNoRegistryType,
+    structuredFieldValidRegistryAccepted,
+    structuredFieldInvalidAssertError,
+    structuredFieldInvalidLookupError,
+    structuredFieldDuplicateError,
+    lines,
+  } = await runDemo();
+
+  // The pinned registry, corpus and refusals are literals,
+  // written out here independently of the demo constants.
+  assert.deepEqual(DEMO_STRUCTURED_FIELD_REGISTRY, {
+    "X-Payment-Quota": "dictionary",
+    "x-settlement-tags": "list",
+    "X-Amount-Limit": "item",
+  });
+  assert.deepEqual(DEMO_STRUCTURED_FIELD_LOOKUPS, [
+    { field: "x-payment-quota", expected: "dictionary" },
+    { field: "X-SETTLEMENT-TAGS", expected: "list" },
+    { field: "x-amount-limit", expected: "item" },
+  ]);
+  assert.equal(DEMO_STRUCTURED_FIELD_UNREGISTERED, "x-unregistered");
+  assert.equal(DEMO_STRUCTURED_FIELD_CONTEXT, "signRequest");
+  assert.equal(DEMO_STRUCTURED_FIELD_INVALID_TYPE, "dict");
+  assert.equal(DEMO_STRUCTURED_FIELD_INVALID_FIELD, "x-payment-quota");
+  assert.equal(
+    DEMO_STRUCTURED_FIELD_INVALID_ASSERT_ERROR,
+    'signRequest: `structuredFieldTypes["x-payment-quota"]` must be "dictionary" | "list" | "item", got "dict"',
+  );
+  assert.equal(
+    DEMO_STRUCTURED_FIELD_INVALID_LOOKUP_ERROR,
+    'structuredFieldTypes: field "x-payment-quota" must be "dictionary" | "list" | "item", got "dict"',
+  );
+  assert.equal(
+    DEMO_STRUCTURED_FIELD_DUPLICATE_ERROR,
+    'signRequest: `structuredFieldTypes` maps field "x-payment-quota" twice (field names are case-insensitive)',
+  );
+
+  // Registered fields resolve under any spelling; the
+  // unregistered field and the no-registry lookup stay
+  // undefined (the trial-order fallback).
+  assert.deepEqual(structuredFieldLookups, [
+    "dictionary",
+    "list",
+    "item",
+  ]);
+  assert.equal(structuredFieldUnregisteredType, undefined);
+  assert.equal(structuredFieldNoRegistryType, undefined);
+  assert.equal(structuredFieldValidRegistryAccepted, true);
+  assert.equal(
+    structuredFieldInvalidAssertError,
+    DEMO_STRUCTURED_FIELD_INVALID_ASSERT_ERROR,
+  );
+  assert.equal(
+    structuredFieldInvalidLookupError,
+    DEMO_STRUCTURED_FIELD_INVALID_LOOKUP_ERROR,
+  );
+  assert.equal(
+    structuredFieldDuplicateError,
+    DEMO_STRUCTURED_FIELD_DUPLICATE_ERROR,
+  );
+
+  // The library helpers agree on independently rebuilt
+  // fixtures: case-insensitive hits, undefined fallbacks, the
+  // legal registry accepted, and the three refusals thrown
+  // with the pinned wording.
+  const registry = {
+    "X-Payment-Quota": "dictionary",
+    "x-settlement-tags": "list",
+    "X-Amount-Limit": "item",
+  } as const;
+  assert.equal(
+    lookupStructuredFieldType(registry, "x-payment-quota"),
+    "dictionary",
+  );
+  assert.equal(
+    lookupStructuredFieldType(registry, "X-SETTLEMENT-TAGS"),
+    "list",
+  );
+  assert.equal(
+    lookupStructuredFieldType(registry, "x-amount-limit"),
+    "item",
+  );
+  assert.equal(
+    lookupStructuredFieldType(registry, "x-unregistered"),
+    undefined,
+  );
+  assert.equal(
+    lookupStructuredFieldType(undefined, "x-payment-quota"),
+    undefined,
+  );
+  assert.doesNotThrow(() =>
+    assertStructuredFieldTypes(registry, "signRequest"),
+  );
+  assert.throws(
+    () =>
+      assertStructuredFieldTypes(
+        { "x-payment-quota": "dict" } as never,
+        "signRequest",
+      ),
+    (e: unknown) => {
+      assert.ok(e instanceof Error);
+      assert.equal(
+        e.message,
+        'signRequest: `structuredFieldTypes["x-payment-quota"]` must be "dictionary" | "list" | "item", got "dict"',
+      );
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      lookupStructuredFieldType(
+        { "x-payment-quota": "dict" } as never,
+        "x-payment-quota",
+      ),
+    (e: unknown) => {
+      assert.ok(e instanceof Error);
+      assert.equal(
+        e.message,
+        'structuredFieldTypes: field "x-payment-quota" must be "dictionary" | "list" | "item", got "dict"',
+      );
+      return true;
+    },
+  );
+  assert.throws(
+    () =>
+      assertStructuredFieldTypes(
+        { "X-Payment-Quota": "dictionary", "x-payment-quota": "list" },
+        "signRequest",
+      ),
+    (e: unknown) => {
+      assert.ok(e instanceof Error);
+      assert.equal(
+        e.message,
+        'signRequest: `structuredFieldTypes` maps field "x-payment-quota" twice (field names are case-insensitive)',
+      );
+      return true;
+    },
+  );
+
+  // The segment closes the demo, right after header-length
+  // precheck.
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Structured-field type registry:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.equal(lines[headerIdx - 1], "");
+  const precheckIdx = lines.findIndex((l) =>
+    l.startsWith("Header-length precheck:"),
+  );
+  assert.ok(precheckIdx !== -1);
+  assert.equal(headerIdx, precheckIdx + 7);
+  assert.equal(headerIdx + 6, lines.length);
+});
+
+test("demo structured-field registry segment lines print lookups and refusals — byte-identical across runs", async () => {
+  const first = await runDemo();
+  const { lines } = first;
+  const headerIdx = lines.findIndex((l) =>
+    l.startsWith("Structured-field type registry:"),
+  );
+  assert.ok(headerIdx !== -1);
+  assert.deepEqual(lines.slice(headerIdx, headerIdx + 6), [
+    "Structured-field type registry: lookupStructuredFieldType and assertStructuredFieldTypes are the registry contract behind every ;sf and ;key component — a caller that knows a field's RFC 9651 type pins it in structuredFieldTypes, and sign/verify parse a registered field only as that type instead of rescuing it through the Dictionary → List → Item trial order",
+    'Registered lookups: "x-payment-quota" -> "dictionary", "X-SETTLEMENT-TAGS" -> "list", "x-amount-limit" -> "item" — field names match case-insensitively, so the registry keys "X-Payment-Quota", "x-settlement-tags", "X-Amount-Limit" answer under any spelling',
+    'Unregistered fallback: "x-unregistered" is not in the registry, so its lookup returns undefined and the field keeps the Dictionary → List → Item trial order; with no registry at all, "x-payment-quota" likewise returns undefined — absence of a pin is never an error',
+    'Registry validation: assertStructuredFieldTypes accepts the three-field registry under the "signRequest" context (no throw) — every type is one of "dictionary" | "list" | "item" and no field is mapped twice',
+    'Illegal type refused: registering "x-payment-quota" as "dict" is rejected by name (signRequest: `structuredFieldTypes["x-payment-quota"]` must be "dictionary" | "list" | "item", got "dict"), and a direct lookup of that entry fails closed the same way (structuredFieldTypes: field "x-payment-quota" must be "dictionary" | "list" | "item", got "dict") instead of silently falling back to the trial order',
+    'Case-duplicate refused: mapping both "X-Payment-Quota" and "x-payment-quota" is rejected (signRequest: `structuredFieldTypes` maps field "x-payment-quota" twice (field names are case-insensitive)) — header field names are case-insensitive, so one field can never carry two types',
+  ]);
+  assert.equal(headerIdx + 6, lines.length);
+
+  const second = await runDemo();
+  const secondIdx = second.lines.findIndex((l) =>
+    l.startsWith("Structured-field type registry:"),
   );
   assert.deepEqual(
     second.lines.slice(secondIdx, secondIdx + 6),

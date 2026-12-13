@@ -1698,6 +1698,7 @@ import {
   type SignatureParams,
   type SignedHttpRequest,
   type SignedHttpResponse,
+  type StructuredFieldType,
   type VerifiedFetchFn,
   type VerifyAllOptions,
   type VerifyError,
@@ -1706,6 +1707,10 @@ import {
   type VerifyResult,
 } from "./index.js";
 import { checkSignatureHeaderLengths } from "./verify.js";
+import {
+  assertStructuredFieldTypes,
+  lookupStructuredFieldType,
+} from "./structuredFields.js";
 
 export const DEMO_KEY_ID = "demo-key-1";
 export const DEMO_CREATED = 1700000000;
@@ -2648,6 +2653,60 @@ export const DEMO_HEADER_LENGTH_DEFAULT_OVER_CODE: VerifyFailureCode =
   "SIGNATURE_INPUT_TOO_LARGE";
 export const DEMO_HEADER_LENGTH_DEFAULT_OVER_REASON =
   "signature-input header is 65537 bytes, over the maxSignatureInputLength=65536 byte limit";
+
+/**
+ * Structured-field type registry segment (backlog #1718):
+ * hand-pinned fixtures for `lookupStructuredFieldType` and
+ * `assertStructuredFieldTypes`, the registry contract behind
+ * every `;sf` / `;key` component. The `;sf` segments above
+ * reach the registry only through sign/verify, so its own
+ * rules were never visible: field names match
+ * case-insensitively, an unregistered field (or no registry
+ * at all) looks up as `undefined` and keeps the
+ * Dictionary → List → Item trial order, an illegal type is a
+ * named configuration error under the caller's context, a
+ * field mapped twice under two spellings is refused, and a
+ * direct lookup of an illegal entry fails closed instead of
+ * falling back. The registry pins one field per RFC 9651
+ * type under mixed-case keys; the lookup corpus spells each
+ * field differently from its key. Every expectation below is
+ * a hand-pinned literal, never derived from the helpers under
+ * test, so a mutated message cannot rewrite its own check.
+ */
+export const DEMO_STRUCTURED_FIELD_REGISTRY: Record<
+  string,
+  StructuredFieldType
+> = {
+  "X-Payment-Quota": "dictionary",
+  "x-settlement-tags": "list",
+  "X-Amount-Limit": "item",
+};
+/** Lookup corpus: each field spelled differently from its registry key. */
+export const DEMO_STRUCTURED_FIELD_LOOKUPS: ReadonlyArray<{
+  field: string;
+  expected: StructuredFieldType;
+}> = [
+  { field: "x-payment-quota", expected: "dictionary" },
+  { field: "X-SETTLEMENT-TAGS", expected: "list" },
+  { field: "x-amount-limit", expected: "item" },
+];
+/** A field the registry does not pin: its lookup must stay `undefined`. */
+export const DEMO_STRUCTURED_FIELD_UNREGISTERED = "x-unregistered";
+/** Caller context the registry assertions are exercised under. */
+export const DEMO_STRUCTURED_FIELD_CONTEXT = "signRequest";
+/** The illegal type name registered for the refusal half. */
+export const DEMO_STRUCTURED_FIELD_INVALID_TYPE = "dict";
+/** The field carrying the illegal type. */
+export const DEMO_STRUCTURED_FIELD_INVALID_FIELD = "x-payment-quota";
+/** Hand-pinned `assertStructuredFieldTypes` refusal for the illegal type. */
+export const DEMO_STRUCTURED_FIELD_INVALID_ASSERT_ERROR =
+  'signRequest: `structuredFieldTypes["x-payment-quota"]` must be "dictionary" | "list" | "item", got "dict"';
+/** Hand-pinned direct-lookup refusal for the same illegal entry. */
+export const DEMO_STRUCTURED_FIELD_INVALID_LOOKUP_ERROR =
+  'structuredFieldTypes: field "x-payment-quota" must be "dictionary" | "list" | "item", got "dict"';
+/** Hand-pinned refusal for one field mapped under two spellings. */
+export const DEMO_STRUCTURED_FIELD_DUPLICATE_ERROR =
+  'signRequest: `structuredFieldTypes` maps field "x-payment-quota" twice (field names are case-insensitive)';
 
 /** Key id of the closing ECDSA P-256 segment's signed request. */
 export const DEMO_P256_KEY_ID = "demo-p256-key-1";
@@ -9457,6 +9516,20 @@ export interface DemoResult {
   headerLengthDefaultAtCapVerdict: VerifyResult | undefined;
   /** Header-length precheck segment: verdict for a signature-input one byte over the default cap. */
   headerLengthDefaultOverVerdict: VerifyResult | undefined;
+  /** Structured-field registry segment: registered types for the lookup corpus, in corpus order. */
+  structuredFieldLookups: Array<StructuredFieldType | undefined>;
+  /** Structured-field registry segment: lookup of an unregistered field (undefined — trial-order fallback). */
+  structuredFieldUnregisteredType: StructuredFieldType | undefined;
+  /** Structured-field registry segment: lookup with no registry at all (undefined). */
+  structuredFieldNoRegistryType: StructuredFieldType | undefined;
+  /** Structured-field registry segment: whether the legal registry passed validation. */
+  structuredFieldValidRegistryAccepted: boolean;
+  /** Structured-field registry segment: named refusal for the illegal registered type. */
+  structuredFieldInvalidAssertError: string;
+  /** Structured-field registry segment: fail-closed refusal for a direct lookup of the illegal entry. */
+  structuredFieldInvalidLookupError: string;
+  /** Structured-field registry segment: refusal for one field mapped under two spellings. */
+  structuredFieldDuplicateError: string;
   lines: string[];
 }
 
@@ -24140,6 +24213,98 @@ export async function runDemo(): Promise<DemoResult> {
     );
   }
 
+  // Structured-field type registry segment (backlog #1718):
+  // lookupStructuredFieldType and assertStructuredFieldTypes
+  // had tests but no demo, and the ;sf segments above reach
+  // the registry only through sign/verify, so its own
+  // contract — case-insensitive lookup, undefined for an
+  // unregistered field (the trial-order fallback), a named
+  // configuration error for an illegal type, a case-duplicate
+  // refused, and a direct lookup of an illegal entry failing
+  // closed — was never visible. The segment calls both
+  // helpers directly on a fixed three-field registry. Every
+  // expectation is a hand-pinned constant above, and the
+  // segment throws if a lookup or a refusal message drifts.
+  // Only fixed field names, type names and messages are
+  // printed, so the segment is byte-identical between runs.
+  const structuredFieldLookups = DEMO_STRUCTURED_FIELD_LOOKUPS.map((l) =>
+    lookupStructuredFieldType(DEMO_STRUCTURED_FIELD_REGISTRY, l.field),
+  );
+  const structuredFieldUnregisteredType = lookupStructuredFieldType(
+    DEMO_STRUCTURED_FIELD_REGISTRY,
+    DEMO_STRUCTURED_FIELD_UNREGISTERED,
+  );
+  const structuredFieldNoRegistryType = lookupStructuredFieldType(
+    undefined,
+    DEMO_STRUCTURED_FIELD_LOOKUPS[0]!.field,
+  );
+  let structuredFieldValidRegistryAccepted = true;
+  try {
+    assertStructuredFieldTypes(
+      DEMO_STRUCTURED_FIELD_REGISTRY,
+      DEMO_STRUCTURED_FIELD_CONTEXT,
+    );
+  } catch {
+    structuredFieldValidRegistryAccepted = false;
+  }
+  const structuredFieldInvalidRegistry = {
+    [DEMO_STRUCTURED_FIELD_INVALID_FIELD]:
+      DEMO_STRUCTURED_FIELD_INVALID_TYPE,
+  } as unknown as Record<string, StructuredFieldType>;
+  let structuredFieldInvalidAssertError = "";
+  try {
+    assertStructuredFieldTypes(
+      structuredFieldInvalidRegistry,
+      DEMO_STRUCTURED_FIELD_CONTEXT,
+    );
+  } catch (err) {
+    structuredFieldInvalidAssertError =
+      err instanceof Error ? err.message : String(err);
+  }
+  let structuredFieldInvalidLookupError = "";
+  try {
+    lookupStructuredFieldType(
+      structuredFieldInvalidRegistry,
+      DEMO_STRUCTURED_FIELD_INVALID_FIELD,
+    );
+  } catch (err) {
+    structuredFieldInvalidLookupError =
+      err instanceof Error ? err.message : String(err);
+  }
+  let structuredFieldDuplicateError = "";
+  try {
+    assertStructuredFieldTypes(
+      { "X-Payment-Quota": "dictionary", "x-payment-quota": "list" },
+      DEMO_STRUCTURED_FIELD_CONTEXT,
+    );
+  } catch (err) {
+    structuredFieldDuplicateError =
+      err instanceof Error ? err.message : String(err);
+  }
+  if (
+    !DEMO_STRUCTURED_FIELD_LOOKUPS.every(
+      (l, i) => structuredFieldLookups[i] === l.expected,
+    ) ||
+    structuredFieldUnregisteredType !== undefined ||
+    structuredFieldNoRegistryType !== undefined ||
+    !structuredFieldValidRegistryAccepted ||
+    structuredFieldInvalidAssertError !==
+      DEMO_STRUCTURED_FIELD_INVALID_ASSERT_ERROR ||
+    structuredFieldInvalidLookupError !==
+      DEMO_STRUCTURED_FIELD_INVALID_LOOKUP_ERROR ||
+    structuredFieldDuplicateError !==
+      DEMO_STRUCTURED_FIELD_DUPLICATE_ERROR
+  ) {
+    throw new Error(
+      `demo fixture broken: structured-field registry segment gave lookups ${JSON.stringify(structuredFieldLookups)}, ` +
+        `unregistered ${JSON.stringify(structuredFieldUnregisteredType)}, no-registry ${JSON.stringify(structuredFieldNoRegistryType)}, ` +
+        `valid-registry accepted ${structuredFieldValidRegistryAccepted}, illegal-type assert ${JSON.stringify(structuredFieldInvalidAssertError)}, ` +
+        `illegal-entry lookup ${JSON.stringify(structuredFieldInvalidLookupError)} and duplicate ${JSON.stringify(structuredFieldDuplicateError)}, ` +
+        `instead of ${JSON.stringify(DEMO_STRUCTURED_FIELD_LOOKUPS.map((l) => l.expected))} for the corpus, undefined for both fallbacks, ` +
+        `the legal registry accepted, and the three pinned refusals`,
+    );
+  }
+
   const lines: string[] = [
     "RFC 9421 signing demo (ed25519)",
     `Request: POST https://api.example.com/v1/payments`,
@@ -25369,6 +25534,15 @@ export async function runDemo(): Promise<DemoResult> {
     headerLengthDefaultOverVerdict.ok === false
       ? `At the defaults: a ${DEMO_HEADER_LENGTH_DEFAULT_BYTES}-byte signature-input with no explicit caps passes (verdict: undefined), and ${DEMO_HEADER_LENGTH_DEFAULT_BYTES + 1} bytes is refused (code ${headerLengthDefaultOverVerdict.code}: ${headerLengthDefaultOverVerdict.reason}) — the same boundary the default-limit segment walks end to end, seen here at the gate itself`
       : "At the defaults: OK (unexpected — the over-cap signature-input was supposed to be refused)",
+    "",
+    "Structured-field type registry: lookupStructuredFieldType and assertStructuredFieldTypes are the registry contract behind every ;sf and ;key component — a caller that knows a field's RFC 9651 type pins it in structuredFieldTypes, and sign/verify parse a registered field only as that type instead of rescuing it through the Dictionary → List → Item trial order",
+    `Registered lookups: ${DEMO_STRUCTURED_FIELD_LOOKUPS.map((l, i) => `${JSON.stringify(l.field)} -> ${JSON.stringify(structuredFieldLookups[i]!)}`).join(", ")} — field names match case-insensitively, so the registry keys ${Object.keys(DEMO_STRUCTURED_FIELD_REGISTRY).map((k) => JSON.stringify(k)).join(", ")} answer under any spelling`,
+    `Unregistered fallback: ${JSON.stringify(DEMO_STRUCTURED_FIELD_UNREGISTERED)} is not in the registry, so its lookup returns undefined and the field keeps the Dictionary → List → Item trial order; with no registry at all, ${JSON.stringify(DEMO_STRUCTURED_FIELD_LOOKUPS[0]!.field)} likewise returns undefined — absence of a pin is never an error`,
+    structuredFieldValidRegistryAccepted
+      ? `Registry validation: assertStructuredFieldTypes accepts the three-field registry under the ${JSON.stringify(DEMO_STRUCTURED_FIELD_CONTEXT)} context (no throw) — every type is one of "dictionary" | "list" | "item" and no field is mapped twice`
+      : "Registry validation: FAILED (unexpected — the legal registry was supposed to pass assertStructuredFieldTypes)",
+    `Illegal type refused: registering ${JSON.stringify(DEMO_STRUCTURED_FIELD_INVALID_FIELD)} as ${JSON.stringify(DEMO_STRUCTURED_FIELD_INVALID_TYPE)} is rejected by name (${structuredFieldInvalidAssertError}), and a direct lookup of that entry fails closed the same way (${structuredFieldInvalidLookupError}) instead of silently falling back to the trial order`,
+    `Case-duplicate refused: mapping both "X-Payment-Quota" and "x-payment-quota" is rejected (${structuredFieldDuplicateError}) — header field names are case-insensitive, so one field can never carry two types`,
   ];
 
   return {
@@ -26071,6 +26245,13 @@ export async function runDemo(): Promise<DemoResult> {
     headerLengthMissingVerdict,
     headerLengthDefaultAtCapVerdict,
     headerLengthDefaultOverVerdict,
+    structuredFieldLookups,
+    structuredFieldUnregisteredType,
+    structuredFieldNoRegistryType,
+    structuredFieldValidRegistryAccepted,
+    structuredFieldInvalidAssertError,
+    structuredFieldInvalidLookupError,
+    structuredFieldDuplicateError,
     lines,
   };
 }
