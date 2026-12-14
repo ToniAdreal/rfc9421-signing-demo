@@ -3495,6 +3495,92 @@ their own arguments before calling in.
 | `assertLabelShape(label, caller?)` | The signature label, which becomes a dictionary member key | A non-string, or anything that is not a token starting with a letter followed by letters, digits, or token punctuation — no commas, spaces, colons, or slashes, so the signer can never mint a label `verifyAllLabels` cannot parse back. `sig1`, `merchant-1`, and `gateway.key_sig` are accepted. `caller` defaults to `signRequest` and also accepts `addSignature` / `addResponseSignature`. |
 | `assertNoDuplicateCoveredComponents(caller, covered)` | The covered-component list, before the signature base is built | The same component twice under its identity key (trimmed, unquoted, lower-cased base plus normalized parameters), so `"@Method"` repeats `@method` while distinct parameterized forms such as `@method;req` stay distinct. `caller` is `signRequest` or `signResponse`. Assumes every entry is already a non-empty string. |
 
+## Stats types
+
+The three observability snapshots the stateful primitives return from
+`stats()`: `JwksKeyStoreStats` (key resolution and refresh health),
+`MemoizeKeyResolverStats` (the memoized-resolver caches), and
+`ReplayCacheStats` (replay defense). Every field is a `number`, every
+counter starts at zero, and every `stats()` returns a fresh detached
+object — mutating it never affects the counters it was read from.
+`clear()` on each primitive resets its counters to zero along with
+the state they describe. The Quickstart walks the components
+themselves; this section collects the field shapes and the exact
+counting rules in one place.
+
+`JwksKeyStoreStats`, from `store.stats()`:
+
+| Field | Counts |
+| --- | --- |
+| `refreshes` | Successful `refresh()` calls, once per call — concurrent calls merged by single-flight count once, and retry attempts inside one call do not multiply it. A `304 Not Modified` answer is a successful refresh and counts here too. |
+| `refreshFailures` | Failed `refresh()` calls, under the same once-per-call counting. A refresh aborted mid-flight counts once; a signal already aborted before the call starts counts nothing (no fetch was attempted), exactly like a configuration error at the door. |
+| `hits` | `resolve()` calls that returned a key. |
+| `misses` | `resolve()` calls that returned `undefined` — an unknown `keyid`, any `keyid` before the first successful refresh, or an invalid (non-string / empty) `keyid`. |
+| `conditionalRefreshes` | Successful refreshes whose fetch carried an `If-None-Match` header (the store held a remembered `ETag`). A conditional fetch that fails before any response does not count. |
+| `notModified` | Successful refreshes answered `304 Not Modified`: the previous snapshot was kept and only `lastRefreshedAt` advanced. |
+| `duplicateKids` | Repeated `kid`s inside one installed JWKS document or restored snapshot — the same `kid` listed twice counts 1, three times counts 2. The later entry wins and is the key served, so this counter is the rotation-misconfiguration signal; only documents and restores that actually install count. |
+| `staleResolutions` | `resolve()` calls refused by the opt-in `maxStaleSec` cutoff — the snapshot was older than the bound, so no key was served. Zero on a store without `maxStaleSec`. |
+
+Reading rules: `hits + misses` equals the total number of `resolve()`
+calls; every `notModified` is also a `conditionalRefreshes`, so
+`conditionalRefreshes - notModified` counts the conditional fetches
+that actually re-downloaded the key set; every stale refusal is also
+a miss, so `staleResolutions <= misses`. The counters are
+deliberately not part of a snapshot: `exportSnapshot()` does not
+carry them and `restoreSnapshot()` does not reset them (it does add
+the restored snapshot's `duplicateKids`), so a process carrying its
+keys across its own restart keeps one continuous count. A store built
+by the static `JwksKeyStore.restore()` is a new store: its counters
+start at zero, except that `duplicateKids` counts any repeats in the
+snapshot it was built from. `stats()` itself reads no clock and never
+throws on a broken one. There is no `size` field — the served key
+count is the separate `size` getter, and `keyIds()` names them.
+
+`MemoizeKeyResolverStats`, from `stats()` on both
+`memoizeKeyResolver` and `memoizeAsyncKeyResolver`:
+
+| Field | Counts |
+| --- | --- |
+| `size` | Entries currently in the cache. This is the raw entry count: an expired entry still counts until a lookup reads it or a full-cache insertion reclaims it — `stats()` does not sweep. |
+| `hits` | Lookups served from a live cache entry. A hit refreshes the entry's recency but never extends its TTL. |
+| `misses` | Lookups that found no live entry — no entry, an expired entry, an unknown `keyid` the resolver returned `undefined` for (never cached), or a resolver that threw or rejected (the miss is counted before the resolver runs, and nothing is cached). On the async memoizer a lookup that joins an in-flight resolution also counts as a miss, so `misses` can exceed the number of underlying resolver calls. |
+| `evictions` | Entries removed by expiry reclamation or LRU pressure — an expired entry found on read, expired entries reclaimed while making room, and least-recently-used entries evicted from a full cache. |
+
+`ReplayCacheStats`, from `cache.stats()`:
+
+| Field | Counts |
+| --- | --- |
+| `size` | Live (unexpired) entries tracked, computed against the cache's injected clock — the same reading as the `size` getter. An expired entry that has not been reclaimed yet does not count. |
+| `hits` | `check()` calls where the nonce was already seen within the TTL — replays. A hit refreshes recency but keeps the original first-seen timestamp, so repeated replays cannot extend the tracking window. |
+| `misses` | `check()` calls where the nonce was unseen and got recorded, including a nonce whose previous record had expired: the delete-and-re-record of an expired nonce is the miss path, not an eviction. |
+| `evictions` | Entries dropped by `prune` to make room when the cache is at `maxEntries` — expired-entry reclamation and LRU eviction both count. |
+
+Reading rules: the read-only `has()` probe moves no counter, and
+`release()` moves none either (only `size` drops, by one). The
+counters are not part of a snapshot — a cache restored from
+`exportSnapshot()` starts them at zero. Both cache `stats()` methods
+read their validated injected clock (the replay one through the
+`size` getter), so a non-finite clock reading throws a configuration
+`Error` instead of reporting stale or zero counters.
+
+The two cache snapshots share a shape but not a semantics — the same
+field names mean different things, and in one case opposite things:
+
+| Field | `MemoizeKeyResolverStats` | `ReplayCacheStats` |
+| --- | --- | --- |
+| `size` | Raw cached entries, including expired ones not yet swept | Live entries only; expired-but-unreclaimed entries excluded |
+| `hits` | Lookups the cache absorbed — the good outcome | Replays detected — the bad outcome |
+| `misses` | Lookups with no live entry, sent to the resolver (or joined to an in-flight one) | First-seen nonces, recorded by the call |
+| `evictions` | Includes an expired entry found on read | Only `prune` drops at capacity; an expired nonce re-recorded by `check()` is a miss, never an eviction |
+
+One rule does carry across both caches: a hit refreshes LRU recency
+without extending lifetime — the memoizer keeps the entry's
+`expiresAt`, the replay cache keeps the nonce's first-seen timestamp.
+`JwksKeyStoreStats` reuses the `hits` / `misses` names for
+`resolve()` outcomes, but its `misses` includes invalid `keyid`s and
+pre-first-refresh lookups, and it has no `size` or `evictions` field
+at all.
+
 ## FAQ (honest)
 
 - **Can I use this in production?**
