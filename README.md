@@ -2074,6 +2074,87 @@ is contained to `VERIFICATION_ERROR` without its error text. There is
 no timeout on the resolver: bound its latency in your own layer (see
 SECURITY.md).
 
+The shapes behind the Node verified-handler factories
+(`createVerifiedHandler` / `createVerifiedHandlerAsync`) — the
+handler callback, the option bags, and the response types the
+signing paths exchange. The fetch twins carry the same four option
+keys under their own names (`CreateVerifiedFetchHandlerOptions` /
+`CreateVerifiedFetchHandlerOptionsAsync`, with a
+`VerifiedFetchHandler` callback of `(req: Request, result:
+VerifyResult) => Response | Promise<Response>`); the field rules
+below apply to them unchanged, with the fetch wrapper returning a
+fresh `Response` instead of flushing a buffered `ServerResponse`:
+
+| Type | Shape | Notes |
+| --- | --- | --- |
+| `VerifiedRequestHandler` | `(req: IncomingMessage, res: ServerResponse, result: VerifyResult) => void` | The business handler. `result.ok` is always `true` here — a failed verification is answered 401 by the wrapper and never reaches this callback. In multi-label mode the result is an aggregate: `label` is empty and `result.perLabelResults` carries each label's own `VerifyResult` in wire order. |
+| `CreateVerifiedHandlerOptions` | `maxBodyBytes?: number`, `signResponse?: VerifiedHandlerSignResponseOptions`, `signResponses?: VerifiedHandlerSignResponseOptions[]`, `verifyAllLabels?: Omit<VerifyAllOptions, "label">` | The `opts` bag of `createVerifiedHandler`. Field rules below. |
+| `CreateVerifiedHandlerOptionsAsync` | `Omit<CreateVerifiedHandlerOptions, "verifyAllLabels">` plus `verifyAllLabels?: Omit<VerifyAllOptionsAsync, "label">` | The `opts` bag of `createVerifiedHandlerAsync`, whose `verifyOpts` is a `VerifyOptionsAsync`. Only the multi-label verifier's shape changes — per-label `keyResolvers` may be asynchronous; `maxBodyBytes`, `signResponse`, and `signResponses` keep their sync meaning, and response signing stays synchronous. |
+| `VerifiedHandlerSignResponseOptions` | `Omit<SignResponseOptions, "request">` | Everything `signResponse` takes except `request` — the wrapper supplies the request it just verified, so covered `;req` components bind the response signature to it. |
+
+Field rules for the option bags:
+
+- `maxBodyBytes` defaults to `DEFAULT_MAX_BODY_BYTES` (1,048,576
+  bytes, 1 MiB). It must be a positive integer; anything else throws
+  a configuration `Error` at handler-creation time, never per
+  request. A body larger than the cap is rejected with 413 before
+  any verification runs — the key resolver is never called — and a
+  body exactly at the cap still verifies.
+- `signResponse` and `signResponses` are mutually exclusive: both
+  set throws when the handler is built. `signResponses` signs once
+  per entry in array order (the first entry with `signResponse`,
+  each later entry appended with `addResponseSignature`); an empty
+  array throws, and two entries with the same label — an omitted
+  label counts as `"sig1"` — throw at creation. Every entry is
+  validated at creation by a dry-run sign. With either option set,
+  the handler's response is buffered in full, signed, and flushed
+  in one go; a signing failure at request time is answered 500
+  `INTERNAL_ERROR` with nothing unsigned on the wire, and the
+  wrapper's own 401/400/413/500 rejections are never signed. Leave
+  `created` / `expires` / `nonce` unset unless you rotate them:
+  the same options sign every response, so a pinned `created` ages
+  out of the verifier's freshness window and a pinned `nonce`
+  repeats.
+- `verifyAllLabels` is `VerifyAllOptions` minus `label` — there is
+  no single label to verify, and the per-label maps (`keys`,
+  `keyResolvers`, `candidateKeysByLabel`, `expectedKeyIds`,
+  `expectedTags`, `requiredLabels`, …) work exactly as
+  `verifyAllLabels` documents them. Every label must pass before
+  the business handler runs: a missing required label is a 401
+  `MISSING_REQUIRED_LABEL`, a request carrying no signature at all
+  is a 401 `MISSING_SIGNATURE_INPUT`, and a failure's 401 `code`
+  is the first failing label's `VerifyResult.code`. The
+  `verifyOpts` argument is still required and still validated at
+  creation time, but it is not consulted per request while this
+  option is set. An empty `requiredLabels` array is rejected at
+  creation — omit the field to require every label present on the
+  wire.
+
+The response types the signing and verifying paths exchange:
+
+| Type | Fields | Notes |
+| --- | --- | --- |
+| `HttpResponseLike` | `status: number`, `headers: Record<string, string \| string[] \| undefined>`, `body?: string \| Buffer \| Uint8Array \| undefined`, `trailers?: Record<string, string \| string[] \| undefined> \| undefined` | The input shape `signResponse` and `verifyResponse` accept. Header names are case-insensitive and multi-value fields are arrays, the `RequestLike` conventions; `trailers` is consulted only by covered `;tr` components. |
+| `SignedHttpResponse` | `status: number`, `headers: Record<string, string>`, `body?: string \| Buffer \| Uint8Array \| undefined`, `trailers?: Record<string, string \| string[] \| undefined>`, `coveredComponents?: string[]` | The output shape: the input response with `Signature-Input` / `Signature` attached (and `Content-Digest` when the body is covered). The input response is not mutated, and `body` / `trailers` appear only when the input carried them. |
+| `IncomingResponseLike` | `statusCode?: number \| undefined`, `headers: Record<string, string \| string[] \| undefined>`, plus inherited `trailers?: Record<string, string \| string[] \| undefined> \| undefined` and `rawTrailers?: string[] \| undefined` from `IncomingTrailersLike` | The `IncomingMessage` fields `fromNodeResponse` actually reads. A real `http.IncomingMessage` satisfies it, and plain test doubles do too, without importing `node:http`. `statusCode` is the field a covered `@status` binds; a non-empty `rawTrailers` takes precedence over `trailers` because it is the lossless form, and the normalized output lowercases trailer names exactly like headers. |
+
+Reading rules for the response shapes:
+
+- Input headers may carry arrays and `undefined` values;
+  `SignedHttpResponse` headers are narrowed to
+  `Record<string, string>` — after signing, every header value is
+  a single string.
+- `coveredComponents` is the list actually written to
+  `signature-input`, as a detached copy: read it to audit what
+  the signature covers instead of parsing the header a second
+  time. It is typed optional, and on `signResponse` output it
+  carries that signature's list; after `addResponseSignature` it
+  is the appended signature's own list, not the merged list of
+  both labels.
+- The plain-object side names the status `status`; the Node side
+  names it `statusCode`. `fromNodeResponse` bridges the two, so a
+  covered `@status` binds the same code on both sides.
+
 Verifying signed *responses* with a Node `http` client — the
 receive→verify chain via `fromNodeResponse`:
 
