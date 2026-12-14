@@ -3530,6 +3530,66 @@ The boundary rules around the union:
   it round-trips through `refresh()` and `resolve()` unchanged, with
   or without `includeUsage`.
 
+## JWKS key store option types
+
+The three option shapes behind the consuming half above:
+`JwksKeyStoreOptions` configures the store at construction,
+`JwksRefreshOptions` carries the per-call cancellation signal, and
+`JwksAutoRefreshOptions` configures the opt-in polling timer. The
+Quickstart walks the refresh, staleness, timeout, body-limit, retry,
+and auto-refresh behaviour end to end; this section collects every
+field with its default and its validation rule in one place. Every
+illegal value below is a configuration `Error` thrown before any
+fetch or timer exists — never a verification result — and the
+constructor's `url` argument is checked the same way: a non-empty
+string, a parseable URL, and an `http:` or `https:` scheme. The same
+`JwksKeyStoreOptions` also configure the store built by
+`JwksKeyStore.restore()` / `fromSnapshot()` / `fromSignedSnapshot()`,
+validated exactly like the constructor's.
+
+`JwksKeyStoreOptions`, from `new JwksKeyStore(url, opts)` — every
+field is optional, and an omitted field is zero behavior change:
+
+| Field | Default | Validation and semantics |
+| --- | --- | --- |
+| `fetchImpl?: JwksFetchImpl` | The global `fetch` | Must be a function when given. Receives `(url, init?)`, where `init` carries `If-None-Match` only when the store holds a remembered `ETag`, and resolves with a `JwksFetchResponse`. A custom implementation never receives an abort signal: `fetchTimeoutMs` and a `refresh({ signal })` abort apply to the default fetch only, an in-flight custom fetch runs to completion, and the abort is honoured before the snapshot is swapped (a retry wait between attempts is still cut short). The `maxBodyBytes` and `requireHttps` redirect guarantees also depend on what the custom response reports (`text()` / `headers` / final `url`). |
+| `ttlSec?: number` | `300` | Must be a finite number > 0. Seconds a fetched snapshot counts as fresh for `isStale()` — advisory only: `resolve()` keeps serving the last good snapshot past the TTL until a refresh succeeds, unless `maxStaleSec` opts into the hard cutoff. A response's `Cache-Control: max-age` can only shorten it: the effective TTL is `min(ttlSec, max-age)`, a missing or malformed `max-age` leaves `ttlSec` in force, and `Expires` is not consulted. |
+| `maxStaleSec?: number` | Unset (no cutoff) | Must be a finite number > 0 when set. The opt-in hard cutoff: once the snapshot's age is strictly greater than this bound, `resolve()` returns `undefined` for every `keyid` (verification fails closed as `KEY_RESOLUTION_FAILED`); an age exactly equal to the bound still resolves. A restored snapshot is judged from its `fetchedAtSec` the same way. Refusals count in `stats()` as `staleResolutions` and as `misses`. The cutoff only gates resolution — it never triggers a refresh — and while it is set, a non-finite clock reading throws from `resolve()`; with it unset, `resolve()` never reads the clock. |
+| `now?: () => number` | The wall clock (`Math.floor(Date.now() / 1000)`) | Must be a function when given. Returns unix seconds, the same convention as the replay and memoizer clocks. Every reading must be finite: a `NaN` / `Infinity` / non-number reading throws a configuration `Error` before any state changes, instead of leaving `isStale()` false forever. |
+| `fetchTimeoutMs?: number` | Unset | Must be a positive integer (milliseconds). Bounds each default-fetch attempt with an `AbortController`; a timeout throws `JwksKeyStore: JWKS fetch timed out after Nms`, leaves the previous snapshot and freshness untouched, counts once as a refresh failure, and is terminal for retries. A caller signal aborts the same controller and wins over the deadline, so the aborted error is thrown instead of the timeout one. A custom `fetchImpl` must implement its own timeout. |
+| `maxBodyBytes?: number` | `1_048_576` (1 MiB) | Must be a positive integer (bytes). Enforced before any parse, in two layers: a `Content-Length` precheck rejects an over-cap body without reading it, and a post-read check measures the body's UTF-8 byte length before `JSON.parse`. An over-limit response throws `JwksKeyStore: JWKS response from <url> exceeds the <max> byte body limit (…)`, is fail-closed, and is terminal for retries. A custom response offering only `json()` cannot be measured, so the limit is not enforced on that path. |
+| `requireHttps?: boolean` | `false` | Must be a boolean when given. When `true`, an `http:` endpoint is refused at construction, and a refresh whose response reports a final `url` on `http:` throws `JwksKeyStore: JWKS fetch redirected to insecure http: <url>` with the snapshot untouched. A custom `fetchImpl` that reports no final `url` cannot be checked and passes through unchecked, not verified. |
+| `fetchRetries?: number` | `0` (single attempt) | Must be a non-negative integer. Only transient failures retry: network errors, HTTP 5xx, and HTTP 429. Every other 4xx, a malformed document, an over-limit body, and a `fetchTimeoutMs` abort are terminal. One `refresh()` call counts once in `stats()` however many attempts it made. |
+| `fetchBackoffMs?: number` | `1000` | Must be a finite number >= 0; `0` retries immediately. The fixed delay between retry attempts — fixed, not exponential — used whenever a retryable failure carries no usable `Retry-After` header. |
+| `fetchMaxRetryDelayMs?: number` | `60_000` | Must be a finite number >= 0. Caps the delay honoured from a `Retry-After` header on a 429 or 503 (delay-seconds, or an HTTP-date measured against the `now` clock): a longer ask waits exactly this long, never longer. A missing, unparseable, or negative header falls back to `fetchBackoffMs` instead of throwing. |
+| `sleepImpl?: JwksSleepImpl` | A `setTimeout`-based sleep | Must be a function when given. `(ms) => Promise<void>`, awaited between fetch retries; inject a recording stub in tests to pin the requested delays without waiting for them. A caller abort interrupts the wait at once and starts no new attempt. |
+
+`JwksRefreshOptions`, from `refresh(opts)` and
+`refreshIfStale(opts)` — today a single field. A non-object options
+value, or a `signal` that is not an `AbortSignal`, is a configuration
+error thrown before any fetch is attempted:
+
+| Field | Semantics |
+| --- | --- |
+| `signal?: AbortSignal` | Caller cancellation for this refresh. Already aborted when `refresh()` is called: throws `JwksKeyStore: JWKS refresh aborted` at once — no fetch, no joining a refresh already in flight, and `stats()` does not move. Firing mid-refresh: cancels the default fetch, interrupts any retry backoff wait, starts no new attempt, throws the same aborted error, and counts once as a refresh failure, with the previous snapshot untouched. Two limits: a custom `fetchImpl` never receives the signal, so its in-flight fetch runs to completion and the abort is honoured before the snapshot is swapped (and before a `304` advances freshness); and a call that joins a refresh already in flight shares that refresh's outcome, so its own signal is ignored. `refreshIfStale()` passes the signal through, with one difference: a signal already aborted when it is called returns `false` without fetching instead of throwing (a fresh snapshot also returns `false`; a stale one delegates and returns `true`). `startAutoRefresh()` ticks take no signal and never pass one through. |
+
+`JwksAutoRefreshOptions`, from
+`startAutoRefresh(intervalMs, opts)`. The `intervalMs` argument
+itself must be a finite number > 0, checked before any timer is
+created, and starting a second auto-refresh while one is running
+throws — stop the first one, or `clear()` the store, first. Each
+tick is a `refreshIfStale()` call, so a fresh snapshot costs no
+fetch and no `stats()` change. The call returns `stop()`: idempotent,
+it cancels only its own timer (never one started by a later
+`startAutoRefresh()`), `clear()` stops the timer too, and a refresh
+already in flight when `stop()` runs still installs its snapshot
+when it settles:
+
+| Field | Default | Validation and semantics |
+| --- | --- | --- |
+| `onError?: (err: Error) => void` | Unset | Must be a function when given. Called with the refresh error when a scheduled tick fails. Without it the failure is silently swallowed and the next tick retries as usual, so a JWKS outage degrades to staleness instead of crashing the process; an `onError` that itself throws is swallowed too — the timer never raises an uncaught exception. |
+| `setIntervalImpl?: JwksSetIntervalImpl` | The global `setInterval`, wrapped | Must be a function when given. `(callback, ms) => JwksAutoRefreshTimer`: the returned handle's `unref()` is called once at start when it is a function (so the timer never holds the process open on its own), and its `clear()` — which must be safe to call more than once — runs when `stop()` or `clear()` stops the timer. Inject a stub in tests to fire ticks deterministically without waiting for real time. |
+
 ## Argument guards
 
 The five `assert*` shape guards exported from the package entry point.
