@@ -3590,6 +3590,68 @@ when it settles:
 | `onError?: (err: Error) => void` | Unset | Must be a function when given. Called with the refresh error when a scheduled tick fails. Without it the failure is silently swallowed and the next tick retries as usual, so a JWKS outage degrades to staleness instead of crashing the process; an `onError` that itself throws is swallowed too — the timer never raises an uncaught exception. |
 | `setIntervalImpl?: JwksSetIntervalImpl` | The global `setInterval`, wrapped | Must be a function when given. `(callback, ms) => JwksAutoRefreshTimer`: the returned handle's `unref()` is called once at start when it is a function (so the timer never holds the process open on its own), and its `clear()` — which must be safe to call more than once — runs when `stop()` or `clear()` stops the timer. Inject a stub in tests to fire ticks deterministically without waiting for real time. |
 
+## Memoize key resolver types
+
+The two shapes behind the memoized key resolution in the Quickstart:
+`MemoizeKeyResolverOptions` configures the wrapper at construction,
+and `MemoizedKeyResolver` is the callable it returns, with cache
+observability attached. The Quickstart walks the caching behaviour
+end to end; this section collects every option field with its default
+and validation rule, and the returned resolver's full surface, in one
+place. The counting rules for the `stats()` snapshot itself are
+tabulated under [Stats types](#stats-types) below. Every illegal
+value here is a configuration `Error` thrown by `memoizeKeyResolver`
+before any lookup happens — never a verification result — and the
+`resolver` argument is checked the same way: it must be a function,
+or the wrap throws `memoizeKeyResolver: \`resolver\` must be a function`.
+
+`MemoizeKeyResolverOptions`, from
+`memoizeKeyResolver(resolver, opts)` — every field is optional, and
+an omitted field is zero behavior change:
+
+| Field | Default | Validation and semantics |
+| --- | --- | --- |
+| `ttlSec?: number` | `300` | Must be a finite number > 0 (`memoizeKeyResolver: \`ttlSec\` must be a finite number > 0, got <value>`); fractional values are accepted. Seconds a successful resolution stays cached: an entry is stored with expiry lookup-time + `ttlSec` and is live while the clock reading is strictly before that expiry — a reading exactly at the expiry is already expired. A hit never extends the expiry, so traffic cannot keep a rotated-out key alive past its original expiry. Only non-`undefined` resolutions are ever stored (see the return shape below). |
+| `maxEntries?: number` | `10_000` | Must be a positive integer (`memoizeKeyResolver: \`maxEntries\` must be a positive integer, got <value>`). The bound on cached entries per wrapper — the same default as `ReplayCache`, so a stream of one-off `keyid`s cannot grow the cache without bound. Room is made only when a new successful resolution is inserted into a full cache: expired entries are reclaimed first, in recency order, stopping as soon as one slot is free, and only then are least-recently-used entries evicted until there is room. A hit moves its entry to the most-recent position without changing its expiry. Inserting into a non-full cache sweeps nothing, so expired entries can sit unswept until a lookup reads them or a later full-cache insertion reclaims them (the raw `size` reading under [Stats types](#stats-types)). |
+| `now?: () => number` | The wall clock (`Math.floor(Date.now() / 1000)`) | Must be a function when given (`memoizeKeyResolver: \`now\` must be a function returning unix seconds`). Returns unix seconds — the same convention as `ReplayCacheOptions.now` and `JwksKeyStoreOptions.now` — and fractional readings are accepted, but every reading must be finite. The clock is read on every lookup, `stats()`, and `clear()` through one validated helper: a `NaN` / `Infinity` / non-number reading throws `memoizeKeyResolver: clock must return a finite number of seconds since the epoch, got <value-or-type>` before any cache state is read or changed. A failed lookup therefore never calls the wrapped resolver, cached entries and counters survive a bad-clock episode untouched, and `stats()` / `clear()` throw instead of reporting stale counters or clearing. |
+
+Construction checks run in a fixed order — `resolver` is a function,
+then `ttlSec`, `maxEntries`, and `now` — so with several invalid
+values the first failure in that order is the one thrown. An omitted
+(or `undefined`) `opts` uses all defaults, and extra properties are
+ignored at runtime; passing `null` is outside the TypeScript shape
+and throws a `TypeError` from destructuring before any validation
+runs. Each wrapper owns an independent cache and counters: two
+wrappers over the same resolver share nothing, `clear()` on one
+leaves the other untouched, and the cache is process-local, so
+deployments with several verifier processes get one cache each and
+`ttlSec` also bounds cross-instance key staleness.
+
+`MemoizedKeyResolver`, returned by
+`memoizeKeyResolver(resolver, opts?)` — a callable interface, still
+directly usable as a `VerifyOptions.keyResolver`:
+
+| Member | Shape | Semantics |
+| --- | --- | --- |
+| `(keyId)` | `(keyId: string) => KeyObject \| undefined` | One `keyid`→key lookup. The `keyId` is used verbatim as the cache key — case-sensitive, never trimmed or normalized — and passed unchanged to the wrapped resolver. A live hit returns the same `KeyObject` instance the resolver originally returned, refreshes the entry's recency, and never calls the resolver. A miss — no entry, or an expired entry reclaimed on read — is counted before the resolver runs, then the resolver is called: a non-`undefined` result is stored (making room first when the cache is full) and returned; `undefined` is returned and never cached, so a newly rotated-in `keyid` is discoverable on the very next lookup; a thrown error propagates unchanged, the miss stands, nothing is cached (an expired entry already reclaimed on that read stays reclaimed), and the next lookup retries the resolver. Passed to `verifyRequest`, an `undefined` return surfaces as `KEY_RESOLUTION_FAILED` and a throw converges to `VERIFICATION_ERROR` without the resolver's error text — the memoizer itself returns and throws exactly what the wrapped resolver did. |
+| `stats()` | `() => MemoizeKeyResolverStats` | A fresh detached `{ size, hits, misses, evictions }` snapshot on every call — mutating the returned object never affects the counters it was read from. Reads the validated clock, so a broken clock throws instead of reporting stale or zero counters. The exact counting rules are tabulated under [Stats types](#stats-types). |
+| `clear()` | `() => void` | Reads the validated clock first — a broken clock throws and leaves the cache and counters untouched — then empties the cache and resets every counter to zero. Safe on an empty cache; the next lookup re-resolves. The reset point for a key rotation or between tests. |
+
+The async twin shares the shape: `MemoizeAsyncKeyResolverOptions`
+carries the same three fields with the same defaults and validation
+rules (the error messages carry the `memoizeAsyncKeyResolver`
+prefix), and `MemoizedAsyncKeyResolver` is the same callable surface
+returning `Promise<KeyObject | undefined>`, with the same `stats()`
+and `clear()` signatures, for `VerifyOptionsAsync.keyResolver`. Its
+differences are the async-only behaviours the Quickstart describes:
+concurrent lookups for one `keyid` share a single underlying
+resolution (single-flight, with joiners counting as misses), the TTL
+runs from the moment the resolution completes — the clock is re-read
+then, so a clock that breaks mid-flight rejects the lookup instead
+of caching under a bogus timestamp — and `clear()` wins over a
+resolution already in flight: the waiters still receive the result,
+but it is not cached.
+
 ## Argument guards
 
 The five `assert*` shape guards exported from the package entry point.
