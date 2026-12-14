@@ -2237,6 +2237,94 @@ carries no trailers, so the resulting `RequestLike` never gains a
 `trailers` field and a covered `;tr` component cannot verify through
 this adapter — use `fromNodeResponse` when trailers matter.
 
+The option bags behind the four adapters. `fromFetchRequest` takes
+none — its `(req, body)` signature has no options parameter, because a
+fetch `Request` already carries the absolute URL the scheme and host
+come from. The other three adapters each take one options type, and
+the body is never among the options: it is the second positional
+argument on every adapter, and trailers are read from the message
+itself (the Node adapters) or never exist (the fetch adapters) — no
+option field overrides either.
+
+`FromNodeRequestOptions` — the `opts` of `fromNodeRequest(req, body,
+opts?)`:
+
+| Field | Default when absent | Rules |
+| --- | --- | --- |
+| `scheme?: string` | The `:scheme` pseudo-header when present; else `"https"` when `req.socket.encrypted` is exactly `true`, else `"http"` | An explicit value wins over both fallbacks. Case-insensitive and lowercased into the rebuilt URL (`"HTTPS"` rebuilds as `https://…`), but never trimmed — `" https"` is rejected. Only `http` / `https` pass: an empty string, `"ftp"`, or a non-string from a JS caller throws `fromNodeRequest: scheme must be "http" or "https", got …` before the URL is assembled. Set it explicitly behind a TLS-terminating proxy, where the socket Node sees is plain HTTP but the signer signed the public `https` URL. |
+
+Reading rules for `scheme`:
+
+- The check runs even when `req.url` is already absolute-form: the
+  URL then passes through verbatim (the option does not rewrite its
+  scheme), but a non-HTTP option still throws, and the `host` /
+  `:authority` requirement is enforced first either way.
+- An empty `:scheme` pseudo-header does not fall back to the socket
+  inference — it reaches the same check and throws. The socket
+  inference itself only ever yields `http` or `https`, so only the
+  option and the pseudo-header can trip the check.
+
+`FromNodeResponseOptions` — the `opts` of `fromNodeResponse(res,
+body, opts?)`. A response has no method or URL of its own, so the
+options name the request it answers:
+
+| Field | Default when absent | Rules |
+| --- | --- | --- |
+| `request?: RequestLike` | None — fall through to the `method` + `url` pair | The request actually sent. Supplies the adapted `method` / `url` and is attached unchanged as `RequestLike.request` (the same object), so covered `;req` components resolve against it and bind the response signature to that request. Takes precedence over the pair: when `request` is present (not `undefined`), `method` / `url` are ignored entirely and not even type-checked. A `null`, array, or non-object `request` throws `fromNodeResponse: opts.request must be an object`. Its `method` / `url` are trusted as a `RequestLike` and not re-type-checked, but a missing or empty `method` or `url` on it still fails with the cannot-determine error below. |
+| `method?: string` | None | Explicit request method, used only when `request` is absent; must be paired with `url`. A provided non-string throws `fromNodeResponse: opts.method must be a non-empty string, got …`; an empty string is left to the cannot-determine check. Taken verbatim — never parsed, case-folded, or trimmed — so it must be the method actually sent. |
+| `url?: string` | None | Explicit request URL, paired with `method`; the same string rule, with the error naming `opts.url`. Also verbatim and unparsed: the adapter does not check that it is an absolute URL, so pass the URL actually sent. |
+
+`FromFetchResponseOptions` — the `opts` of `fromFetchResponse(res,
+body, opts?)`. The first three fields carry the same shapes and
+rules as their `FromNodeResponseOptions` counterparts, with
+`fromFetchResponse` in the error messages:
+
+| Field | Default when absent | Rules |
+| --- | --- | --- |
+| `request?: RequestLike` | None — fall through to the pair | As `FromNodeResponseOptions.request`: supplies `method` / `url`, attached unchanged as `RequestLike.request` for `;req` binding, takes precedence over the pair (which is then not type-checked), `null` / array / non-object throws `fromFetchResponse: opts.request must be an object`, and a missing or empty bound `method` / `url` still lands on the cannot-determine error. |
+| `method?: string` | None | As `FromNodeResponseOptions.method`: pair-only, non-string throws `fromFetchResponse: opts.method must be a non-empty string, got …`, empty string falls to the cannot-determine check, value taken verbatim. |
+| `url?: string` | None | As `FromNodeResponseOptions.url`: pair-only, same string rule naming `opts.url`, value verbatim and unparsed. |
+| `finalUrl?: string` | The triggering request's URL (from `request` or the pair) | The URL the response was actually fetched from — the post-redirect landing URL, as `Response.url` reports it. When provided it replaces the adapted message's `url` (over `request.url` or the pair's `url`), so the message records where the response came from; the `method` is unchanged and the `;req` binding is untouched — covered `;req` components still resolve against `opts.request`, the request actually sent. Type-guarded even when a `request` is bound: a non-string throws `fromFetchResponse: opts.finalUrl must be a non-empty string, got …`, an empty string falls to the cannot-determine check, and a `finalUrl` with no method source (no `request`, no pair) still cannot determine the request. The value is not parsed or validated as a URL — pass `Response.url`, not a hand-typed string. |
+
+Shared rules for the two response option bags:
+
+- With neither `request` nor a complete `method` + `url` pair, the
+  adapter throws `<adapter>: cannot determine the request this
+  response answers — pass opts.request, or the opts.method +
+  opts.url pair`. One half of the pair alone lands on the same
+  error.
+- The pair path attaches no `request`, so a covered `;req`
+  component has nothing to resolve against and verification fails
+  with `SIGNATURE_BASE_BUILD_FAILED`. Use `opts.request` whenever
+  the signer may cover `;req` components:
+
+  ```ts
+  // Pair form, when the sent request object is gone but its method
+  // and URL are known — no ;req binding is possible on this path:
+  fromNodeResponse(res, body, { method: "GET", url });
+  // Fetch form after redirects: keep the ;req binding on the sent
+  // request, record where the response actually came from:
+  fromFetchResponse(res, body, { request, finalUrl: res.url });
+  ```
+
+- Guard order: the message / headers shape guards run first, then
+  the status check (missing, non-integer, or out of the 100–599
+  range), then the `request` / pair type guards, then `finalUrl`
+  (fetch only), then the cannot-determine check — so a status
+  error wins over a bad option type.
+- The `opts` bag itself is unguarded: an omitted bag and a `null`
+  bag behave identically (the scheme fallback on
+  `fromNodeRequest`, the cannot-determine error on the response
+  adapters), and unknown extra fields are ignored at runtime.
+
+Body and trailers, for completeness: the body is the second
+positional argument on every adapter — passed through untouched by
+the Node adapters, and by the fetch adapters with a `Uint8Array`
+copied into a `Buffer` (a string or `Buffer` passes as-is).
+Trailers come from the message (`rawTrailers` when non-empty, else
+`trailers`, names lowercased) on the Node adapters, and the fetch
+adapters' result never gains a `trailers` field.
+
 Client one-call: `verifiedFetch` — sign the request, fetch it, verify
 the signed response, in one call (the client twin of
 `createVerifiedHandler`):
