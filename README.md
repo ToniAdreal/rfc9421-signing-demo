@@ -3362,6 +3362,39 @@ bytes for `hmac-sha256`, 64 for `hmac-sha512`) and refuses an explicit
 length below it; wrap the returned `Buffer` with `secretKey()` before
 signing or verifying.
 
+## JWK key types
+
+The plain-object JWK shapes the exporters above emit and the importers
+accept (see the JWK distribution walkthrough in the Quickstart for the
+export → wire → import flow). Every string member is base64url; the
+byte lengths below are the decoded lengths. The public shapes carry
+the optional `use` / `key_ops` members only when the exporter ran with
+`includeUsage: true` (see `ExportPublicKeyJwkOptions` below) — by
+default the bare shape is emitted. The private shapes are secret
+material: they carry no `use` / `key_ops` members as exported, and
+must only travel over a channel already trusted for the key itself.
+
+| Type | Required members | Notes |
+| --- | --- | --- |
+| `Ed25519PublicJwk` | `kty: "OKP"`, `crv: "Ed25519"`, `x` (32-byte public key) | Optional `use: "sig"` and `key_ops: ["verify"]`, present only with `includeUsage: true`. |
+| `Ed25519PrivateJwk` | `kty: "OKP"`, `crv: "Ed25519"`, `x` (32 bytes), `d` (32-byte private seed) | The public shape plus `d`; no `use` / `key_ops` members. |
+| `P256PublicJwk` | `kty: "EC"`, `crv: "P-256"`, `x` and `y` (32-byte coordinates) | Optional `use` / `key_ops` as above. |
+| `P256PrivateJwk` | `kty: "EC"`, `crv: "P-256"`, `x`, `y`, `d` (32-byte private scalar) | The public shape plus `d`; no `use` / `key_ops` members. |
+| `P384PublicJwk` | `kty: "EC"`, `crv: "P-384"`, `x` and `y` (48-byte coordinates) | Optional `use` / `key_ops` as above. |
+| `P384PrivateJwk` | `kty: "EC"`, `crv: "P-384"`, `x`, `y`, `d` (48-byte private scalar) | The public shape plus `d`; no `use` / `key_ops` members. |
+| `P521PublicJwk` | `kty: "EC"`, `crv: "P-521"`, `x` and `y` (66-byte coordinates) | Optional `use` / `key_ops` as above. |
+| `P521PrivateJwk` | `kty: "EC"`, `crv: "P-521"`, `x`, `y`, `d` (66-byte private scalar) | The public shape plus `d`; no `use` / `key_ops` members. |
+| `RsaPublicJwk` | `kty: "RSA"`, `n` (modulus), `e` (public exponent, typically `"AQAB"` = 65537) | No `crv`, and the bare shape carries no `alg` — one JWK serves both RSA algorithms. Optional `use` / `key_ops` as above. |
+| `RsaPrivateJwk` | `kty: "RSA"`, `n`, `e`, `d` (private exponent), `p`, `q` (prime factors), `dp` (`d mod (p-1)`), `dq` (`d mod (q-1)`), `qi` (`q^-1 mod p`) | The full CRT set is required; an `n`/`e`/`d`-only export is refused at import. No `use` / `key_ops` members. |
+| `HmacJwk` | `kty: "oct"`, `k` (shared secret bytes, no padding) | Optional `kid` and `alg` (`"HS256"` \| `"HS512"`), recorded from the export options; optional `use` / `key_ops` as above. The JWK *is* the secret. |
+
+The two exporter option shapes:
+
+| Type | Fields | Notes |
+| --- | --- | --- |
+| `ExportPublicKeyJwkOptions` | `includeUsage?: boolean` | Shared by the five public-key exporters and `buildJwksDocument`. Defaults to `false`; when `true`, the exported JWK gains `use: "sig"` and `key_ops: ["verify"]` (RFC 7517 §4.2/§4.3). A JWK carrying neither field is still accepted on import. |
+| `ExportSymmetricKeyJwkOptions` | `alg?: "HS256" \| "HS512"`, `kid?: string`, `includeUsage?: boolean` | `alg` sets the secret-length floor enforced at export (`"HS256"` → ≥ 32 bytes, `"HS512"` → ≥ 64 bytes) and is recorded as the JWK's `alg` member; when omitted it defaults to `"HS256"` semantics and the `alg` member is omitted. `kid` must be a non-empty string when given. `includeUsage` behaves as above. |
+
 ## Argument guards
 
 The five `assert*` shape guards exported from the package entry point.
