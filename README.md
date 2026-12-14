@@ -3476,6 +3476,60 @@ The two exporter option shapes:
 | `ExportPublicKeyJwkOptions` | `includeUsage?: boolean` | Shared by the five public-key exporters and `buildJwksDocument`. Defaults to `false`; when `true`, the exported JWK gains `use: "sig"` and `key_ops: ["verify"]` (RFC 7517 §4.2/§4.3). A JWK carrying neither field is still accepted on import. |
 | `ExportSymmetricKeyJwkOptions` | `alg?: "HS256" \| "HS512"`, `kid?: string`, `includeUsage?: boolean` | `alg` sets the secret-length floor enforced at export (`"HS256"` → ≥ 32 bytes, `"HS512"` → ≥ 64 bytes) and is recorded as the JWK's `alg` member; when omitted it defaults to `"HS256"` semantics and the `alg` member is omitted. `kid` must be a non-empty string when given. `includeUsage` behaves as above. |
 
+## JWKS document types
+
+The document layer above the single-key shapes: `buildJwksDocument`
+turns public keys into the `{ keys: [...] }` document (RFC 7517 §5) a
+signer serves from `/.well-known/jwks.json`, and `JwksKeyStore` is the
+consuming half that fetches it and resolves keys by `kid`. Serve
+`JSON.stringify(doc)` over HTTPS (see SECURITY.md); rotation is a new
+document with the new `kid` added, and the retired `kid` removed once
+verifiers have re-fetched.
+
+| Type | Fields | Notes |
+| --- | --- | --- |
+| `JwksDocument` | `keys: JwksDocumentKey[]` | The only member. Input order is preserved in `keys`, but resolution is by `kid`, so a reordered or JSON-round-tripped document verifies identically. An empty entries array builds `{ keys: [] }` — the builder enforces no minimum. |
+| `JwksDocumentEntry` | `key: KeyObject`, `kid: string` | One entry to publish. `key` is a public `KeyObject` (the `.publicKey` half of a generated pair); `kid` is non-empty and unique across the document — the same identifier the signer puts in `signRequest`'s `keyId` and the verifier's store resolves by, so publish and consume must agree on it. A duplicate is refused at build time: it would make the published document ambiguous (the consuming store lets the later entry win, so the publisher must not ship one). |
+| `BuildJwksDocumentOptions` | `includeUsage?: boolean` | Defaults to `false`. When `true`, every entry additionally carries `use: "sig"` and `key_ops: ["verify"]` (RFC 7517 §4.2/§4.3), forwarded to the per-key exporters — the same flag and semantics as `ExportPublicKeyJwkOptions` above. A non-object `opts` or a non-boolean `includeUsage` is refused at build time. |
+
+`JwksDocumentKey` is the discriminated union of the five public shapes
+above, each tagged with its `kid` and its JWA `alg` (RFC 7517 §4.4).
+A document member is exactly the bare exporter output plus `kid` and
+`alg`, in that member order — the base members first, then
+`use` / `key_ops` when `includeUsage` is on, then `kid`, then `alg`:
+
+| Member | Base shape | `alg` |
+| --- | --- | --- |
+| `Ed25519PublicJwk & { kid, alg }` | `kty: "OKP"`, `crv: "Ed25519"`, `x` (32-byte public key) | `"EdDSA"` |
+| `P256PublicJwk & { kid, alg }` | `kty: "EC"`, `crv: "P-256"`, `x` and `y` (32-byte coordinates) | `"ES256"` |
+| `P384PublicJwk & { kid, alg }` | `kty: "EC"`, `crv: "P-384"`, `x` and `y` (48-byte coordinates) | `"ES384"` |
+| `P521PublicJwk & { kid, alg }` | `kty: "EC"`, `crv: "P-521"`, `x` and `y` (66-byte coordinates) | `"ES512"` |
+| `RsaPublicJwk & { kid, alg }` | `kty: "RSA"`, `n` (modulus), `e` (public exponent, typically `"AQAB"` = 65537) | `"PS512"` |
+
+The boundary rules around the union:
+
+- The bare `exportPublicKeyJwk*` helpers emit no `alg` and no `kid`
+  (they are also the snapshot-export shape, which stays `alg`-free);
+  only the published document gains both. The private shapes and
+  `HmacJwk` never appear in a document: no member carries `d` or `k`,
+  so a built document never carries private material.
+- RSA is labeled `PS512` because `rsa-pss-sha512` is the library's RSA
+  default. The label does not fence the key to PSS: verification keys
+  off the signature-input `alg`, and `JwksKeyStore.refresh()` accepts
+  either `PS512` or `RS256` for an RSA entry, so an
+  `rsa-v1_5-sha256` signature verifies under the same published key.
+- Build-time refusals are configuration `Error`s, never verification
+  results: a non-array `entries`, a non-object entry, an empty or
+  duplicate `kid`, a secret key (publishing an `oct` entry would hand
+  the shared secret to every verifier), a private key (pass the public
+  half), and any key shape outside the five families above. The
+  builder reads only `key`, `kid`, and `includeUsage`; extra
+  properties on entry or options objects are ignored at runtime (the
+  types do not declare them), and the inputs are never mutated.
+- A document built here is exactly the shape `JwksKeyStore` consumes:
+  it round-trips through `refresh()` and `resolve()` unchanged, with
+  or without `includeUsage`.
+
 ## Argument guards
 
 The five `assert*` shape guards exported from the package entry point.
