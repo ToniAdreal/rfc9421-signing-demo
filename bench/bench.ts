@@ -1266,7 +1266,20 @@
  * `SIGNATURE_TOO_LARGE` and a 1,025-byte body answered
  * 413 `BODY_TOO_LARGE` before verification — pinned
  * outside timing, and both exported constants pinned to
- * their hand-written literals there).
+ * their hand-written literals there), plus the pure
+ * Signature-Agent parse/validate paths a Web Bot Auth
+ * gateway pays before any cryptography runs:
+ * `extractSignatureAgent` over a fixed two-member
+ * dictionary header (both labels extracted and re-pinned
+ * on every measured pass, with the absent, legacy
+ * bare-String, parameterized-member-ignored, non-https,
+ * non-String, malformed-dictionary, case-insensitive and
+ * array-joined halves pinned outside timing) and
+ * `assertSignatureAgentUri` over three fixed `https`
+ * URIs, one per sign-side caller (self-checked on every
+ * measured pass, with the non-https, relative, empty and
+ * non-string rejections — each naming its caller —
+ * pinned outside timing).
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -1417,6 +1430,14 @@ import {
   type VerifiedFetchResult,
   type VerifyAllOptions,
 } from "../src/index.js";
+// The Signature-Agent helpers are not part of the public export
+// surface (the tests import them the same way); the bench prices
+// the pure parse/validate paths directly instead of re-timing
+// the sign/verify rows that bundle them.
+import {
+  assertSignatureAgentUri,
+  extractSignatureAgent,
+} from "../src/signatureAgent.js";
 
 const ITERATIONS = 3000;
 const WARMUP = 200;
@@ -6156,6 +6177,363 @@ function benchmarkVerifyRequestSignatureAgent(): number {
 
   return measure(() => {
     assertVerified("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Fixed two-member `Signature-Agent` dictionary for the
+ * pure parse row: the pinned `sig1` member above plus a
+ * second label's member, so one measured op prices the
+ * per-label selection a multi-party verifier pays, not
+ * just a single-member read. Expected values are
+ * hand-pinned literals below, never derived from the
+ * extractor under test.
+ */
+const SIGNATURE_AGENT_PARSE_HEADERS: Record<
+  string,
+  string | string[] | undefined
+> = {
+  "signature-agent":
+    `sig1="https://keys.example.com/jwks.json", ` +
+    `sig2="https://gateway.example.com/.well-known/jwks.json"`,
+};
+
+function assertExtractSignatureAgentCorpus(label: string): void {
+  const cases: ReadonlyArray<{
+    headers: Record<string, string | string[] | undefined>;
+    memberLabel: string;
+    expectedValue: string | undefined;
+    expectedInvalidReason: string | undefined;
+  }> = [
+    {
+      headers: SIGNATURE_AGENT_PARSE_HEADERS,
+      memberLabel: "sig1",
+      expectedValue: "https://keys.example.com/jwks.json",
+      expectedInvalidReason: undefined,
+    },
+    {
+      headers: SIGNATURE_AGENT_PARSE_HEADERS,
+      memberLabel: "sig2",
+      expectedValue: "https://gateway.example.com/.well-known/jwks.json",
+      expectedInvalidReason: undefined,
+    },
+  ];
+  for (const entry of cases) {
+    const parsed = extractSignatureAgent(entry.headers, entry.memberLabel);
+    if (
+      parsed.value !== entry.expectedValue ||
+      parsed.invalidReason !== entry.expectedInvalidReason ||
+      Object.keys(parsed).join(",") !== "value,invalidReason"
+    )
+      throw new Error(
+        `benchmark self-check failed (${label}): extractSignatureAgent(${JSON.stringify(entry.memberLabel)}) gave ${JSON.stringify(parsed)} ` +
+          `(expected value ${JSON.stringify(entry.expectedValue)}, invalidReason ${JSON.stringify(entry.expectedInvalidReason)})`,
+      );
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the
+ * `extractSignatureAgent` fixture: absence (no header, an
+ * `undefined` header, another label's member — even an
+ * invalid one), the present-but-empty refusal, the legacy
+ * bare-String form (parameters ignored, a non-https
+ * string echoed with its reason), the Dictionary halves
+ * (a non-https or relative member echoed with its
+ * reason, a parameterized member ignored per the draft,
+ * a non-String member and a malformed dictionary named
+ * invalid, never thrown), and the header-read halves
+ * (case-insensitive name, array values joined). Kept
+ * outside timing — the measured steady state is the two
+ * successful extractions only.
+ */
+function assertExtractSignatureAgentRejections(): void {
+  const absent: ReadonlyArray<{
+    headers: Record<string, string | string[] | undefined>;
+    memberLabel: string;
+  }> = [
+    { headers: {}, memberLabel: "sig1" },
+    { headers: { "signature-agent": undefined }, memberLabel: "sig1" },
+    { headers: SIGNATURE_AGENT_PARSE_HEADERS, memberLabel: "sig3" },
+    {
+      headers: { "signature-agent": 'sig2="http://bad.example"' },
+      memberLabel: "sig1",
+    },
+    {
+      headers: {
+        "signature-agent":
+          'sig1="https://keys.example.com/jwks.json";type=web-bot',
+      },
+      memberLabel: "sig1",
+    },
+  ];
+  for (const entry of absent) {
+    const parsed = extractSignatureAgent(entry.headers, entry.memberLabel);
+    if (parsed.value !== undefined || parsed.invalidReason !== undefined)
+      throw new Error(
+        `benchmark self-check failed (outside timing): extractSignatureAgent absent case ${JSON.stringify(entry.headers)} for ${JSON.stringify(entry.memberLabel)} gave ${JSON.stringify(parsed)} (expected both fields undefined)`,
+      );
+  }
+  const cases: ReadonlyArray<{
+    headers: Record<string, string | string[] | undefined>;
+    memberLabel: string;
+    expectedValue: string | undefined;
+    expectedInvalidReason: string | undefined;
+  }> = [
+    {
+      headers: { "signature-agent": "" },
+      memberLabel: "sig1",
+      expectedValue: undefined,
+      expectedInvalidReason:
+        '"signature-agent" header is present but empty: not a valid Dictionary or bare String',
+    },
+    {
+      headers: { "signature-agent": "  \t " },
+      memberLabel: "sig1",
+      expectedValue: undefined,
+      expectedInvalidReason:
+        '"signature-agent" header is present but empty: not a valid Dictionary or bare String',
+    },
+    {
+      headers: {
+        "signature-agent": '"https://keys.example.com/jwks.json"',
+      },
+      memberLabel: "sig1",
+      expectedValue: "https://keys.example.com/jwks.json",
+      expectedInvalidReason: undefined,
+    },
+    {
+      headers: {
+        "signature-agent": '"https://keys.example.com/jwks.json";foo=1',
+      },
+      memberLabel: "sig1",
+      expectedValue: "https://keys.example.com/jwks.json",
+      expectedInvalidReason: undefined,
+    },
+    {
+      headers: {
+        "signature-agent": '"http://keys.example.com/jwks.json"',
+      },
+      memberLabel: "sig1",
+      expectedValue: "http://keys.example.com/jwks.json",
+      expectedInvalidReason:
+        '"signature-agent" member for label "sig1" is not an absolute https URI: "http://keys.example.com/jwks.json"',
+    },
+    {
+      headers: {
+        "signature-agent": 'sig1="http://keys.example.com/jwks.json"',
+      },
+      memberLabel: "sig1",
+      expectedValue: "http://keys.example.com/jwks.json",
+      expectedInvalidReason:
+        '"signature-agent" member for label "sig1" is not an absolute https URI: "http://keys.example.com/jwks.json"',
+    },
+    {
+      headers: { "signature-agent": 'sig1="relative/path"' },
+      memberLabel: "sig1",
+      expectedValue: "relative/path",
+      expectedInvalidReason:
+        '"signature-agent" member for label "sig1" is not an absolute https URI: "relative/path"',
+    },
+    {
+      headers: { "signature-agent": "sig1=42" },
+      memberLabel: "sig1",
+      expectedValue: undefined,
+      expectedInvalidReason:
+        '"signature-agent" member for label "sig1" is not a String Item: member values must be https URIs',
+    },
+    {
+      headers: {
+        "signature-agent": 'Sig1="https://keys.example.com/jwks.json"',
+      },
+      memberLabel: "sig1",
+      expectedValue: undefined,
+      expectedInvalidReason:
+        '"signature-agent" header is not a valid Dictionary Structured Field: not a valid Dictionary Structured Field value: expected a key (lowercase letter or "*") (at offset 0)',
+    },
+    {
+      headers: {
+        "Signature-Agent": 'sig1="https://keys.example.com/jwks.json"',
+      },
+      memberLabel: "sig1",
+      expectedValue: "https://keys.example.com/jwks.json",
+      expectedInvalidReason: undefined,
+    },
+    {
+      headers: {
+        "signature-agent": [
+          'sig1="https://keys.example.com/jwks.json"',
+          'sig2="https://gateway.example.com/.well-known/jwks.json"',
+        ],
+      },
+      memberLabel: "sig2",
+      expectedValue: "https://gateway.example.com/.well-known/jwks.json",
+      expectedInvalidReason: undefined,
+    },
+  ];
+  for (const entry of cases) {
+    const parsed = extractSignatureAgent(entry.headers, entry.memberLabel);
+    if (
+      parsed.value !== entry.expectedValue ||
+      parsed.invalidReason !== entry.expectedInvalidReason
+    )
+      throw new Error(
+        `benchmark self-check failed (outside timing): extractSignatureAgent ${JSON.stringify(entry.headers)} for ${JSON.stringify(entry.memberLabel)} gave ${JSON.stringify(parsed)} ` +
+          `(expected value ${JSON.stringify(entry.expectedValue)}, invalidReason ${JSON.stringify(entry.expectedInvalidReason)})`,
+      );
+  }
+}
+
+/**
+ * `extractSignatureAgent` steady state: one measured op
+ * extracts both members of the fixed two-member
+ * dictionary (2 extractions per op) and re-pins each
+ * label's value, the absent `invalidReason`, and the
+ * exact two-field result shape on every pass — the pure
+ * Web Bot Auth parse cost a verifier pays before the
+ * signature base is even built, isolated here so it is
+ * visible apart from the end-to-end Signature-Agent
+ * verify row that bundles it with cryptography.
+ * Self-checks: the corpus plus the absence / legacy /
+ * invalid / header-read halves are asserted exhaustively
+ * outside timing first. Zero network, zero randomness,
+ * no wall-clock assertions.
+ */
+function benchmarkExtractSignatureAgent(): number {
+  assertExtractSignatureAgentCorpus("outside timing");
+  assertExtractSignatureAgentRejections();
+  return measure(() => {
+    assertExtractSignatureAgentCorpus("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Fixed `https` URI corpus for the
+ * `assertSignatureAgentUri` row: one URI per sign-side
+ * caller, covering the plain JWKS path, the well-known
+ * directory path, and a port-plus-query form — the
+ * shapes a signer actually mints. The guard's success
+ * path is caller-independent (the caller only names the
+ * refusal), so the corpus prices the URL parse itself.
+ */
+const SIGNATURE_AGENT_URI_CORPUS: ReadonlyArray<{
+  uri: string;
+  caller: "signRequest" | "addSignature" | "addResponseSignature";
+}> = [
+  { uri: "https://keys.example.com/jwks.json", caller: "signRequest" },
+  {
+    uri: "https://gateway.example.com/.well-known/jwks.json",
+    caller: "addSignature",
+  },
+  {
+    uri: "https://keys.example.com:8443/jwks.json?version=2",
+    caller: "addResponseSignature",
+  },
+];
+
+function assertSignatureAgentUriCorpus(label: string): void {
+  for (const entry of SIGNATURE_AGENT_URI_CORPUS) {
+    try {
+      assertSignatureAgentUri(entry.uri, entry.caller);
+    } catch (e) {
+      throw new Error(
+        `benchmark self-check failed (${label}): assertSignatureAgentUri(${JSON.stringify(entry.uri)}, ${JSON.stringify(entry.caller)}) threw ${e instanceof Error ? JSON.stringify(e.message) : JSON.stringify(e)}`,
+      );
+    }
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the
+ * `assertSignatureAgentUri` fixture: an upper-case
+ * scheme passes (the URL parser normalizes it), while a
+ * non-https scheme, a relative URI, an empty string and
+ * non-string values are refused with the exact
+ * caller-named configuration error — `null` named
+ * explicitly, other non-strings by `typeof`. Kept
+ * outside timing — the measured steady state is the
+ * three successful validations only.
+ */
+function assertSignatureAgentUriRejections(): void {
+  assertSignatureAgentUri(
+    "HTTPS://keys.example.com/jwks.json",
+    "signRequest",
+  );
+  const cases: ReadonlyArray<{
+    value: unknown;
+    caller: "signRequest" | "addSignature" | "addResponseSignature";
+    expectedError: string;
+  }> = [
+    {
+      value: "http://keys.example.com/jwks.json",
+      caller: "signRequest",
+      expectedError:
+        'signRequest: "signatureAgent" must be an absolute https URI, got "http://keys.example.com/jwks.json"',
+    },
+    {
+      value: "keys/jwks.json",
+      caller: "addSignature",
+      expectedError:
+        'addSignature: "signatureAgent" must be an absolute https URI, got "keys/jwks.json"',
+    },
+    {
+      value: "",
+      caller: "signRequest",
+      expectedError:
+        'signRequest: "signatureAgent" must be an absolute https URI, got ""',
+    },
+    {
+      value: null,
+      caller: "addResponseSignature",
+      expectedError:
+        'addResponseSignature: "signatureAgent" must be an absolute https URI, got null',
+    },
+    {
+      value: 42,
+      caller: "signRequest",
+      expectedError:
+        'signRequest: "signatureAgent" must be an absolute https URI, got number',
+    },
+    {
+      value: undefined,
+      caller: "addSignature",
+      expectedError:
+        'addSignature: "signatureAgent" must be an absolute https URI, got undefined',
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      assertSignatureAgentUri(entry.value, entry.caller);
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): assertSignatureAgentUri(${JSON.stringify(entry.value)}, ${JSON.stringify(entry.caller)}) gave ${JSON.stringify(message)} ` +
+          `(expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+}
+
+/**
+ * `assertSignatureAgentUri` steady state: one measured
+ * op validates the three fixed `https` URIs (3 URL
+ * parses per op) — the fail-fast guard every sign-side
+ * entry point runs before minting a `Signature-Agent`
+ * member, isolated here so its cost is visible apart
+ * from the end-to-end signing rows that bundle it with
+ * cryptography. Self-checks: the corpus plus the
+ * rejection halves are asserted exhaustively outside
+ * timing first, and the measured loop re-runs all three
+ * validations on every pass. Zero network, zero
+ * randomness, no wall-clock assertions.
+ */
+function benchmarkAssertSignatureAgentUri(): number {
+  assertSignatureAgentUriCorpus("outside timing");
+  assertSignatureAgentUriRejections();
+  return measure(() => {
+    assertSignatureAgentUriCorpus("measured pass");
   }, ITERATIONS);
 }
 
@@ -16682,9 +17060,16 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
     // which says nothing about the timeout contract this row
     // prices — so a priming attempt that rejects with the pinned
     // timeout error is retried, bounded, and counted: every
-    // attempt reaches the server (one request each) and every
-    // timed-out attempt counts one refresh failure, and the pins
-    // below expect exactly those counted totals. Any other error
+    // timed-out attempt counts one refresh failure client-side,
+    // and the pins below expect exactly those counted totals.
+    // The server-side request count is pinned at most one fetch
+    // per attempt, never exactly: a client abort can fire
+    // before the loopback request is counted server-side on a
+    // loaded host (observed: 3 requests counted over 3 timed-out
+    // attempts plus the successful one, every client-side
+    // counter exact), so fewer counted requests than attempts
+    // is not a contract break — the exact per-attempt proof is
+    // the `refreshFailures` counter. Any other error
     // still throws immediately. The measured passes are
     // untouched: host load moves only these outside-timing
     // attempt counts, never the row.
@@ -16705,7 +17090,8 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
     }
     const primedAt = store.lastRefreshedAt;
     if (
-      requests !== primingTimeouts + 1 ||
+      requests > primingTimeouts + 1 ||
+      requests < 1 ||
       primedAt === null ||
       store.size !== 1 ||
       store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
@@ -16713,10 +17099,14 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
       store.stats().refreshFailures !== primingTimeouts
     )
       throw new Error(
-        `benchmark self-check failed: priming fetchTimeoutMs refresh gave requests ${requests}, lastRefreshedAt ${primedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests ${primingTimeouts + 1} over ${primingTimeouts} timed-out priming attempts, a lastRefreshedAt, size 1, refreshes 1, refreshFailures ${primingTimeouts}, pinned kid resolving)`,
+        `benchmark self-check failed: priming fetchTimeoutMs refresh gave requests ${requests}, lastRefreshedAt ${primedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected at most ${primingTimeouts + 1} requests over ${primingTimeouts} timed-out priming attempts plus the successful one, a lastRefreshedAt, size 1, refreshes 1, refreshFailures ${primingTimeouts}, pinned kid resolving)`,
       );
     // Outside timing: a held refresh hits the deadline and rejects
-    // with the pinned timeout error, terminal for retries.
+    // with the pinned timeout error, terminal for retries. The
+    // server-side count is again at most one fetch for the held
+    // attempt (the abort can precede the server-side count); the
+    // exact proof is the `refreshFailures` increment below.
+    const requestsBeforeHeld = requests;
     hold = true;
     let timeoutErr: unknown;
     try {
@@ -16733,7 +17123,7 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
         `benchmark self-check failed: held fetchTimeoutMs refresh threw ${timeoutErr instanceof Error ? JSON.stringify(timeoutErr.message) : String(timeoutErr)} (expected ${JSON.stringify(JWKS_REFRESH_FETCH_TIMEOUT_MESSAGE)})`,
       );
     if (
-      requests !== primingTimeouts + 2 ||
+      requests - requestsBeforeHeld > 1 ||
       store.lastRefreshedAt !== primedAt ||
       store.size !== 1 ||
       store.resolve(JWKS_REFRESH_FETCH_TIMEOUT_KID) === undefined ||
@@ -16741,7 +17131,7 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
       store.stats().refreshFailures !== primingTimeouts + 1
     )
       throw new Error(
-        `benchmark self-check failed: held fetchTimeoutMs refresh left requests ${requests}, lastRefreshedAt ${store.lastRefreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests ${primingTimeouts + 2}, lastRefreshedAt ${primedAt}, size 1, refreshes 1, refreshFailures ${primingTimeouts + 1}, pinned kid resolving)`,
+        `benchmark self-check failed: held fetchTimeoutMs refresh left requests ${requests}, lastRefreshedAt ${store.lastRefreshedAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected at most one fetch for the held attempt over the ${requestsBeforeHeld} requests before it, lastRefreshedAt ${primedAt}, size 1, refreshes 1, refreshFailures ${primingTimeouts + 1}, pinned kid resolving)`,
       );
     // Outside timing: a plain refresh afterwards still succeeds
     // under the same `fetchTimeoutMs` configuration — a timeout
@@ -16749,7 +17139,10 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
     // same deadline is the proof the bench only prices the hung
     // path. Like the priming refresh, a recovery attempt that
     // misses the deadline on a loaded host is retried, bounded
-    // and counted; the pins expect the counted totals.
+    // and counted; the client-side pins expect the counted
+    // totals, and the server-side count is at most one fetch
+    // per attempt, as with the priming refresh above.
+    const requestsBeforeRecovery = requests;
     let recoveryTimeouts = 0;
     for (;;) {
       try {
@@ -16767,7 +17160,7 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
     }
     const recoveredAt = store.lastRefreshedAt;
     if (
-      requests !== primingTimeouts + recoveryTimeouts + 3 ||
+      requests - requestsBeforeRecovery > recoveryTimeouts + 1 ||
       recoveredAt === null ||
       recoveredAt < primedAt ||
       store.size !== 1 ||
@@ -16777,7 +17170,7 @@ async function benchmarkJwksRefreshFetchTimeout(): Promise<number> {
         primingTimeouts + recoveryTimeouts + 1
     )
       throw new Error(
-        `benchmark self-check failed: post-timeout refresh gave requests ${requests}, lastRefreshedAt ${recoveredAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected requests ${primingTimeouts + recoveryTimeouts + 3}, lastRefreshedAt >= ${primedAt}, size 1, refreshes 2, refreshFailures ${primingTimeouts + recoveryTimeouts + 1}, pinned kid resolving)`,
+        `benchmark self-check failed: post-timeout refresh gave requests ${requests}, lastRefreshedAt ${recoveredAt}, size ${store.size}, stats ${JSON.stringify(store.stats())} (expected at most ${recoveryTimeouts + 1} fetches over the ${requestsBeforeRecovery} requests before recovery, lastRefreshedAt >= ${primedAt}, size 1, refreshes 2, refreshFailures ${primingTimeouts + recoveryTimeouts + 1}, pinned kid resolving)`,
       );
     // Baselines for the timed loop: each timed pass must move the
     // fetch count and the failure count by exactly one and nothing
@@ -29397,6 +29790,16 @@ results.push({
   alg: "verifyRequest (ed25519, Signature-Agent)",
   op: "verify",
   ops: benchmarkVerifyRequestSignatureAgent(),
+});
+results.push({
+  alg: "extractSignatureAgent (2 members)",
+  op: "parse",
+  ops: benchmarkExtractSignatureAgent(),
+});
+results.push({
+  alg: "assertSignatureAgentUri (3 URIs)",
+  op: "guard",
+  ops: benchmarkAssertSignatureAgentUri(),
 });
 results.push({
   alg: "verifyAllLabels expectedKeyIds (2 labels)",
