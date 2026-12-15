@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3545 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3562 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2908,7 +2908,18 @@ values. Without a request to bind to, keep using the request-side API
   `contentDigest` / `digest` would emit over the same bytes; an empty
   stream hashes like an empty body. The streaming functions are
   signing-side primitives only: `signRequest` and `verifyRequest` still
-  need the whole body, and `verifiedFetch` does not stream-verify. The binding above only
+  need the whole body, and `verifiedFetch` does not stream-verify.
+  Bodies are `BodyInput` (`string | Buffer | Uint8Array`) everywhere a
+  body is taken — `contentDigest`, `digest`, `signRequest`,
+  `verifyRequest` — and the three forms hash the same bytes for the
+  same content: a string encodes as UTF-8, a `Buffer` passes through
+  untouched, and a `Uint8Array` contributes exactly its viewed bytes
+  (a subarray hashes its slice, never the whole backing store), so a
+  request signed with one form verifies against any other form of the
+  same bytes, and binary payloads a UTF-8 string cannot express hash
+  identically as `Buffer` or `Uint8Array`. The equivalence is pinned
+  per form and per algorithm against golden values in
+  `test/bodyInputDigest.test.ts`. The binding above only
   runs when a `content-digest` header is present at all — a signed request
   with a body and no digest header verifies against headers alone, so the
   body can be swapped freely after signing. A verifier that must never
@@ -7996,7 +8007,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3545 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3562 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
