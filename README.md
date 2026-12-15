@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3562 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3580 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -7925,7 +7925,9 @@ throughput — run `npm run bench` on your own hardware.
 `verifyRequest` never throws: every failure returns `{ ok: false, code, reason, label, ... }`.
 `verifyRequestOrThrow` is the throwing twin — it raises a `VerifyError`
 (an `Error` subclass, so existing generic `catch (e)` handlers keep working)
-carrying the same machine-readable `.code`, plus `.label`, `.keyId`, `.alg`.
+carrying the same machine-readable `.code`, plus the wire fields the
+failure was read from (`.label`, `.keyId`, `.alg`, `.nonce`, `.tag`,
+`.signatureAgent`, `.created`, `.expires`).
 The async entry points have the same twins: `verifyRequestOrThrowAsync` /
 `verifyAllLabelsOrThrowAsync` throw the same codes over
 `verifyRequestAsync` / `verifyAllLabelsAsync` (the multi-label one
@@ -7937,6 +7939,38 @@ The response side uses the same codes: `verifyResponse` /
 attaches the full per-label array as `.verifyResults` on the error).
 The request-side `verifyAllLabelsOrThrow` attaches the same full
 per-label array as `.verifyResults` on its thrown error.
+
+`VerifyError` is constructed as `new VerifyError(code, reason, options)`:
+the first two arguments land on the instance unchanged (`.code` is the
+`VerifyFailureCode` from the table below; `.reason` is the human text,
+and it is also the `Error` `.message`, with `.name` set to
+`"VerifyError"`), and `options` is a `VerifyErrorOptions` bag whose
+fields the constructor copies onto the instance one for one:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `label` | `string` (required) | The signature label the failure belongs to. A failure no single label owns — a multi-label gate failure before any label could be read, or a multi-label call with no labels on the wire — reports under `""`. |
+| `keyId?` | `string` | The `keyid` read from the signature-input, as seen on the wire. |
+| `alg?` | `string` | The signature's algorithm: the wire `alg` parameter, or the effective algorithm on the paths that settle one when `alg` is absent (the `allowedAlgs` policy check reports the effective value). |
+| `nonce?` | `string` | The `nonce` signature parameter, as seen on the wire. |
+| `tag?` | `string` | The `tag` signature parameter, as seen on the wire. |
+| `signatureAgent?` | `string` | The `Signature-Agent` member for this label, as seen on the wire. Echoed even on failure — on an `INVALID_SIGNATURE_AGENT` failure it carries the rejected member string, so the audit log shows exactly what was refused. |
+| `created?` | `number` | The `created` signature parameter, Unix seconds as read on the wire. |
+| `expires?` | `number` | The `expires` signature parameter, Unix seconds as read on the wire. |
+| `verifyResults?` | `VerifyResult[]` | Per-label results in wire order, set only when the failure came out of a multi-label verification; the error itself reports the first failing label's code/reason/label, and the whole array rides along so a bad gateway signature cannot hide the merchant signature that verified. Stored as a detached copy of the array (the elements are shared), so mutating either array never affects the other. An empty array is stored as `[]`, distinct from absent. |
+
+Every field above is an own property of the instance, in the order
+`code`, `reason`, `label`, `keyId`, `alg`, `nonce`, `tag`,
+`signatureAgent`, `created`, `expires`, `verifyResults`, `name`
+(`message` and `stack` stay the non-enumerable `Error` plumbing).
+An option the caller omitted — or passed explicitly as `undefined` —
+reads back as `undefined` with the key still present, and
+`JSON.stringify` omits it, so a structured log line carries exactly
+the fields the failure had. Construction snapshots the options:
+editing the bag (or its `verifyResults` array) afterwards never
+reaches the error. The wire fields mirror `VerifyResult` one for
+one, so a handler that catches the error audits the same values the
+non-throwing call would have returned.
 
 Codes are stable across versions; the human-readable `reason` strings are not.
 
@@ -8007,7 +8041,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3562 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3580 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

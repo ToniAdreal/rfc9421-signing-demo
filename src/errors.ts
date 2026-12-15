@@ -282,6 +282,7 @@ export class VerifyError extends Error {
   readonly alg?: string | undefined;
   readonly nonce?: string | undefined;
   readonly tag?: string | undefined;
+  readonly signatureAgent?: string | undefined;
   readonly created?: number | undefined;
   readonly expires?: number | undefined;
   readonly verifyResults?: VerifyResult[] | undefined;
@@ -300,9 +301,15 @@ export class VerifyError extends Error {
     this.alg = opts.alg;
     this.nonce = opts.nonce;
     this.tag = opts.tag;
+    this.signatureAgent = opts.signatureAgent;
     this.created = opts.created;
     this.expires = opts.expires;
-    this.verifyResults = opts.verifyResults;
+    // Detached copy, as documented on `VerifyErrorOptions.verifyResults`:
+    // mutating the caller's array after construction (or the error's
+    // array) never affects the other side. The elements themselves are
+    // shared — this is an array copy, not a deep clone.
+    this.verifyResults =
+      opts.verifyResults === undefined ? undefined : [...opts.verifyResults];
   }
 }
 
