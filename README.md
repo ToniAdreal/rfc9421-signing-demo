@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3524 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3545 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3498,6 +3498,60 @@ An option key outside these lists is a caller configuration error and
 throws before any other validation runs, so a misspelled safety option
 (for example `requireNonces` for `requireNonce`) can never be silently
 ignored.
+
+## Signature-Input parse types
+
+The shapes behind the verifier-side parse layer: `parseSignatureInput`
+turns one member of a `Signature-Input` field value into the
+`ParsedSignatureInput` every verify path rebuilds the signature base
+from, and `ResolveComponentOptions` carries the caller's
+structured-field registry into `resolveComponent` /
+`buildSignatureBase`. The Quickstart and the CLI demo walk the parse
+end to end; this section collects the exact field sets and the
+absent-value rules so a receiver debugging a signature can read the
+parsed shape without opening the source.
+
+`ParsedSignatureInput` — the return value of
+`parseSignatureInput(fieldValue, label)`. It has exactly these three
+fields, in this order:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `label` | `string` | The requested label, echoed verbatim (case included). Only that member is parsed: other members' components and parameters never leak into the result, and a label that is not present throws instead of returning a shape. |
+| `componentIds` | `string[]` | The covered components in wire order. Each identifier's base and component-parameter names are lowercased, parameter values are kept verbatim (case included), and parameters stay in listed order — `"@method";bs;req` and `"@method";req;bs` are distinct stored forms (the signature-base rebuild canonicalizes the order). An empty inner list (`sig1=();…`) parses to `[]` at this layer; rejecting it is verifier policy (`EMPTY_COVERED_COMPONENTS` unless `allowEmptyCoveredComponents` opts out). |
+| `params` | `SignatureParams` | The member's signature parameters (table below). Keys appear in wire order. |
+
+`SignatureParams` — the parameter half of the shape. Every field is
+optional, and an absent parameter means the key is not present at
+all: reading it yields `undefined`, but `"tag" in params` is `false`
+and `Object.keys(params)` never lists it. A member with no parameters
+parses to `params: {}`.
+
+| Field | Wire form | Notes |
+| --- | --- | --- |
+| `created?: number` | bare integer (`;created=1700000000`) | Unix seconds as read, sign included: the parser carries the integer, freshness judgement (`requireCreated`, `maxSignatureAgeSec`) is the verifier's. Parameter names match case-insensitively (`;Created=` lands here). |
+| `expires?: number` | bare integer | Same parse-layer rule as `created`; expiry judgement is the verifier's. |
+| `keyid?: string` | quoted string (`;keyid="k1"`) | Backslash escapes are unescaped (`"a\"b\\c"` reads as `a"b\c`); the value's case is preserved. |
+| `alg?: string` | quoted string | The signature algorithm name as carried; allowlist checks are the verifier's. |
+| `nonce?: string` | quoted string | The replay nonce as carried; length and replay-window checks are the verifier's. |
+| `tag?: string` | quoted string | The application tag as carried. |
+
+Unknown parameters are ignored per RFC 9421 §2.4: they are consumed
+as one well-formed `;name=value` pair (so malformed input cannot hide
+behind an unknown name) but never surface in `params`. Each parse
+returns fresh objects — mutating a returned `componentIds` or
+`params` affects neither another parse nor the next parse of the same
+field value — and whitespace around the member, the inner list, and
+the parameters does not change the resulting shape.
+
+`ResolveComponentOptions` — the options argument of
+`resolveComponent(id, req, params, options?)` and
+`buildSignatureBase(componentIds, req, params, options?)`. It has a
+single field:
+
+| Field | Default | Notes |
+| --- | --- | --- |
+| `structuredFieldTypes?: Record<string, StructuredFieldType>` | unset (no registry) | A field-name → `"dictionary" \| "list" \| "item"` registry (RFC 9651 types). Field names match case-insensitively. It affects only `;sf` and `;key` components: a registered field is parsed only as its registered type under `;sf` (a value that only parses as another type fails closed instead of being rescued by the Dictionary → List → Item trial order), and under `;key` a field registered as a List or an Item fails closed naming the registered type, while a Dictionary registration behaves exactly as unregistered. Plain components and `;bs` ignore the registry (`;bs` binds raw bytes, so a registry entry changes nothing there), and `;sf` combined with `;bs` / `;key` still fails closed before any serialization runs. Omitting the options, passing `{}`, and passing an empty registry are equivalent: unregistered fields keep the trial order. The registry is caller configuration, never wire data — the same map the sign/verify options carry as `structuredFieldTypes`. |
 
 ## Key generation
 
@@ -7942,7 +7996,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3524 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3545 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
