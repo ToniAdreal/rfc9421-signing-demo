@@ -3181,7 +3181,11 @@ values. Without a request to bind to, keep using the request-side API
   label set: an unknown/extra label (including a copied envelope
   filed under a label the deployment never had — the MAC covers a
   label's snapshot, not its name) or a missing expected label fails
-  the restore.
+  the restore. Both option shapes are tabulated field by field
+  under [Replay cache signed snapshot option
+  types](#replay-cache-signed-snapshot-option-types) below,
+  including the export-side millisecond `now` versus the
+  restore-side seconds clock.
 - **Application tag (RFC 9421 §2.3)**: pass `tag` to `signRequest` and it
   is emitted as a `tag` signature-input parameter — part of the signed
   `@signature-params` line, so a forged tag fails with
@@ -3804,6 +3808,125 @@ then, so a clock that breaks mid-flight rejects the lookup instead
 of caching under a bogus timestamp — and `clear()` wins over a
 resolution already in flight: the waiters still receive the result,
 but it is not cached.
+
+## Replay cache signed snapshot option types
+
+The two option shapes behind the signed replay-snapshot envelope in
+the nonce bullet above: `ReplayCacheSignedSnapshotExportOptions`
+bounds an exported envelope's life, and
+`ReplayCacheSignedSnapshotsByLabelOptions` configures the per-label
+restore. The envelope itself is `{ v: 1, snapshot, mac }`, with an
+`expiresAt` member inserted between `snapshot` and `mac` when an
+expiry is set; `mac` is the lowercase hex HMAC-SHA256 over the
+canonical JSON of the snapshot — or of `{ expiresAt, snapshot }`
+when an expiry is present, so the timestamp is inside the MAC
+coverage and cannot be extended without the secret. Envelopes
+exported before the expiry field existed carry no `expiresAt` and
+MAC exactly as before, so they still verify. The secret is a
+non-empty string (UTF-8) or a non-empty `Buffer` — the same input
+shapes as `secretKey`, but deliberately without that helper's
+32-byte floor: this MAC is integrity protection for a list of
+already wire-visible nonces, so a shorter caller secret is accepted
+and is the caller's risk to take (use a long random secret; the
+envelope never records how long it was). An empty secret throws
+`ReplayCache: signed snapshot secret must not be empty` and any
+other type throws `ReplayCache: signed snapshot secret must be a
+non-empty string or Buffer, got <type>`, before any cache state is
+touched; the secret is never written into the envelope, and restore
+rejects an envelope carrying any field other than `v`, `snapshot`,
+`expiresAt`, and `mac`, so a secret cannot be smuggled past it
+either. Every illegal value below is a configuration `Error` —
+never a verification result.
+
+`ReplayCacheSignedSnapshotExportOptions`, from
+`cache.exportSignedSnapshot(secret, opts)` and the per-label
+`exportSignedSnapshotsByLabel(caches, secret, opts)` — every field
+is optional, and setting neither expiry field exports an envelope
+that never expires:
+
+| Field | Default | Validation and semantics |
+| --- | --- | --- |
+| `expiresAt?: string` | Unset (no expiry) | Absolute expiry for the envelope. Must be a canonical ISO-8601 UTC timestamp string — the `new Date(ms).toISOString()` form, so the string must parse and re-render to itself. A date-only string, a non-UTC offset form, a missing millisecond part, or any non-string throws `ReplayCache: exportSignedSnapshot option expiresAt must be a canonical ISO-8601 UTC timestamp string`. A past timestamp is accepted at export (the envelope is simply already expired at restore). Mutually exclusive with `maxAgeMs`. |
+| `maxAgeMs?: number` | Unset (no expiry) | Relative expiry in milliseconds: the envelope's `expiresAt` is `new Date(now + maxAgeMs).toISOString()`, so a fractional value truncates to whole milliseconds in the rendered timestamp. Must be a positive finite number (`0`, negatives, `NaN`, `Infinity`, and non-numbers throw `ReplayCache: exportSignedSnapshot option maxAgeMs must be a positive finite number`). Mutually exclusive with `expiresAt`. |
+| `now?: number` | `Date.now()` | Clock override in **milliseconds** since the epoch, used only to resolve `maxAgeMs`. Supplying it without `maxAgeMs` throws `ReplayCache: exportSignedSnapshot option now is only used with maxAgeMs` — there is nothing for it to compute — and a non-finite or non-number value throws `ReplayCache: exportSignedSnapshot option now must be a finite number of milliseconds since the epoch`. Note the unit trap: this export-side `now` is a millisecond number, while every restore-side `now` below is a function returning unix **seconds**. |
+
+The export checks run in a fixed order — the secret first, then
+`opts` is an object (`null`, a string, a number, or an array throws
+`ReplayCache: exportSignedSnapshot options must be an object`), then
+the `expiresAt` / `maxAgeMs` mutual exclusion (`must not combine
+expiresAt and maxAgeMs`, which wins even over a malformed
+`expiresAt`), then `now` without `maxAgeMs`, then `now` finite,
+then `expiresAt` canonical, then `maxAgeMs` positive finite — so
+with several invalid values the first failure in that order is the
+one thrown. Unknown fields are ignored at runtime (there is no
+unknown-option gate on this shape), so a misspelled `expiresat`
+silently exports an envelope that never expires. On the per-label
+export the same options apply to every label, but the expiry is
+resolved per envelope: with `now` pinned every label carries the
+identical `expiresAt`, while an unpinned `maxAgeMs` reads the wall
+clock per label and two labels can differ by milliseconds. The
+per-label export validates the secret, then the map shape
+(`signed snapshot export expects a label -> ReplayCache object`),
+then each label in key order (a non-empty label, then a
+`ReplayCache` value) before that label's envelope is produced — and
+an empty map exports to an empty map without the options ever being
+resolved, so a malformed `expiresAt` passes unnoticed when there is
+nothing to export. At restore, a present-but-malformed `expiresAt`
+fails before the MAC is even computed, while a well-formed but
+tampered one fails as a MAC mismatch; the expiry check itself runs
+after the MAC verifies and before any snapshot parsing, and an
+envelope is expired only when the restore clock is strictly past
+`expiresAt` — restoring at exactly `expiresAt` still succeeds, at
+one-second granularity.
+
+`ReplayCacheSignedSnapshotsByLabelOptions`, from
+`ReplayCache.restoreSignedSnapshotsByLabel(envelopes, secret, opts)`
+(and its `fromSignedSnapshotsByLabel` alias). It extends
+`ReplayCacheOptions`, so the first three fields configure *every*
+restored cache identically, validated exactly like the constructor's,
+and `expectedLabels` adds the label-set pin the per-label MAC cannot
+provide on its own:
+
+| Field | Default | Validation and semantics |
+| --- | --- | --- |
+| `maxEntries?: number` | `10_000` | Must be a positive integer (`ReplayCache: maxEntries must be a positive integer`). The restored cache's capacity: a snapshot with more live entries than this keeps the newest, evicting oldest by `seenAt` first. |
+| `ttlSec?: number` | `3600` | Must be a positive finite number (`ReplayCache: ttlSec must be a positive finite number`). Seconds a restored nonce stays tracked, counting from each entry's original `seenAt` — restoring never extends a nonce's window, and entries already expired against the restore clock are dropped at load. |
+| `now?: () => number` | The wall clock (`Math.floor(Date.now() / 1000)`) | Clock source returning unix **seconds** — a function, unlike the export-side millisecond number. It judges both the envelope `expiresAt` and which snapshot entries are already expired. A non-function throws `ReplayCache: invalid signed snapshot envelope: restore option now must be a function` and a non-finite reading throws `… restore option now must return a finite number of unix seconds`, before any snapshot parsing. |
+| `expectedLabels?: readonly string[]` | Unset (any label set) | Pins the exact label set the envelope map must contain. When set, it must be an array of non-empty label strings (`ReplayCache: expectedLabels must be an array of non-empty label strings`) with no duplicates (`ReplayCache: expectedLabels must not contain duplicates`); an empty array is legal and requires an empty map. A label outside the set fails as `unexpected label "<label>"` and an expected label absent from the map fails as `missing expected label "<label>"` (both under the `ReplayCache: invalid signed snapshot envelopes:` prefix). This is the binding the MAC cannot give: the MAC covers a label's snapshot, not its name, so without an expected set a persisted file could gain a copied envelope under a label the deployment never had and the copied MAC would still verify — with the set pinned, that copy is an unexpected label. When omitted, any label set is accepted, each label still individually MAC-verified. |
+
+The restore checks run in a fixed order — `opts` is an object
+(`ReplayCache: opts must be an object`, before any field is read),
+then the secret, then the map shape (`invalid signed snapshot
+envelopes: expected an object mapping label -> signed snapshot
+envelope`), then every map label is a non-empty string, then the
+`expectedLabels` shape and duplicates, then the unexpected-label
+scan (in map key order, so an extra label is reported before a
+missing one), then the missing-label scan (in `expectedLabels`
+order), and only then each label's envelope through the single-cache
+signed restore: envelope shape, unknown fields, version, MAC
+format, `expiresAt` canonical form, MAC comparison, expiry, and
+finally the strict snapshot validation with the constructor's
+`maxEntries` / `ttlSec` checks — so a MAC mismatch is reported
+before a bad `ttlSec` ever reaches the constructor. Map-level
+failures carry the `invalid signed snapshot envelopes` prefix while
+per-label failures surface the single-cache errors verbatim
+(`invalid signed snapshot envelope`, `signed snapshot MAC
+mismatch`, `signed snapshot envelope expired at …`). The restore is
+atomic: every label is restored into a scratch map first and the
+map is returned only when all labels succeed, so one tampered label
+rejects the whole batch and installs nothing. An empty map restores
+to an empty map — and, as on the export side, the per-cache fields
+are only validated when a label actually reaches the constructor,
+so an invalid `maxEntries` passes unnoticed on an empty map while
+`expectedLabels` is still checked. Unknown fields are ignored at
+runtime (the constructor reads only `maxEntries` / `ttlSec` / `now`
+and `expectedLabels` rides along in the same object), so a
+misspelled `expectedlabels` silently disables the pinning — the one
+spelling worth double-checking in this shape. On success each
+restored cache behaves exactly like a single-cache signed restore:
+expired entries dropped, over-capacity snapshots trimmed to the
+newest, TTLs counting from first sight, and the observability
+counters starting at zero.
 
 ## Argument guards
 
