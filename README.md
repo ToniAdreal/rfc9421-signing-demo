@@ -2892,7 +2892,9 @@ values. Without a request to bind to, keep using the request-side API
   interoperability, PSS or ed25519 preferred for new deployments),
   `hmac-sha256` (≥ 32-byte secrets) and `hmac-sha512` (≥ 64-byte secrets;
   constant-time compare; floors paired with the algorithm per RFC 2104
-  §3).
+  §3). The eight members form the `SignAlg` union — see
+  [SignAlg types](#signalg-types) for the per-member key pairing,
+  signature forms, and dispatch rules.
 - **Body binding**: `Content-Digest: sha-512=:…:` is computed when the body
   is covered, and the verifier recomputes it — a swapped body fails even if
   the signature itself is valid. The digest is computed whenever any covered
@@ -3607,6 +3609,70 @@ should prefer 3072 bits or more, and prefer `rsa-pss-sha512` or
 bytes for `hmac-sha256`, 64 for `hmac-sha512`) and refuses an explicit
 length below it; wrap the returned `Buffer` with `secretKey()` before
 signing or verifying.
+
+## SignAlg types
+
+`SignAlg` is the closed union of signature algorithms this library
+implements — the value `SignOptions.alg` accepts on the sign side
+(plus the `"infer"` derivation below), the value written verbatim as
+the `alg` parameter in `signature-input`, the value
+`VerifyOptions.allowedAlgs` whitelists, and the value echoed back as
+`VerifyResult.alg`. Dispatch on both sides is by the declared
+algorithm, never by guessing from the key: the sign side checks the
+pairing before any crypto runs, and the verify side runs exactly the
+branch the wire `alg` names. The eight members:
+
+| Member | Sign key (`SignOptions.key`) | Verify key | Signature form and pairing rule |
+| --- | --- | --- | --- |
+| `"ed25519"` | Ed25519 private `KeyObject` (`generateEd25519KeyPair`) | Ed25519 public `KeyObject` | Pure Ed25519 over the signature base (RFC 9421 §3.3.7); 64-byte signature. |
+| `"hmac-sha256"` | Secret `KeyObject` of ≥ 32 bytes (`secretKey(generateHmacSecret())`) | The same secret | HMAC-SHA-256 (RFC 9421 §3.3.3); 32-byte MAC, compared in constant time after a length check. The 32-byte floor is enforced on both sides — a shorter secret is a configuration error, never a signature. |
+| `"hmac-sha512"` | Secret `KeyObject` of ≥ 64 bytes (`secretKey(generateHmacSecret("hmac-sha512"))`) | The same secret | HMAC-SHA-512; 64-byte MAC, constant-time compare as above. The floor is paired with the hash (RFC 2104 §3): a 32–63 byte secret that satisfies `hmac-sha256` is refused here on both sides, and the differing MAC lengths mean the two HMAC algorithms can never be confused with each other. |
+| `"ecdsa-p256-sha256"` | P-256 private `KeyObject` (`generateP256KeyPair`) | P-256 public `KeyObject` | ECDSA with SHA-256; the signature value is the raw r‖s concatenation, each integer padded to 32 octets (64 total, RFC 9421 §3.3.4) — not DER, and there is no DER fallback on either side. |
+| `"ecdsa-p384-sha384"` | P-384 private `KeyObject` (`generateP384KeyPair`) | P-384 public `KeyObject` | ECDSA with SHA-384; raw r‖s at 48 octets per integer (96 total, §3.3.5). |
+| `"ecdsa-p521-sha512"` | P-521 private `KeyObject` (`generateP521KeyPair`) | P-521 public `KeyObject` | ECDSA with SHA-512; raw r‖s at 66 octets per integer (132 total, §3.3.6). The three EC limb widths are pinned separately on both sides, so a signature from one curve can never be re-read as another's. |
+| `"rsa-pss-sha512"` | RSA private `KeyObject`, ≥ 2048-bit modulus (`generateRsaPssKeyPair`) | RSA public `KeyObject` | RSASSA-PSS with SHA-512, MGF1-SHA-512, fixed 64-byte salt (§3.3.1); probabilistic — the same base signs to different bytes every time, so verifiers re-verify rather than re-sign-and-compare. The modulus floor is enforced on both sides. |
+| `"rsa-v1_5-sha256"` | RSA private `KeyObject`, ≥ 2048-bit modulus (`generateRsaV15KeyPair` — the same RSA material as PSS) | RSA public `KeyObject` | RSASSA-PKCS1-v1_5 with SHA-256 (§3.3.2); deterministic — same base and key always produce the same bytes. Included for legacy gateway/webhook interoperability; prefer PSS or ed25519 for new deployments. The shared RSA JWK carries no `alg`, so the two RSA algorithms are distinguished solely by the wire `alg`, and a signature minted under one padding never verifies under the other. |
+
+The rules around the table:
+
+- **Names match exactly, case included.** `"ED25519"` is not
+  `"ed25519"`: the sign side throws `signRequest: unsupported alg
+  "ED25519"` before building anything, and the verify side returns
+  `UNSUPPORTED_ALG` for a miscased or unknown wire value. There is
+  no case folding anywhere in the dispatch.
+- **Key-shape mismatches fail before crypto.** On the sign side an
+  `alg` paired with the wrong key shape (an Ed25519 `alg` with a
+  P-256 key, a secret under an asymmetric `alg`, and so on) throws
+  `signRequest: alg "…" is incompatible with the key (…)`. On the
+  verify side the same mismatch on the default path is an
+  `ALG_NOT_ALLOWED` verdict, not an exception — a foreign signer
+  cannot force a throw by declaring a mismatched `alg`, and
+  `verifyAllLabels` keeps its per-label isolation. (Under the
+  `algFallback: "infer"` opt-in the mismatch is a caller
+  configuration error and does throw, since the caller asked the
+  library to trust the key's shape.)
+- **`"infer"` is a derivation, not a ninth algorithm.**
+  `SignOptions.alg: "infer"` resolves the member from the key's
+  shape at signing time — secret → `hmac-sha256`, Ed25519 →
+  `ed25519`, each NIST curve → its matching `ecdsa-p*-*`, RSA →
+  `rsa-pss-sha512` — and writes the resolved value into
+  `signature-input` exactly as an explicit `alg` would, so the wire
+  shape is identical either way. A secret never infers
+  `hmac-sha512` (a secret carries no signal naming the hash) and
+  RSA never infers `rsa-v1_5-sha256`; name those explicitly. An
+  unmappable shape (e.g. a secp256k1 key) is a configuration error
+  thrown before the signature base is built. The verify side
+  applies the same mapping only under `algFallback: "infer"` and
+  only when the wire carries no `alg` at all; with no opt-in an
+  `alg`-less signature defaults to `ed25519`.
+- **`allowedAlgs` is a policy gate over the union.**
+  `VerifyOptions.allowedAlgs` must be a non-empty array of `SignAlg`
+  members — an entry naming anything else is a configuration error
+  at call time. A signature whose wire `alg` is outside the
+  whitelist fails with `ALG_NOT_ALLOWED` before any crypto work,
+  and the gate also covers the effective algorithm of an `alg`-less
+  signature (the `ed25519` default or the inferred member), so the
+  whitelist cannot be bypassed by omitting `alg`.
 
 ## JWK key types
 
