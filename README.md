@@ -1660,7 +1660,9 @@ at exactly `expiresAt` still succeeds), before any snapshot parsing,
 and the old snapshot stays untouched; `restoreSignedSnapshot` takes
 an optional `{ now }` clock override (unix seconds, default this
 store's own clock). An envelope without `expiresAt` never expires.
-Both option shapes are tabulated field by field under [JWKS signed
+The six key shapes a snapshot can carry are tabulated under
+[JWKS snapshot key types](#jwks-snapshot-key-types) below, and
+both option shapes are tabulated field by field under [JWKS signed
 snapshot option types](#jwks-signed-snapshot-option-types) below,
 including the export-side millisecond `now` versus the
 restore-side seconds clock. For a
@@ -1675,7 +1677,9 @@ the endpoint is retained for later `refresh()` calls, and any defect
 (tampered envelope, wrong or empty secret, expired envelope, malformed
 snapshot, invalid url or options) throws with no store produced. The secret is never
 written into the envelope, and the envelope is integrity protection
-only, not encryption (the keys inside are public keys). Honest
+only, not encryption (the public keys inside are public; an
+`oct` entry inside is a shared secret and stays readable — see
+[JWKS snapshot key types](#jwks-snapshot-key-types)). Honest
 caveats: the *unsigned* snapshot is **not signed** — treat that
 persisted form as trusted configuration, since whoever can rewrite it
 can substitute their own verification keys — and either form covers
@@ -3910,6 +3914,101 @@ options must be an object`) and shares the one `now` between the
 expiry check and the returned store, so a later option-less restore
 into that store is judged by the same clock that admitted the
 first envelope.
+
+## JWKS snapshot key types
+
+`JwksSnapshotKey` is the element type of `keys` in a
+`JwksKeyStoreSnapshot` (`{ v: 1, fetchedAtSec, keys }`, the form
+`store.exportSnapshot()` returns and `restoreSnapshot()` /
+`JwksKeyStore.restore()` consume): a JWK in exactly one of the six
+shapes this library's JWK importers accept, intersected with a
+mandatory `kid: string` — the id the key resolves under. The six
+members, with the dispatch `restore` applies to each
+(`importJwkEntry` switches on `kty`, then on `crv` for EC):
+
+| Member | `kty` / `crv` dispatch | Material members | Nature and import rule |
+| --- | --- | --- | --- |
+| `Ed25519PublicJwk & { kid }` | `"OKP"` / `"Ed25519"` → `importPublicKeyJwk` | `x` (base64url, 32 bytes) | Public material only. A `crv` other than `"Ed25519"` is refused (`expected crv "Ed25519", got …`). |
+| `P256PublicJwk & { kid }` | `"EC"` / `"P-256"` → `importPublicKeyJwkP256` | `x`, `y` (32 bytes each) | Public material only. |
+| `P384PublicJwk & { kid }` | `"EC"` / `"P-384"` → `importPublicKeyJwkP384` | `x`, `y` (48 bytes each) | Public material only. |
+| `P521PublicJwk & { kid }` | `"EC"` / `"P-521"` → `importPublicKeyJwkP521` | `x`, `y` (66 bytes each) | Public material only. |
+| `RsaPublicJwk & { kid }` | `"RSA"` → `importPublicKeyJwkRsa` | `n`, `e` | Public material only; the same shape serves both RSA algorithms (the JWK carries no `alg`). |
+| `HmacJwk & { kid }` | `"oct"` → `importSymmetricKeyJwk` | `k` (the shared secret itself, unpadded canonical base64url); optional `alg: "HS256" \| "HS512"` | **Secret material**: whoever holds a snapshot containing an `oct` entry can sign as that key's owner, so such a snapshot needs the same protection as the secret — including inside the signed envelope, whose MAC is integrity protection, not encryption. |
+
+Every public and symmetric shape also declares the optional usage
+members `use?: "sig"` and `key_ops?: ["verify"]` (see "JWK key
+types"), but a snapshot key as `exportSnapshot()` writes it never
+carries them: the exporters run without `includeUsage`, so an
+exported key is exactly its material members plus `kid`, in that
+member order (`kty`, `crv`, `x`, `y`, `kid` for EC; `kty`, `k`,
+`kid` for `oct`). The rules around the table:
+
+- **`kid` is mandatory and checked first.** Each entry's `kid`
+  must be a non-empty string before any key import runs;
+  otherwise restore throws `JwksKeyStore: invalid snapshot:
+  keys[<i>]: kid must be a non-empty string (snapshot restore is
+  fail-closed: unlike refresh(), kid-less entries are not
+  skipped)`. A non-object entry throws `keys[<i>] must be a JWK
+  object`. (The `HmacJwk` shape's own `kid` is optional for
+  standalone use; the snapshot intersection makes it required,
+  and the parser enforces it.) A repeated `kid` is not an error:
+  the later entry wins and is the key served, and each re-listing
+  adds one to `stats().duplicateKids` (the same `kid` twice
+  counts 1, three times counts 2).
+- **Unknown families fail loudly, never silently skip.** An EC
+  entry whose `crv` is anything other than the three supported
+  curves — or missing — throws `unsupported EC crv <value>
+  (supported: "P-256", "P-384", "P-521")`, and an unrecognized
+  `kty` throws `unsupported kty <value> (supported: "OKP", "EC",
+  "RSA", "oct")`. Dropping a key the snapshot expects verifiers
+  to use would be a nastier surprise than a loud setup error.
+  Every per-key failure is wrapped with its position and id:
+  `JwksKeyStore: invalid snapshot: keys[<i>] for kid "<kid>":
+  <importer error>`, and because the new key map is built before
+  it is installed, a failed restore leaves the store's existing
+  snapshot and freshness timestamp exactly as they were.
+- **Private material is refused in all six members.** The five
+  public importers reject a `"d"` member with `private key
+  material ("d") is not accepted; this helper imports public
+  keys only`, and the `oct` importer rejects it with `unexpected
+  "d" member: oct JWKs carry the secret in "k" only`. A snapshot
+  is a verification-key carrier; private keys stay in PEM on the
+  signer side.
+- **The `oct` secret-length floor is enforced at import.** `k`
+  must be unpadded canonical base64url, and the decoded secret
+  must clear the same floor the sign/verify paths enforce: at
+  least 32 bytes with no `alg` or `alg: "HS256"`, at least 64
+  bytes with `alg: "HS512"`; any other `alg` value is refused
+  (`unsupported "alg" … for an oct key (supported: "HS256",
+  "HS512")`). A JWKS publisher or a hand-edited snapshot cannot
+  slip a brute-forceable secret into the store.
+- **`alg` is otherwise not re-checked at restore.** The public
+  shapes carry no `alg` member, and restore does not apply the
+  `refresh()`-path family check: a public entry declaring a
+  mismatched (or even non-string) `alg` still imports, because a
+  snapshot is this store's own export format and the verify side
+  keys off the signature-input `alg` anyway. The `oct` `alg`
+  above is the one exception, since it selects the length floor.
+  Either way the member does not survive a round-trip:
+  re-export rebuilds each key from the stored `KeyObject`
+  through its family exporter (EC by named curve —
+  `prime256v1` / `secp384r1` / `secp521r1`, anything else
+  throws a `cannot export key for kid …` error rather than
+  dropping the key), so `alg`, accepted `use: "sig"` /
+  `key_ops: ["verify"]` annotations, and any other extra members
+  an importer ignored are all absent from the next export. (The
+  snapshot's top level is stricter: an unknown field beside
+  `v` / `fetchedAtSec` / `keys` is rejected.) This is also the
+  difference from `JwksDocumentKey` (see "JWKS document types"):
+  a published document member adds a fixed JWA `alg` literal,
+  while a snapshot member stays `alg`-free. `use` / `key_ops`
+  values that are present are still validated by the importers —
+  `use: "enc"` and a `key_ops` without `"verify"` are refused —
+  they are just never written back.
+- **Export is detached.** `exportSnapshot()` returns fresh
+  objects: mutating a returned key (or the array) does not
+  affect the store, and the `oct` secret round-trips byte for
+  byte, since preserving it is the point of the snapshot.
 
 ## Replay cache signed snapshot option types
 
