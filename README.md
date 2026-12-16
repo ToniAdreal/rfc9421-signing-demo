@@ -1660,8 +1660,10 @@ at exactly `expiresAt` still succeeds), before any snapshot parsing,
 and the old snapshot stays untouched; `restoreSignedSnapshot` takes
 an optional `{ now }` clock override (unix seconds, default this
 store's own clock). An envelope without `expiresAt` never expires.
-The six key shapes a snapshot can carry are tabulated under
-[JWKS snapshot key types](#jwks-snapshot-key-types) below, and
+The snapshot container itself is tabulated field by field under
+[JWKS key store snapshot types](#jwks-key-store-snapshot-types)
+below, the six key shapes it can carry under [JWKS snapshot key
+types](#jwks-snapshot-key-types) below, and
 both option shapes are tabulated field by field under [JWKS signed
 snapshot option types](#jwks-signed-snapshot-option-types) below,
 including the export-side millisecond `now` versus the
@@ -3980,6 +3982,87 @@ options must be an object`) and shares the one `now` between the
 expiry check and the returned store, so a later option-less restore
 into that store is judged by the same clock that admitted the
 first envelope.
+
+## JWKS key store snapshot types
+
+`JwksKeyStoreSnapshot` is the persisted form of a `JwksKeyStore`:
+`store.exportSnapshot()` produces it, and `store.restoreSnapshot()`
+/ `JwksKeyStore.restore()` / `JwksKeyStore.fromSnapshot()` consume
+it, typically after a `JSON.parse` of the stored text. It is plain
+JSON data — `JSON.stringify` it to persist it — and the signed
+envelope wraps exactly this value as its `snapshot` member, so
+everything below applies inside the envelope too. The element type
+of `keys` is tabulated under [JWKS snapshot key
+types](#jwks-snapshot-key-types) below; this section covers the
+container:
+
+| Field | Type | Validation and semantics |
+| --- | --- | --- |
+| `v` | `1` | Snapshot format version. Only `1` exists: any other value — including a missing `v` or the string `"1"` — throws `JwksKeyStore: invalid snapshot: unsupported snapshot version <value> (expected 1)` rather than being guessed at. |
+| `fetchedAtSec` | `number` | Unix **seconds** (not milliseconds) of the successful `refresh()` that produced the snapshotted keys — the original fetch time, not the export time. Must be a finite non-negative number, otherwise restore throws `… fetchedAtSec must be a finite non-negative number (unix seconds)`; a fractional value is accepted and kept as-is. A restored store's staleness counts from this timestamp: `isStale()` turns true once `clock() - fetchedAtSec >= ` the effective TTL, and the `maxStaleSec` cutoff judges the same age, so restoring never renews freshness — a snapshot taken just before its TTL expires is stale almost immediately after a restart, exactly as if no restart had happened. No upper bound is checked: a future `fetchedAtSec` reads as a negative age and counts as fresh (and under the `maxStaleSec` bound) until the clock catches up, so a hand-edited future timestamp extends freshness. |
+| `keys` | `JwksSnapshotKey[]` | The snapshot's keys, each a JWK carrying its `kid` (see [JWKS snapshot key types](#jwks-snapshot-key-types)). Must be an array — anything else, including a missing `keys`, throws `… "keys" must be an array`. An empty array is a valid snapshot: a refresh that succeeded but imported zero keys (every entry kid-less or non-signing) exports `keys: []`, and restoring it installs a store that resolves nothing while its freshness still counts from `fetchedAtSec`. Array order is the store's key-map order on export — the order keys were first installed — and restore imports in array order: a repeated `kid` keeps its first position but serves the later entry's key, each re-listing adding one to `stats().duplicateKids`, exactly as `refresh()` treats a repeated `kid` in a fetched document. |
+
+The rules around the table:
+
+- **Validation runs in a fixed order and restore is atomic.** The
+  input must first be an object of the form `{ v: 1, fetchedAtSec,
+  keys: [...] }` (anything else throws `… expected an object of
+  the form { v: 1, fetchedAtSec, keys: [...] }`), then any field
+  other than `v` / `fetchedAtSec` / `keys` throws `… unknown field
+  "<key>"` — this scan runs before the version check, so an unknown
+  field beats a bad `v` — then `v`, then `fetchedAtSec`, then the
+  `keys` array, then each key in array order (`kid` checked before
+  its import runs; see the key-types section). Every defect is a
+  `JwksKeyStore: invalid snapshot: …` configuration `Error`, the
+  new key map is built in full before it is installed, and a failed
+  restore leaves the store's existing keys, freshness timestamp,
+  and `stats()` counters exactly as they were — the
+  `duplicateKids` a failed snapshot would have added are never
+  counted. The static `restore()` / `fromSnapshot()` forms throw
+  the same way and produce no store.
+- **Export requires a successful refresh and is detached.**
+  `exportSnapshot()` before any successful `refresh()` throws
+  `JwksKeyStore: cannot export a snapshot before a successful
+  refresh() (no keys have been fetched yet)` — there is no
+  meaningful `fetchedAtSec` for keys that were never fetched, and
+  a keyless placeholder would look legitimate. A successful export
+  returns fresh objects in `v`, `fetchedAtSec`, `keys` member
+  order; mutating the returned value never affects the store.
+  Restore reads members by name, so the JSON member order of a
+  persisted snapshot is irrelevant — only the `keys` array order
+  carries meaning, and only for which repeated `kid` wins.
+- **Restore replaces keys and freshness, nothing else.** On success
+  the endpoint, `fetchImpl`, `ttlSec`, and clock are unchanged and
+  the `stats()` counters keep running — they are not part of the
+  snapshot and are not reset. Two pieces of fetch context do not
+  survive: the effective TTL falls back to the configured `ttlSec`
+  (a snapshot carries no `Cache-Control` header, so a `max-age`
+  that shortened the pre-restore TTL is not inherited), and the
+  remembered `ETag` is cleared, so the next `refresh()` after a
+  restore is unconditional. The endpoint is retained precisely so
+  that refresh loop can resume; a restore itself never fetches.
+- **The unsigned snapshot is trusted configuration; the signed
+  envelope is the integrity opt-in.** The snapshot is not signed
+  and not integrity-protected: whoever can rewrite the persisted
+  form can substitute their own verification keys, and whatever
+  keys are restored become verification keys. Store and transport
+  it only where the JWKS endpoint's own trust decision would be
+  stored. `exportSignedSnapshot(secret)` wraps the same snapshot
+  in `{ v: 1, snapshot, mac }` (see [JWKS signed snapshot option
+  types](#jwks-signed-snapshot-option-types)): the MAC covers the
+  canonical JSON of the snapshot — object keys sorted recursively,
+  array order preserved — so reordering JSON members still
+  verifies, while reordering the `keys` array (or any key or
+  `fetchedAtSec` edit) fails as a MAC mismatch before any snapshot
+  parsing. The MAC is integrity protection only, not encryption:
+  an `oct` entry's shared secret stays readable in both forms, so
+  a snapshot containing one needs the same protection as the
+  secret itself.
+- **One process across its own restart only.** A snapshot carries
+  a single process over its own restart: two processes restoring
+  the same snapshot afterwards diverge, and rotations fetched by
+  one are invisible to the other. It is a cold-start cache, not a
+  shared key directory.
 
 ## JWKS snapshot key types
 
