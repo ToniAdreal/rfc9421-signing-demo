@@ -1279,7 +1279,17 @@
  * URIs, one per sign-side caller (self-checked on every
  * measured pass, with the non-https, relative, empty and
  * non-string rejections — each naming its caller —
- * pinned outside timing).
+ * pinned outside timing). The sign-side twins are priced
+ * the same way: `serializeSignatureAgentMember` over
+ * three fixed members — plain, well-known and
+ * escape-heavy — re-pinned verbatim on every measured
+ * pass, with the escape-order, empty-URI, label
+ * pass-through and extract round-trip halves pinned
+ * outside timing, and `appendSignatureAgentMember` over
+ * a create plus a one-member merge, re-pinned on every
+ * measured pass, with the duplicate-label and
+ * non-Dictionary refusals — each naming its caller —
+ * pinned outside timing.
  * Numbers
  * vary with hardware — do not treat them as guaranteed throughput.
  *
@@ -1432,11 +1442,13 @@ import {
 } from "../src/index.js";
 // The Signature-Agent helpers are not part of the public export
 // surface (the tests import them the same way); the bench prices
-// the pure parse/validate paths directly instead of re-timing
-// the sign/verify rows that bundle them.
+// the pure parse/validate/serialize/merge paths directly
+// instead of re-timing the sign/verify rows that bundle them.
 import {
+  appendSignatureAgentMember,
   assertSignatureAgentUri,
   extractSignatureAgent,
+  serializeSignatureAgentMember,
 } from "../src/signatureAgent.js";
 
 const ITERATIONS = 3000;
@@ -6534,6 +6546,403 @@ function benchmarkAssertSignatureAgentUri(): number {
   assertSignatureAgentUriRejections();
   return measure(() => {
     assertSignatureAgentUriCorpus("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Fixed member corpus for the
+ * `serializeSignatureAgentMember` row: the plain JWKS
+ * member, the well-known directory member, and an
+ * escape-heavy member whose URI carries both a double
+ * quote and a backslash — the two characters the
+ * serializer must escape for the String Item. Expected
+ * serializations are hand-pinned literals, never derived
+ * from the serializer under test.
+ */
+const SIGNATURE_AGENT_SERIALIZE_CORPUS: ReadonlyArray<{
+  memberLabel: string;
+  uri: string;
+  expected: string;
+}> = [
+  {
+    memberLabel: "sig1",
+    uri: "https://keys.example.com/jwks.json",
+    expected: 'sig1="https://keys.example.com/jwks.json"',
+  },
+  {
+    memberLabel: "sig2",
+    uri: "https://gateway.example.com/.well-known/jwks.json",
+    expected: 'sig2="https://gateway.example.com/.well-known/jwks.json"',
+  },
+  {
+    memberLabel: "sig3",
+    uri: 'https://example.com/a"b\\c',
+    expected: 'sig3="https://example.com/a\\"b\\\\c"',
+  },
+];
+
+function assertSerializeSignatureAgentMemberCorpus(label: string): void {
+  for (const entry of SIGNATURE_AGENT_SERIALIZE_CORPUS) {
+    const serialized = serializeSignatureAgentMember(
+      entry.memberLabel,
+      entry.uri,
+    );
+    if (serialized !== entry.expected)
+      throw new Error(
+        `benchmark self-check failed (${label}): serializeSignatureAgentMember(${JSON.stringify(entry.memberLabel)}, ${JSON.stringify(entry.uri)}) gave ${JSON.stringify(serialized)} (expected ${JSON.stringify(entry.expected)})`,
+      );
+  }
+}
+
+/**
+ * Outside-timing edge pins for the
+ * `serializeSignatureAgentMember` fixture: the escape
+ * order (a backslash before a quote escapes to three
+ * backslashes and a quote — backslashes first, so the
+ * quote's own escape is never re-escaped), the
+ * single-character escapes on their own, the empty URI
+ * serialized as an empty String Item, the label passed
+ * through verbatim (the serializer validates nothing —
+ * `assertSignatureAgentLabel` is the guard, and the
+ * sign-side entry points run it before serializing),
+ * non-ASCII characters passed through unescaped, and
+ * every corpus member decoding back to its original URI
+ * through `extractSignatureAgent`. Kept outside timing —
+ * the measured steady state is the three corpus
+ * serializations only.
+ */
+function assertSerializeSignatureAgentMemberEdges(): void {
+  const cases: ReadonlyArray<{
+    memberLabel: string;
+    uri: string;
+    expected: string;
+  }> = [
+    {
+      memberLabel: "sig1",
+      uri: 'a\\"b',
+      expected: 'sig1="a\\\\\\"b"',
+    },
+    {
+      memberLabel: "sig1",
+      uri: "https://example.com/a\\b",
+      expected: 'sig1="https://example.com/a\\\\b"',
+    },
+    {
+      memberLabel: "sig1",
+      uri: 'https://example.com/a"b',
+      expected: 'sig1="https://example.com/a\\"b"',
+    },
+    { memberLabel: "sig1", uri: "", expected: 'sig1=""' },
+    {
+      memberLabel: "Sig1",
+      uri: "https://keys.example.com/jwks.json",
+      expected: 'Sig1="https://keys.example.com/jwks.json"',
+    },
+    {
+      memberLabel: "sig1",
+      uri: "https://example.com/\u00fc.json",
+      expected: 'sig1="https://example.com/\u00fc.json"',
+    },
+  ];
+  for (const entry of cases) {
+    const serialized = serializeSignatureAgentMember(
+      entry.memberLabel,
+      entry.uri,
+    );
+    if (serialized !== entry.expected)
+      throw new Error(
+        `benchmark self-check failed (outside timing): serializeSignatureAgentMember(${JSON.stringify(entry.memberLabel)}, ${JSON.stringify(entry.uri)}) gave ${JSON.stringify(serialized)} (expected ${JSON.stringify(entry.expected)})`,
+      );
+  }
+  for (const entry of SIGNATURE_AGENT_SERIALIZE_CORPUS) {
+    const parsed = extractSignatureAgent(
+      {
+        "signature-agent": serializeSignatureAgentMember(
+          entry.memberLabel,
+          entry.uri,
+        ),
+      },
+      entry.memberLabel,
+    );
+    if (parsed.value !== entry.uri || parsed.invalidReason !== undefined)
+      throw new Error(
+        `benchmark self-check failed (outside timing): serialized member for ${JSON.stringify(entry.memberLabel)} extracted as ${JSON.stringify(parsed)} (expected value ${JSON.stringify(entry.uri)}, invalidReason undefined)`,
+      );
+  }
+}
+
+/**
+ * `serializeSignatureAgentMember` steady state: one
+ * measured op serializes the three fixed members (3
+ * serializations per op) and re-pins each output
+ * verbatim — the pure sign-side member build every
+ * `signatureAgent` signing pass pays before the header
+ * is covered, isolated here so its cost is visible apart
+ * from the end-to-end Signature-Agent sign row that
+ * bundles it with cryptography. Self-checks: the corpus
+ * plus the escape / pass-through / round-trip edges are
+ * asserted outside timing first. Zero network, zero
+ * randomness, no wall-clock assertions.
+ */
+function benchmarkSerializeSignatureAgentMember(): number {
+  assertSerializeSignatureAgentMemberCorpus("outside timing");
+  assertSerializeSignatureAgentMemberEdges();
+  return measure(() => {
+    assertSerializeSignatureAgentMemberCorpus("measured pass");
+  }, ITERATIONS);
+}
+
+/**
+ * Fixed merge corpus for the
+ * `appendSignatureAgentMember` row: a create (no
+ * existing header) and a merge into a one-member
+ * dictionary — the two shapes a signer pays, the merge
+ * pricing the existing-value parse and duplicate scan
+ * on top of the serialization. Expected merged values
+ * are hand-pinned literals, never derived from the
+ * merger under test.
+ */
+const SIGNATURE_AGENT_APPEND_CORPUS: ReadonlyArray<{
+  existing: string | undefined;
+  memberLabel: string;
+  uri: string;
+  caller: "signRequest" | "addSignature" | "addResponseSignature";
+  expected: string;
+}> = [
+  {
+    existing: undefined,
+    memberLabel: "sig1",
+    uri: "https://keys.example.com/jwks.json",
+    caller: "signRequest",
+    expected: 'sig1="https://keys.example.com/jwks.json"',
+  },
+  {
+    existing: 'sig1="https://keys.example.com/jwks.json"',
+    memberLabel: "sig2",
+    uri: "https://gateway.example.com/.well-known/jwks.json",
+    caller: "addSignature",
+    expected:
+      'sig1="https://keys.example.com/jwks.json", ' +
+      'sig2="https://gateway.example.com/.well-known/jwks.json"',
+  },
+];
+
+function assertAppendSignatureAgentMemberCorpus(label: string): void {
+  for (const entry of SIGNATURE_AGENT_APPEND_CORPUS) {
+    const merged = appendSignatureAgentMember(
+      entry.existing,
+      entry.memberLabel,
+      entry.uri,
+      entry.caller,
+    );
+    if (merged !== entry.expected)
+      throw new Error(
+        `benchmark self-check failed (${label}): appendSignatureAgentMember(${JSON.stringify(entry.existing)}, ${JSON.stringify(entry.memberLabel)}, ${JSON.stringify(entry.uri)}, ${JSON.stringify(entry.caller)}) gave ${JSON.stringify(merged)} (expected ${JSON.stringify(entry.expected)})`,
+      );
+  }
+}
+
+/**
+ * Exhaustive outside-timing assertions for the
+ * `appendSignatureAgentMember` fixture: the success
+ * halves the measured pair does not reach — a third
+ * member merged into a two-member dictionary, a
+ * parameterized existing member preserved verbatim, a
+ * bare boolean member accepted as an existing
+ * dictionary, an escape-heavy URI escaped on the way
+ * in, and the merged header reading back per label
+ * through `extractSignatureAgent` — and the refusals:
+ * a duplicate label (either member, each naming its
+ * caller) and a non-Dictionary existing value (the
+ * legacy bare-String form, an uppercase member key, an
+ * empty value, a trailing comma), each with the exact
+ * caller-named configuration error. Kept outside
+ * timing — the measured steady state is the create
+ * plus one-member merge only.
+ */
+function assertAppendSignatureAgentMemberRejections(): void {
+  const successes: ReadonlyArray<{
+    existing: string | undefined;
+    memberLabel: string;
+    uri: string;
+    caller: "signRequest" | "addSignature" | "addResponseSignature";
+    expected: string;
+  }> = [
+    {
+      existing:
+        'sig1="https://keys.example.com/jwks.json", ' +
+        'sig2="https://gateway.example.com/.well-known/jwks.json"',
+      memberLabel: "sig3",
+      uri: "https://third.example.com/jwks.json",
+      caller: "addResponseSignature",
+      expected:
+        'sig1="https://keys.example.com/jwks.json", ' +
+        'sig2="https://gateway.example.com/.well-known/jwks.json", ' +
+        'sig3="https://third.example.com/jwks.json"',
+    },
+    {
+      existing: 'sig1="https://keys.example.com/jwks.json";type=web-bot',
+      memberLabel: "sig2",
+      uri: "https://gateway.example.com/.well-known/jwks.json",
+      caller: "signRequest",
+      expected:
+        'sig1="https://keys.example.com/jwks.json";type=web-bot, ' +
+        'sig2="https://gateway.example.com/.well-known/jwks.json"',
+    },
+    {
+      existing: "sig1",
+      memberLabel: "sig2",
+      uri: "https://gateway.example.com/.well-known/jwks.json",
+      caller: "signRequest",
+      expected: 'sig1, sig2="https://gateway.example.com/.well-known/jwks.json"',
+    },
+    {
+      existing: undefined,
+      memberLabel: "sig1",
+      uri: 'https://example.com/a"b\\c',
+      caller: "signRequest",
+      expected: 'sig1="https://example.com/a\\"b\\\\c"',
+    },
+  ];
+  for (const entry of successes) {
+    const merged = appendSignatureAgentMember(
+      entry.existing,
+      entry.memberLabel,
+      entry.uri,
+      entry.caller,
+    );
+    if (merged !== entry.expected)
+      throw new Error(
+        `benchmark self-check failed (outside timing): appendSignatureAgentMember(${JSON.stringify(entry.existing)}, ${JSON.stringify(entry.memberLabel)}, ${JSON.stringify(entry.uri)}, ${JSON.stringify(entry.caller)}) gave ${JSON.stringify(merged)} (expected ${JSON.stringify(entry.expected)})`,
+      );
+  }
+  const mergedTwo = appendSignatureAgentMember(
+    'sig1="https://keys.example.com/jwks.json"',
+    "sig2",
+    "https://gateway.example.com/.well-known/jwks.json",
+    "signRequest",
+  );
+  const readbacks: ReadonlyArray<{
+    memberLabel: string;
+    expectedValue: string;
+  }> = [
+    {
+      memberLabel: "sig1",
+      expectedValue: "https://keys.example.com/jwks.json",
+    },
+    {
+      memberLabel: "sig2",
+      expectedValue: "https://gateway.example.com/.well-known/jwks.json",
+    },
+  ];
+  for (const entry of readbacks) {
+    const parsed = extractSignatureAgent(
+      { "signature-agent": mergedTwo },
+      entry.memberLabel,
+    );
+    if (
+      parsed.value !== entry.expectedValue ||
+      parsed.invalidReason !== undefined
+    )
+      throw new Error(
+        `benchmark self-check failed (outside timing): merged header extracted for ${JSON.stringify(entry.memberLabel)} as ${JSON.stringify(parsed)} (expected value ${JSON.stringify(entry.expectedValue)}, invalidReason undefined)`,
+      );
+  }
+  const cases: ReadonlyArray<{
+    existing: string;
+    memberLabel: string;
+    uri: string;
+    caller: "signRequest" | "addSignature" | "addResponseSignature";
+    expectedError: string;
+  }> = [
+    {
+      existing: 'sig1="https://keys.example.com/jwks.json"',
+      memberLabel: "sig1",
+      uri: "https://gateway.example.com/.well-known/jwks.json",
+      caller: "addSignature",
+      expectedError:
+        'addSignature: "signature-agent" already carries a member for label "sig1"; each label has at most one member',
+    },
+    {
+      existing:
+        'sig1="https://keys.example.com/jwks.json", ' +
+        'sig2="https://gateway.example.com/.well-known/jwks.json"',
+      memberLabel: "sig2",
+      uri: "https://keys.example.com/jwks.json",
+      caller: "signRequest",
+      expectedError:
+        'signRequest: "signature-agent" already carries a member for label "sig2"; each label has at most one member',
+    },
+    {
+      existing: '"https://keys.example.com/jwks.json"',
+      memberLabel: "sig2",
+      uri: "https://gateway.example.com/.well-known/jwks.json",
+      caller: "signRequest",
+      expectedError:
+        'signRequest: the request already carries a "signature-agent" header that is not a Dictionary Structured Field (not a valid Dictionary Structured Field value: expected a key (lowercase letter or "*") (at offset 0)); a second member cannot be appended to it — send the dictionary form',
+    },
+    {
+      existing: 'Sig1="https://keys.example.com/jwks.json"',
+      memberLabel: "sig2",
+      uri: "https://gateway.example.com/.well-known/jwks.json",
+      caller: "addSignature",
+      expectedError:
+        'addSignature: the request already carries a "signature-agent" header that is not a Dictionary Structured Field (not a valid Dictionary Structured Field value: expected a key (lowercase letter or "*") (at offset 0)); a second member cannot be appended to it — send the dictionary form',
+    },
+    {
+      existing: "",
+      memberLabel: "sig1",
+      uri: "https://keys.example.com/jwks.json",
+      caller: "signRequest",
+      expectedError:
+        'signRequest: the request already carries a "signature-agent" header that is not a Dictionary Structured Field (empty value is not a valid Dictionary Structured Field); a second member cannot be appended to it — send the dictionary form',
+    },
+    {
+      existing: 'sig1="https://keys.example.com/jwks.json",',
+      memberLabel: "sig2",
+      uri: "https://gateway.example.com/.well-known/jwks.json",
+      caller: "signRequest",
+      expectedError:
+        'signRequest: the request already carries a "signature-agent" header that is not a Dictionary Structured Field (not a valid Dictionary Structured Field value: trailing comma in dictionary (at offset 42)); a second member cannot be appended to it — send the dictionary form',
+    },
+  ];
+  for (const entry of cases) {
+    let message: string | null = null;
+    try {
+      appendSignatureAgentMember(
+        entry.existing,
+        entry.memberLabel,
+        entry.uri,
+        entry.caller,
+      );
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    if (message !== entry.expectedError)
+      throw new Error(
+        `benchmark self-check failed (outside timing): appendSignatureAgentMember(${JSON.stringify(entry.existing)}, ${JSON.stringify(entry.memberLabel)}, ${JSON.stringify(entry.uri)}, ${JSON.stringify(entry.caller)}) gave ${JSON.stringify(message)} (expected throw ${JSON.stringify(entry.expectedError)})`,
+      );
+  }
+}
+
+/**
+ * `appendSignatureAgentMember` steady state: one
+ * measured op runs a create plus a one-member merge (2
+ * appends per op) and re-pins each merged value
+ * verbatim — the dictionary build a multi-signature
+ * signer pays when a second label's agent member joins
+ * the header, isolated here so the existing-value parse
+ * and duplicate scan are visible apart from the
+ * end-to-end signing rows. Self-checks: the corpus
+ * plus the success / readback / refusal halves are
+ * asserted outside timing first. Zero network, zero
+ * randomness, no wall-clock assertions.
+ */
+function benchmarkAppendSignatureAgentMember(): number {
+  assertAppendSignatureAgentMemberCorpus("outside timing");
+  assertAppendSignatureAgentMemberRejections();
+  return measure(() => {
+    assertAppendSignatureAgentMemberCorpus("measured pass");
   }, ITERATIONS);
 }
 
@@ -29800,6 +30209,16 @@ results.push({
   alg: "assertSignatureAgentUri (3 URIs)",
   op: "guard",
   ops: benchmarkAssertSignatureAgentUri(),
+});
+results.push({
+  alg: "serializeSignatureAgentMember (3 members)",
+  op: "serialize",
+  ops: benchmarkSerializeSignatureAgentMember(),
+});
+results.push({
+  alg: "appendSignatureAgentMember (create + merge)",
+  op: "merge",
+  ops: benchmarkAppendSignatureAgentMember(),
 });
 results.push({
   alg: "verifyAllLabels expectedKeyIds (2 labels)",
