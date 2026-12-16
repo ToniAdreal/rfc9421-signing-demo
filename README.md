@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3580 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3603 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -1659,7 +1659,11 @@ keys: restore rejects it once `now` is past `expiresAt` (restoring
 at exactly `expiresAt` still succeeds), before any snapshot parsing,
 and the old snapshot stays untouched; `restoreSignedSnapshot` takes
 an optional `{ now }` clock override (unix seconds, default this
-store's own clock). An envelope without `expiresAt` never expires. For a
+store's own clock). An envelope without `expiresAt` never expires.
+Both option shapes are tabulated field by field under [JWKS signed
+snapshot option types](#jwks-signed-snapshot-option-types) below,
+including the export-side millisecond `now` versus the
+restore-side seconds clock. For a
 cold start with no store yet, `JwksKeyStore.fromSignedSnapshot(envelope,
 secret, url, opts?)` builds the store and restores the envelope in one
 call — the signed counterpart to `JwksKeyStore.restore(snapshot, url)` —
@@ -3808,6 +3812,104 @@ then, so a clock that breaks mid-flight rejects the lookup instead
 of caching under a bogus timestamp — and `clear()` wins over a
 resolution already in flight: the waiters still receive the result,
 but it is not cached.
+
+## JWKS signed snapshot option types
+
+The two option shapes behind the signed JWKS-snapshot envelope in
+the Quickstart above: `JwksSignedSnapshotExportOptions` bounds an
+exported envelope's life, and `JwksSignedSnapshotRestoreOptions`
+carries the restore-side expiry clock. The envelope itself is
+`{ v: 1, snapshot, mac }`, with an `expiresAt` member inserted
+between `snapshot` and `mac` when an expiry is set; `mac` is the
+lowercase hex HMAC-SHA256 over the canonical JSON of the snapshot —
+or of `{ expiresAt, snapshot }` when an expiry is present, so the
+timestamp is inside the MAC coverage and cannot be extended without
+the secret. Envelopes exported before the expiry field existed
+carry no `expiresAt` and MAC exactly as before, so they still
+verify. The secret is a non-empty string (UTF-8) or a non-empty
+`Buffer` — the same input shapes as `secretKey`, but deliberately
+without that helper's 32-byte floor: this MAC is integrity
+protection for public keys, so a shorter caller secret is accepted
+and is the caller's risk to take (use a long random secret; the
+envelope never records how long it was). An empty secret throws
+`JwksKeyStore: signed snapshot secret must not be empty` and any
+other type throws `JwksKeyStore: signed snapshot secret must be a
+non-empty string or Buffer, got <type>`, before any store state is
+touched; the secret is never written into the envelope, and restore
+rejects an envelope carrying any field other than `v`, `snapshot`,
+`expiresAt`, and `mac`, so a secret cannot be smuggled past it
+either. Every illegal value below is a configuration `Error` —
+never a verification result.
+
+`JwksSignedSnapshotExportOptions`, from
+`store.exportSignedSnapshot(secret, opts)` — every field is
+optional, and setting neither expiry field exports an envelope that
+never expires:
+
+| Field | Default | Validation and semantics |
+| --- | --- | --- |
+| `expiresAt?: string` | Unset (no expiry) | Absolute expiry for the envelope. Must be a canonical ISO-8601 UTC timestamp string — the `new Date(ms).toISOString()` form, so the string must parse and re-render to itself. A date-only string, a non-UTC offset form, a missing millisecond part, or any non-string throws `JwksKeyStore: exportSignedSnapshot option expiresAt must be a canonical ISO-8601 UTC timestamp string`. A past timestamp is accepted at export (the envelope is simply already expired at restore). Mutually exclusive with `maxAgeMs`. |
+| `maxAgeMs?: number` | Unset (no expiry) | Relative expiry in milliseconds: the envelope's `expiresAt` is `new Date(now + maxAgeMs).toISOString()`, so a fractional value truncates to whole milliseconds in the rendered timestamp. Must be a positive finite number (`0`, negatives, `NaN`, `Infinity`, and non-numbers throw `JwksKeyStore: exportSignedSnapshot option maxAgeMs must be a positive finite number`). Mutually exclusive with `expiresAt`. |
+| `now?: number` | `Date.now()` | Clock override in **milliseconds** since the epoch, used only to resolve `maxAgeMs`; `0` is a real reading (the epoch), not an unset value. Supplying it without `maxAgeMs` throws `JwksKeyStore: exportSignedSnapshot option now is only used with maxAgeMs` — there is nothing for it to compute — and a non-finite or non-number value throws `JwksKeyStore: exportSignedSnapshot option now must be a finite number of milliseconds since the epoch`. Note the unit trap: this export-side `now` is a millisecond number, while the restore-side `now` below is a function returning unix **seconds**. |
+
+The export checks run in a fixed order — the secret first, then the
+snapshot must exist (exporting before any successful `refresh()`
+throws the cannot-export error before the options are resolved),
+then `opts` is an object (`null`, a string, a number, or an array
+throws `JwksKeyStore: exportSignedSnapshot options must be an
+object`; omitting `opts` entirely is the no-expiry form), then the
+`expiresAt` / `maxAgeMs` mutual exclusion (`must not combine
+expiresAt and maxAgeMs`, which wins even over a malformed
+`expiresAt`), then `now` without `maxAgeMs`, then `now` finite,
+then `expiresAt` canonical, then `maxAgeMs` positive finite — so
+with several invalid values the first failure in that order is the
+one thrown. Unknown fields are ignored at runtime (there is no
+unknown-option gate on this shape), so a misspelled `expiresat`
+silently exports an envelope that never expires. A refused export
+changes nothing: the store keeps resolving and its snapshot is
+byte-identical afterwards. At restore, a present-but-malformed
+`expiresAt` fails before the MAC is even computed, while a
+well-formed but tampered one fails as a MAC mismatch; the expiry
+check itself runs after the MAC verifies and before any snapshot
+parsing, and an envelope is expired only when the restore clock is
+strictly past `expiresAt` — restoring at exactly `expiresAt` still
+succeeds, at sub-second granularity (an `expiresAt` of
+`…20.500Z` restores at a clock reading of `…20.5` seconds and
+expires at `…20.501`).
+
+`JwksSignedSnapshotRestoreOptions`, from
+`store.restoreSignedSnapshot(envelope, secret, opts)`:
+
+| Field | Default | Validation and semantics |
+| --- | --- | --- |
+| `now?: () => number` | This store's own clock | Clock source returning unix **seconds** — a function, unlike the export-side millisecond number, and the same convention as `JwksKeyStoreOptions.now`. It judges only the envelope `expiresAt`. A non-function throws `JwksKeyStore: invalid signed snapshot envelope: restore option now must be a function` and a non-finite reading throws `… restore option now must return a finite number of unix seconds`, before any snapshot parsing. Only finiteness is required: a negative (pre-epoch) reading is simply before any expiry and restores. A millisecond clock passed by mistake reads as far-future seconds and reports every expiring envelope as expired. |
+
+With no override the expiry is judged by the store's own clock,
+read through the same guard as every other clock read, so a broken
+store clock fails with the store-clock message (`JwksKeyStore:
+clock must return a finite number of seconds since the epoch, got
+…`) rather than the restore-option one — and a good `opts.now`
+bypasses the broken store clock entirely for this check. The
+restore clock is resolved after the MAC verifies and before the
+expiry comparison and snapshot parsing, so a tampered envelope
+reports its MAC mismatch before a broken clock is ever read, while
+a broken clock beats both the expiry verdict and a malformed
+snapshot — and it is resolved even for a never-expiring envelope,
+so a `now` returning `NaN` throws on a legacy envelope too instead
+of restoring it. An expired envelope throws `JwksKeyStore: signed
+snapshot envelope expired at <expiresAt>` and leaves the current
+snapshot and freshness timestamp exactly as they were. Unknown
+fields are ignored at runtime, so a misspelled `noww` silently
+leaves the store clock in charge; empty options and an explicitly
+`undefined` `now` fall back the same way. The instance restore has
+no options-shape guard of its own — a `null` options value surfaces
+as a `TypeError` from the property read — while
+`JwksKeyStore.fromSignedSnapshot(envelope, secret, url, opts)`
+guards its merged options object (`JwksKeyStore: fromSignedSnapshot
+options must be an object`) and shares the one `now` between the
+expiry check and the returned store, so a later option-less restore
+into that store is judged by the same clock that admitted the
+first envelope.
 
 ## Replay cache signed snapshot option types
 
@@ -8201,7 +8303,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3580 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3603 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
