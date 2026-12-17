@@ -1786,7 +1786,10 @@ test double might carry) is rebuilt as `http://<host><path>` from the
 header that throws too. A fetch `Request` carries no trailers, so the
 resulting `RequestLike` never gains a `trailers` field and a covered
 `;tr` component cannot verify through this adapter — use
-`fromNodeRequest` when trailers matter.
+`fromNodeRequest` when trailers matter. The input shape behind this —
+`FetchRequestLike`'s three fields, the missing-value fail-fast, the
+origin-form rebuild, and the header grouping rules — is tabulated
+with the adapter option types below.
 
 The same receive→verify chain as a ready-made handler — use
 `createVerifiedHandler` instead of hand-rolling the buffer→adapt→verify→401
@@ -2255,6 +2258,61 @@ the body is never among the options: it is the second positional
 argument on every adapter, and trailers are read from the message
 itself (the Node adapters) or never exist (the fetch adapters) — no
 option field overrides either.
+
+`FetchRequestLike` — the `req` of `fromFetchRequest(req, body?)`. A
+real fetch `Request` satisfies it as-is (`Request.method` and
+`Request.url` are always set, and `Request.headers` is a `Headers`
+instance, which iterates as `[name, value]` pairs); a test double
+only needs the same three fields. Fields beyond the three are never
+read — `req.body` in particular is not consumed, because the body is
+the second positional argument:
+
+| Field | Default when absent | Rules |
+| --- | --- | --- |
+| `method?: string` | None — a missing method fails | Optional in the type only so a missing value fails fast instead of silently defaulting: `undefined` or `""` throws `fromFetchRequest: req.method is missing`. Presence is the only check; the value is otherwise taken verbatim (never case-folded or trimmed), so it must be the method actually sent. A real `Request.method` is always set, so this only bites hand-built doubles. |
+| `url?: string` | None — a missing URL fails | The same fail-fast shape: `undefined` or `""` throws `fromFetchRequest: req.url is missing`. An absolute-form URL (a `scheme://` prefix, as a real `Request` always carries) passes through verbatim, port included, after three checks: the raw authority must be non-empty (`https:///v1/charge` throws `fromFetchRequest: req.url has no host — @authority verification needs a host`, rather than letting URL parsing promote `v1` to the host), the URL must parse (`… is not a valid absolute URL, got …`), and its scheme must be `http` or `https`, case-insensitive (`fromFetchRequest: req.url scheme must be "http" or "https", got "ftp"`). Anything without a `scheme://` prefix is treated as an origin-form path and rebuilt as `http://<host><path>` — the path appended verbatim, the host read from the normalized `host` header (so the header name's case does not matter), and a missing or empty `host` throws `fromFetchRequest: cannot rebuild the request URL without a host header`. The rebuilt scheme is always `http`: this adapter has no scheme option, so behind a TLS-terminating proxy pass the absolute public URL instead of an origin-form path. |
+| `headers: Iterable<[string, string]>` | Required | `[name, value]` pairs in iteration order. A real `Headers` instance, a literal array of pairs, and any other iterable of pairs (a generator included) are equivalent — there is no dependency on the DOM `Headers` type. A `null`, missing, plain-record, or string value throws `fromFetchRequest: headers must be an iterable of [name, value] pairs` (a string is iterable, but its entries are characters, not pairs). Entries are grouped by lowercased name in first-seen order, and every group — singletons included — is combined with `joinHeaderValues`: each value trimmed, then joined with `", "`. |
+
+Reading rules for `FetchRequestLike`:
+
+- Guard order: the `req` shape guard first (`fromFetchRequest: req
+  must be an object` for a `null`, non-object, or array `req`), then
+  the headers-iterable guard, then the `method` and `url` presence
+  checks, then header normalization, then the URL branch — so a bad
+  `headers` value is reported before a missing `method`, and the
+  origin-form rebuild reads the already-normalized `host` header.
+- `set-cookie` is the one grouping exception to keep in mind: a real
+  `Headers` instance combines repeated fields itself but yields
+  `set-cookie` as separate entries, and the adapter then groups and
+  joins those entries like any other field. Two cookies therefore
+  join into one string that cannot be split back into the original
+  cookies (a `Set-Cookie` value contains commas of its own) — cover
+  `set-cookie` only when it carries a single value.
+- The adapted result never gains a `trailers` field (a fetch
+  `Request` carries no trailers), so a covered `;tr` component
+  cannot verify through this adapter; the body rules are the shared
+  ones below (a `Uint8Array` body is copied into a `Buffer`, a
+  string or `Buffer` passes as-is, an omitted body stays
+  `undefined`).
+
+```ts
+// A hand-built double needs no Headers instance — literal pairs and an
+// origin-form path adapt exactly like a real Request would:
+fromFetchRequest(
+  {
+    method: "POST",
+    url: "/v1/charge",
+    headers: [
+      ["host", "api.example.com:8443"],
+      ["x-tenant", "acme"],
+      ["X-Tenant", "globex"],
+    ],
+  },
+  body,
+);
+// → url "http://api.example.com:8443/v1/charge",
+//   headers { host: "api.example.com:8443", "x-tenant": "acme, globex" }
+```
 
 `FromNodeRequestOptions` — the `opts` of `fromNodeRequest(req, body,
 opts?)`:
