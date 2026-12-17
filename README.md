@@ -3261,9 +3261,13 @@ values. Without a request to bind to, keep using the request-side API
   under [Replay cache signed snapshot option
   types](#replay-cache-signed-snapshot-option-types) below,
   including the export-side millisecond `now` versus the
-  restore-side seconds clock, and the snapshot the envelope wraps
+  restore-side seconds clock, the snapshot the envelope wraps
   is tabulated field by field under [Replay cache snapshot
-  types](#replay-cache-snapshot-types).
+  types](#replay-cache-snapshot-types), and the envelope
+  container itself — its four fields, MAC coverage, and restore
+  validation order — is tabulated under [Replay cache signed
+  snapshot envelope
+  types](#replay-cache-signed-snapshot-envelope-types).
 - **Application tag (RFC 9421 §2.3)**: pass `tag` to `signRequest` and it
   is emitted as a `tag` signature-input parameter — part of the signed
   `@signature-params` line, so a forged tag fails with
@@ -4587,6 +4591,8 @@ The rules around the table:
   blocked. Store and transport it only where the verifier's own
   trust decision would be stored. `exportSignedSnapshot(secret)`
   wraps the same snapshot in `{ v: 1, snapshot, mac }` (see
+  [Replay cache signed snapshot envelope
+  types](#replay-cache-signed-snapshot-envelope-types) and
   [Replay cache signed snapshot option
   types](#replay-cache-signed-snapshot-option-types)): the MAC
   covers the canonical JSON of the snapshot — object keys sorted
@@ -4647,7 +4653,10 @@ non-empty string or Buffer, got <type>`, before any cache state is
 touched; the secret is never written into the envelope, and restore
 rejects an envelope carrying any field other than `v`, `snapshot`,
 `expiresAt`, and `mac`, so a secret cannot be smuggled past it
-either. Every illegal value below is a configuration `Error` —
+either. The envelope container itself is tabulated field by
+field under [Replay cache signed snapshot envelope
+types](#replay-cache-signed-snapshot-envelope-types) below.
+Every illegal value below is a configuration `Error` —
 never a verification result.
 
 `ReplayCacheSignedSnapshotExportOptions`, from
@@ -4739,6 +4748,207 @@ restored cache behaves exactly like a single-cache signed restore:
 expired entries dropped, over-capacity snapshots trimmed to the
 newest, TTLs counting from first sight, and the observability
 counters starting at zero.
+
+## Replay cache signed snapshot envelope types
+
+`ReplayCacheSignedSnapshotEnvelope` is the integrity-protected
+persisted form of a `ReplayCache`:
+`cache.exportSignedSnapshot(secret, opts?)` produces it, and
+`ReplayCache.restoreSignedSnapshot(envelope, secret, opts?)`
+(alias `fromSignedSnapshot`) consumes it, typically after a
+`JSON.parse` of the stored text; the per-label export/restore
+use one such envelope per label. It is plain JSON data —
+`JSON.stringify` it to persist it — wrapping exactly the
+unsigned snapshot tabulated under [Replay cache snapshot
+types](#replay-cache-snapshot-types) above; the export/restore
+option shapes around it are tabulated under [Replay cache
+signed snapshot option
+types](#replay-cache-signed-snapshot-option-types) above.
+This section covers the envelope container itself. Every
+illegal value below is a configuration `Error` thrown before
+any cache is produced — never a verification result.
+
+| Field | Type | Validation and semantics |
+| --- | --- | --- |
+| `v` | `1` | Envelope format version. Only `1` exists: any other value — including a missing `v` or the string `"1"` — throws `ReplayCache: invalid signed snapshot envelope: unsupported envelope version <value> (expected 1)` rather than being guessed at (`<value>` is JSON-rendered, so a missing `v` reads `undefined` and the string reads `"1"`). The unknown-field scan runs before this check, so an unknown field beats a bad `v`. Export always writes `v: 1` as the first member. The version is not a MAC input: a `v: 2` envelope fails on the version, not as a MAC mismatch. This `1` is the envelope's own version space, unrelated to the wrapped snapshot's `v: 2`. |
+| `snapshot` | `ReplayCacheSnapshot` | The wrapped snapshot, exactly as `exportSnapshot()` produces it (`{ v: 2, entries }`; see [Replay cache snapshot types](#replay-cache-snapshot-types)). At restore it must be an object (non-null, non-array), otherwise `… "snapshot" must be an object` — and that shallow check is all the envelope layer does before the MAC: the inner fields are not parsed until the MAC and expiry checks pass, after which the strict snapshot validation applies unchanged, so a MAC-valid envelope over a malformed snapshot (an unknown snapshot field, an empty nonce, a negative `seenAt`) still fails closed at the parse step. One runtime widening beyond the type: because the inner parse is `restore()`'s, an envelope wrapping a legacy `v: 1` snapshot (`[nonce, seenAt]` pairs, migrated to the empty scope) also restores; export never produces `v: 1`. The snapshot is a MAC input (below), so any edit to a `keyId`, `nonce`, or `seenAt` is a MAC mismatch, never a silently trusted change. |
+| `expiresAt?` | `string` | Optional absolute expiry for the envelope. When present it must be a canonical ISO-8601 UTC timestamp string — the `new Date(ms).toISOString()` form, parsing and re-rendering to itself — otherwise restore throws `… expiresAt must be a canonical ISO-8601 UTC timestamp string` before the MAC is even computed; `null`, a number, a non-UTC offset form, and a missing millisecond part all fail that way. Absent — including an explicitly `undefined` member in a live JS object, which JSON persistence drops — the envelope never expires and MACs over the snapshot alone, exactly as envelopes exported before this field existed, so those still verify. Present, the MAC covers `{ expiresAt, snapshot }`, so the timestamp cannot be extended, stripped, or added to a legacy envelope without the secret: each of those is a MAC mismatch, not an expiry verdict. The envelope is expired only when the restore clock (unix seconds) is strictly past `expiresAt` — restoring at exactly `expiresAt` still succeeds, at sub-second granularity (an `expiresAt` of `…20.500Z` restores at a clock reading of `…20.5` seconds and is expired at `…20.501`). A past timestamp is accepted at export; the envelope is simply already expired at restore. Export writes the member between `snapshot` and `mac`. |
+| `mac` | `string` | Lowercase hex HMAC-SHA256 digest (64 characters) over the canonical JSON of the MAC input (below), under the caller's secret. Restore shape-checks it against `/^[0-9a-f]{64}$/` before the `snapshot` and `expiresAt` checks: a missing, non-string, short, or uppercase value throws `… mac must be a 64-character lowercase hex HMAC-SHA256 digest`, so a wrong-length `mac` is rejected as malformed before any comparison. A well-shaped digest is compared in constant time over the decoded bytes; a mismatch throws `ReplayCache: signed snapshot MAC mismatch: the snapshot was tampered with or the secret is wrong` — a tampered snapshot, a tampered `expiresAt`, and a wrong secret are deliberately indistinguishable. The `mac` itself is not a MAC input. |
+
+The rules around the table:
+
+- **MAC coverage and canonical JSON.** Without `expiresAt` the
+  MAC input is the snapshot alone; with it, the input is
+  `{ expiresAt, snapshot }`, so the expiry timestamp is inside
+  the coverage and cannot be extended without the secret. The
+  input is canonicalized before MACing: object keys are sorted
+  recursively (so reordering members at the envelope or
+  snapshot level still verifies — a JSON round-trip that
+  reorders keys is harmless), array order is preserved
+  (reordering the `entries` array changes the MAC, because
+  array order decides which repeated `(keyId, nonce)` pair
+  wins and carries the LRU order), and primitives render via
+  `JSON.stringify`. A non-JSON value inside the snapshot is
+  not silently normalized: a non-finite number throws
+  `ReplayCache: cannot canonicalize a non-finite number for
+  snapshot signing` and an `undefined` (or function/symbol)
+  value throws `… cannot canonicalize a non-JSON value of type
+  <type> …`, in place of a MAC mismatch — a MAC computed over
+  a silently altered document would be worse than no MAC.
+  Envelopes exported before `expiresAt` existed carry no such
+  member and MAC exactly as before.
+- **Validation runs in a fixed order, and restore produces a
+  new cache or none.** `opts` must be an object first
+  (`ReplayCache: opts must be an object`, before any field is
+  read), then the secret is validated (an empty or wrongly
+  typed secret throws before the envelope is even inspected),
+  then the envelope must be an object of the form
+  `{ v: 1, snapshot, mac }`, then any field other than `v` /
+  `snapshot` / `expiresAt` / `mac` throws
+  `… unknown field "<key>"` — a smuggled `secret` field is
+  rejected the same way, and with several unknown fields the
+  first in member order is reported — then `v`, then the
+  `mac` shape, then `snapshot` is an object, then `expiresAt`
+  canonical, then the MAC is computed and compared, then the
+  restore clock is resolved (even for a never-expiring
+  envelope, so a `now` returning `NaN` throws on a legacy
+  envelope too — but only after the MAC passes), then the
+  expiry verdict, and only then the strict snapshot parse,
+  inside which the snapshot shape, version, and entries are
+  validated before the constructor's `maxEntries` / `ttlSec`
+  checks. So with several defects the first failure in that
+  order is the one thrown: an unknown field beats a bad `v`,
+  a bad `v` beats a malformed `mac`, a malformed `mac` beats
+  a non-object `snapshot` and a bad `expiresAt`, a non-object
+  `snapshot` beats a bad `expiresAt`, a non-canonical
+  `expiresAt` beats the MAC, a MAC mismatch beats both the
+  expiry verdict and a broken clock, an expired envelope
+  beats a malformed snapshot, and a malformed snapshot beats
+  a bad `ttlSec`. `restoreSignedSnapshot` is static and
+  returns a fresh cache: any failure produces no cache and
+  leaves the caller's existing caches untouched.
+- **Export shape, secret handling, and detachment.** Export
+  validates the secret first, then snapshots the live entries
+  (reading the cache's clock, so a broken clock throws here),
+  then resolves the expiry options (see [Replay cache signed
+  snapshot option
+  types](#replay-cache-signed-snapshot-option-types)). It
+  writes `{ v: 1, snapshot, mac }`, with `expiresAt` inserted
+  between `snapshot` and `mac` when an expiry is set, as
+  fresh detached objects: mutating the returned envelope —
+  including its entry triples — never affects the cache.
+  Restore reads members by name, so the persisted member
+  order is irrelevant. The secret is caller configuration — a
+  non-empty string (UTF-8) or a non-empty `Buffer` with the
+  same bytes; the two forms MAC identically, there is
+  deliberately no 32-byte floor (a shorter secret, even a
+  single character, is accepted and is the caller's risk to
+  take), an empty secret throws `ReplayCache: signed snapshot
+  secret must not be empty` and any other type `… must be a
+  non-empty string or Buffer, got <type>`, and the secret is
+  never written into the envelope, which records nothing
+  about how long it was.
+- **What the MAC does and does not bind: no audience or
+  configuration binding, and only bounded anti-rollback.**
+  The MAC proves the snapshot (and `expiresAt`, when present)
+  was not rewritten by anyone without the secret. It does
+  not bind the envelope to a cache instance, a label, or a
+  restore configuration: the same envelope restores under any
+  `maxEntries` / `ttlSec` the caller passes — restore-side
+  capacity and TTL govern trimming and entry liveness — and
+  in the per-label form the MAC covers a label's snapshot,
+  not its name (the `expectedLabels` pin is that binding; see
+  [Replay cache signed snapshot option
+  types](#replay-cache-signed-snapshot-option-types)). And
+  it is not anti-rollback: replaying an older envelope
+  succeeds and re-blocks nonces released since that export
+  (and drops nonces recorded since), but only inside their
+  original windows — entries keep their first-seen `seenAt`,
+  TTLs count from first sight, and entries already expired
+  against the restore clock are dropped at load, so a
+  rollback cannot resurrect a nonce past its TTL.
+  `expiresAt` is the bound on that replay window, and
+  rotating the secret invalidates every envelope MACed under
+  the old one (they fail as MAC mismatches).
+- **Trust division against the unsigned snapshot, and
+  confidentiality.** The unsigned snapshot is trusted
+  configuration: whoever can rewrite the persisted form can
+  delete tracked nonces and reopen the replay window, or
+  move a `seenAt` forward to keep a nonce blocked, silently.
+  The envelope is the opt-in that catches that rewrite at
+  restore, before any parsing or installation. The two forms
+  do not cross-accept: an envelope fed to `restore()` fails
+  as `… unknown field "snapshot"`, and an unsigned snapshot
+  fed to `restoreSignedSnapshot()` fails as
+  `… unknown field "entries"`. The MAC is integrity
+  protection only, not encryption: the envelope is plain
+  JSON and the nonces inside are wire-visible values from
+  signed requests, not secrets, so the envelope needs no
+  secrecy — only the secret does; a caller that needs the
+  snapshot kept private must encrypt it separately. Either
+  form covers one process across its own restart only; two
+  processes restoring the same envelope diverge immediately
+  afterwards.
+- **Restore semantics are the unsigned restore's, on a fresh
+  cache.** On success the result behaves exactly like
+  `ReplayCache.restore()`: entries already expired against
+  the restore clock are dropped, an over-capacity snapshot
+  keeps the newest entries (oldest by `seenAt` evicted first,
+  ties by snapshot order), duplicate `(keyId, nonce)` pairs
+  collapse to their last occurrence, TTLs keep counting from
+  each entry's original `seenAt` — restoring never extends a
+  nonce's window — and the observability counters start at
+  zero, with load-time drops not counted as evictions. One
+  clock nuance: on the success path `opts.now` is read twice
+  — once to judge the envelope `expiresAt`, once by the
+  restored cache to judge entry liveness — so a ticking
+  clock function sees two readings; a fixed or wall clock is
+  unaffected.
+
+A worked example, with the same two nonces as the snapshot
+round trip above:
+
+```ts
+const cache = new ReplayCache({ now: () => 1000 });
+cache.check("a", 1000, "gateway-1");
+cache.check("b", 1010);
+const envelope = cache.exportSignedSnapshot("example-secret", {
+  expiresAt: "1970-01-01T00:20:00.000Z",
+});
+Object.keys(envelope); // ["v", "snapshot", "expiresAt", "mac"]
+/^[0-9a-f]{64}$/.test(envelope.mac); // true
+envelope.snapshot.entries;
+// [["gateway-1", "a", 1000], ["", "b", 1010]]
+
+const restored = ReplayCache.restoreSignedSnapshot(
+  JSON.parse(JSON.stringify(envelope)),
+  "example-secret",
+  { now: () => 1050 },
+);
+restored.size; // 2
+restored.check("a", 1050, "gateway-1"); // true — still tracked
+
+// Extending the expiry without the secret is a MAC mismatch,
+// not a later expiry:
+ReplayCache.restoreSignedSnapshot(
+  { ...envelope, expiresAt: "1970-01-01T00:30:00.000Z" },
+  "example-secret",
+  { now: () => 1050 },
+);
+// throws ReplayCache: signed snapshot MAC mismatch: the
+// snapshot was tampered with or the secret is wrong
+
+// At exactly expiresAt (1200) the envelope still restores;
+// one second later it is expired:
+ReplayCache.restoreSignedSnapshot(envelope, "example-secret", {
+  now: () => 1200,
+}).size; // 2
+ReplayCache.restoreSignedSnapshot(envelope, "example-secret", {
+  now: () => 1201,
+});
+// throws ReplayCache: signed snapshot envelope expired at
+// 1970-01-01T00:20:00.000Z
+```
 
 ## Argument guards
 
