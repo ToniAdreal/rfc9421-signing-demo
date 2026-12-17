@@ -1662,7 +1662,9 @@ an optional `{ now }` clock override (unix seconds, default this
 store's own clock). An envelope without `expiresAt` never expires.
 The snapshot container itself is tabulated field by field under
 [JWKS key store snapshot types](#jwks-key-store-snapshot-types)
-below, the six key shapes it can carry under [JWKS snapshot key
+below, the signed envelope that wraps it under [JWKS signed
+snapshot envelope types](#jwks-signed-snapshot-envelope-types), the
+six key shapes it can carry under [JWKS snapshot key
 types](#jwks-snapshot-key-types) below, and
 both option shapes are tabulated field by field under [JWKS signed
 snapshot option types](#jwks-signed-snapshot-option-types) below,
@@ -3960,7 +3962,9 @@ or of `{ expiresAt, snapshot }` when an expiry is present, so the
 timestamp is inside the MAC coverage and cannot be extended without
 the secret. Envelopes exported before the expiry field existed
 carry no `expiresAt` and MAC exactly as before, so they still
-verify. The secret is a non-empty string (UTF-8) or a non-empty
+verify. The envelope container is tabulated field by field under
+[JWKS signed snapshot envelope
+types](#jwks-signed-snapshot-envelope-types) below. The secret is a non-empty string (UTF-8) or a non-empty
 `Buffer` — the same input shapes as `secretKey`, but deliberately
 without that helper's 32-byte floor: this MAC is integrity
 protection for public keys, so a shorter caller secret is accepted
@@ -4086,6 +4090,165 @@ clock driving every later `refresh()` — including a later
 option-less `restoreSignedSnapshot` into that store, which the
 same clock judges.
 
+## JWKS signed snapshot envelope types
+
+`JwksSignedSnapshotEnvelope` is the integrity-protected persisted
+form of a `JwksKeyStore`: `store.exportSignedSnapshot(secret, opts?)`
+produces it, and `store.restoreSignedSnapshot(envelope, secret,
+opts?)` / `JwksKeyStore.fromSignedSnapshot(envelope, secret, url,
+opts?)` consume it, typically after a `JSON.parse` of the stored
+text. It is plain JSON data — `JSON.stringify` it to persist it —
+wrapping exactly the unsigned snapshot tabulated under [JWKS key
+store snapshot types](#jwks-key-store-snapshot-types) below; the
+export/restore option shapes around it are tabulated under [JWKS
+signed snapshot option types](#jwks-signed-snapshot-option-types)
+above. This section covers the envelope container itself. Every
+illegal value below is a configuration `Error` thrown before any
+key is installed — never a verification result.
+
+| Field | Type | Validation and semantics |
+| --- | --- | --- |
+| `v` | `1` | Envelope format version. Only `1` exists: any other value — including a missing `v` or the string `"1"` — throws `JwksKeyStore: invalid signed snapshot envelope: unsupported envelope version <value> (expected 1)` rather than being guessed at. The unknown-field scan runs before this check, so an unknown field beats a bad `v`. Export always writes `v: 1` as the first member. The version is not a MAC input: a `v: 2` envelope fails on the version, not as a MAC mismatch. |
+| `snapshot` | `JwksKeyStoreSnapshot` | The wrapped snapshot, exactly as `exportSnapshot()` produces it (`{ v: 1, fetchedAtSec, keys }`; see [JWKS key store snapshot types](#jwks-key-store-snapshot-types)). At restore it must be an object (non-null, non-array), otherwise `… "snapshot" must be an object` — and that shallow check is all the envelope layer does before the MAC: the inner fields are not parsed until the MAC and expiry checks pass, after which the strict snapshot validation applies unchanged, so a MAC-valid envelope over a malformed snapshot (an unknown snapshot field, a kid-less entry, private `"d"` material) still fails closed at the parse step. The snapshot is a MAC input (below), so any edit to a key or to `fetchedAtSec` is a MAC mismatch, never a silently trusted change. |
+| `expiresAt?` | `string` | Optional absolute expiry for the envelope. When present it must be a canonical ISO-8601 UTC timestamp string — the `new Date(ms).toISOString()` form, parsing and re-rendering to itself — otherwise restore throws `… expiresAt must be a canonical ISO-8601 UTC timestamp string` before the MAC is even computed; `null`, a number, a non-UTC offset form, and a missing millisecond part all fail that way. Absent — including an explicitly `undefined` member in a live JS object, which JSON persistence drops — the envelope never expires and MACs over the snapshot alone, exactly as envelopes exported before this field existed, so those still verify. Present, the MAC covers `{ expiresAt, snapshot }`, so the timestamp cannot be extended, stripped, or added to a legacy envelope without the secret: each of those is a MAC mismatch, not an expiry verdict. The envelope is expired only when the restore clock (unix seconds) is strictly past `expiresAt` — restoring at exactly `expiresAt` still succeeds, at sub-second granularity (an `expiresAt` of `…20.500Z` restores at a clock reading of `…20.5` seconds and is expired at `…20.501`). A past timestamp is accepted at export; the envelope is simply already expired at restore. Export writes the member between `snapshot` and `mac`. |
+| `mac` | `string` | Lowercase hex HMAC-SHA256 digest (64 characters) over the canonical JSON of the MAC input (below), under the caller's secret. Restore shape-checks it against `/^[0-9a-f]{64}$/` before the `snapshot` and `expiresAt` checks: a missing, non-string, short, or uppercase value throws `… mac must be a 64-character lowercase hex HMAC-SHA256 digest`, so a wrong-length `mac` is rejected as malformed before any comparison. A well-shaped digest is compared in constant time over the decoded bytes; a mismatch throws `JwksKeyStore: signed snapshot MAC mismatch: the snapshot was tampered with or the secret is wrong` — a tampered snapshot, a tampered `expiresAt`, and a wrong secret are deliberately indistinguishable. The `mac` itself is not a MAC input. |
+
+The rules around the table:
+
+- **MAC coverage and canonical JSON.** Without `expiresAt` the MAC
+  input is the snapshot alone; with it, the input is
+  `{ expiresAt, snapshot }`, so the expiry timestamp is inside the
+  coverage and cannot be extended without the secret. The input is
+  canonicalized before MACing: object keys are sorted recursively
+  (so reordering members at the envelope, snapshot, or key-entry
+  level still verifies — a JSON round-trip that reorders keys is
+  harmless), array order is preserved (reordering the `keys` array
+  changes the MAC, because array order decides which repeated
+  `kid` wins), and primitives render via `JSON.stringify`. A
+  non-JSON value inside the snapshot is not silently normalized: a
+  non-finite number throws `JwksKeyStore: cannot canonicalize a
+  non-finite number for snapshot signing` and an `undefined` (or
+  function/symbol) value throws `… cannot canonicalize a non-JSON
+  value of type <type> …`, in place of a MAC mismatch — a MAC
+  computed over a silently altered document would be worse than
+  no MAC. Envelopes exported before `expiresAt` existed carry no
+  such member and MAC exactly as before.
+- **Validation runs in a fixed order and restore is atomic.** The
+  secret is validated first (an empty or wrongly typed secret
+  throws before the envelope is even inspected), then the envelope
+  must be an object of the form `{ v: 1, snapshot, mac }`, then any
+  field other than `v` / `snapshot` / `expiresAt` / `mac` throws
+  `… unknown field "<key>"` — a smuggled `secret` field is rejected
+  the same way — then `v`, then the `mac` shape, then `snapshot`
+  is an object, then `expiresAt` canonical, then the MAC is
+  computed and compared, then the restore clock is resolved (even
+  for a never-expiring envelope, so a `now` returning `NaN` throws
+  on a legacy envelope too), then the expiry verdict, and only
+  then the strict snapshot parse. So with several defects the
+  first failure in that order is the one thrown: an unknown field
+  beats a bad `v`, a bad `v` beats a malformed `mac`, a malformed
+  `mac` beats a non-object `snapshot` and a bad `expiresAt`, a
+  non-object `snapshot` beats a bad `expiresAt`, a non-canonical
+  `expiresAt` beats the MAC, a MAC mismatch beats both the expiry
+  verdict and a broken clock, and an expired envelope beats a
+  malformed snapshot. The new key map is built in full before it
+  is installed: any failure leaves the store's existing keys,
+  freshness timestamp, and `stats()` counters exactly as they
+  were, and the `duplicateKids` a failed envelope would have added
+  are never counted. `fromSignedSnapshot` runs the same pass after
+  the constructor's own validation and produces no store on any
+  defect.
+- **Export shape, secret handling, and detachment.** Export
+  validates the secret first, then requires a successful
+  `refresh()` (exporting before one throws the cannot-export
+  error before the options are resolved), then resolves the
+  options (see [JWKS signed snapshot option
+  types](#jwks-signed-snapshot-option-types)). It writes
+  `{ v: 1, snapshot, mac }`, with `expiresAt` inserted between
+  `snapshot` and `mac` when an expiry is set, as fresh detached
+  objects: mutating the returned envelope never affects the
+  store. Restore reads members by name, so the persisted member
+  order is irrelevant. The secret is caller configuration — a
+  non-empty string (UTF-8) or a non-empty `Buffer` with the same
+  bytes; the two forms MAC identically, there is deliberately no
+  32-byte floor (a shorter secret is accepted and is the caller's
+  risk to take), and the secret is never written into the
+  envelope, which records nothing about how long it was.
+- **What the MAC does and does not bind: no audience, no
+  anti-rollback.** The MAC proves the snapshot (and `expiresAt`,
+  when present) was not rewritten by anyone without the secret.
+  It does not bind the envelope to a store, URL, or deployment:
+  the same envelope restores into any store — or through
+  `fromSignedSnapshot` under a different endpoint URL — that is
+  given the same secret. And it is not anti-rollback: replaying
+  an older envelope succeeds and resurrects its retired keys,
+  with freshness still counted from that envelope's original
+  `fetchedAtSec`, so `isStale()` and the `maxStaleSec` cutoff
+  judge the replayed snapshot's real age — but with neither
+  `expiresAt` nor `maxStaleSec` set, the retired keys resolve
+  again. `expiresAt` is the bound on that replay window, and
+  rotating the secret invalidates every envelope MACed under the
+  old one (they fail as MAC mismatches).
+- **Trust division against the unsigned snapshot, and
+  confidentiality.** The unsigned snapshot is trusted
+  configuration: whoever can rewrite the persisted form can
+  substitute their own verification keys, silently. The envelope
+  is the opt-in that catches that rewrite at restore, before any
+  parsing or installation. The two forms do not cross-accept: an
+  envelope fed to `restoreSnapshot()` fails as `… unknown field
+  "snapshot"`, and an unsigned snapshot fed to
+  `restoreSignedSnapshot()` fails as `… unknown field
+  "fetchedAtSec"`. The MAC is integrity protection only, not
+  encryption: the envelope is plain JSON, the public keys inside
+  are public, and an `oct` entry inside is a shared secret that
+  stays readable — anyone who can read the envelope learns it, so
+  a caller that needs the snapshot kept private must encrypt it
+  separately. Either form covers one process across its own
+  restart only; two processes restoring the same envelope
+  diverge immediately afterwards.
+- **Restore replaces keys and freshness, nothing else.** On
+  success the endpoint, `fetchImpl`, `ttlSec`, and clock are
+  unchanged and the `stats()` counters keep running — the one
+  counter a restore can move is `duplicateKids`, which grows by
+  the snapshot parse's repeat count (a repeated `kid` serves the
+  later entry's key, exactly as in the unsigned form). The
+  effective TTL falls back to the configured `ttlSec` and the
+  remembered `ETag` is cleared, so the next `refresh()` after a
+  signed restore is unconditional; a restore itself never
+  fetches. Staleness counts from the snapshot's `fetchedAtSec`:
+  restoring never renews freshness.
+
+A worked example, for a store refreshed at unix time `1700000500`
+holding two keys:
+
+```ts
+const envelope = store.exportSignedSnapshot("example-secret", {
+  expiresAt: "2023-11-14T22:30:00.000Z",
+});
+Object.keys(envelope); // ["v", "snapshot", "expiresAt", "mac"]
+/^[0-9a-f]{64}$/.test(envelope.mac); // true
+envelope.snapshot.fetchedAtSec; // 1700000500
+
+const restored = JwksKeyStore.fromSignedSnapshot(
+  JSON.parse(JSON.stringify(envelope)),
+  "example-secret",
+  url,
+  { now: () => 1_700_000_500 },
+);
+restored.size; // 2
+restored.lastRefreshedAt; // 1700000500
+
+// Extending the expiry without the secret is a MAC mismatch,
+// not a later expiry:
+restored.restoreSignedSnapshot(
+  { ...envelope, expiresAt: "2023-11-14T23:30:00.000Z" },
+  "example-secret",
+  { now: () => 1_700_000_500 },
+);
+// throws JwksKeyStore: signed snapshot MAC mismatch: the
+// snapshot was tampered with or the secret is wrong
+```
+
 ## JWKS key store snapshot types
 
 `JwksKeyStoreSnapshot` is the persisted form of a `JwksKeyStore`:
@@ -4151,10 +4314,12 @@ The rules around the table:
   keys are restored become verification keys. Store and transport
   it only where the JWKS endpoint's own trust decision would be
   stored. `exportSignedSnapshot(secret)` wraps the same snapshot
-  in `{ v: 1, snapshot, mac }` (see [JWKS signed snapshot option
-  types](#jwks-signed-snapshot-option-types)): the MAC covers the
-  canonical JSON of the snapshot — object keys sorted recursively,
-  array order preserved — so reordering JSON members still
+  in `{ v: 1, snapshot, mac }` (see [JWKS signed snapshot envelope
+  types](#jwks-signed-snapshot-envelope-types) and [JWKS signed
+  snapshot option types](#jwks-signed-snapshot-option-types)): the
+  MAC covers the canonical JSON of the snapshot — object keys
+  sorted recursively, array order preserved — so reordering JSON
+  members still
   verifies, while reordering the `keys` array (or any key or
   `fetchedAtSec` edit) fails as a MAC mismatch before any snapshot
   parsing. The MAC is integrity protection only, not encryption:
