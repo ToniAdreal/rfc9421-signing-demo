@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3603 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3620 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3887,10 +3887,12 @@ but it is not cached.
 
 ## JWKS signed snapshot option types
 
-The two option shapes behind the signed JWKS-snapshot envelope in
+The option shapes behind the signed JWKS-snapshot envelope in
 the Quickstart above: `JwksSignedSnapshotExportOptions` bounds an
-exported envelope's life, and `JwksSignedSnapshotRestoreOptions`
-carries the restore-side expiry clock. The envelope itself is
+exported envelope's life, `JwksSignedSnapshotRestoreOptions`
+carries the restore-side expiry clock, and
+`JwksFromSignedSnapshotOptions` merges the restore shape with the
+new store's configuration for the signed cold-start path. The envelope itself is
 `{ v: 1, snapshot, mac }`, with an `expiresAt` member inserted
 between `snapshot` and `mac` when an expiry is set; `mac` is the
 lowercase hex HMAC-SHA256 over the canonical JSON of the snapshot —
@@ -3975,13 +3977,54 @@ fields are ignored at runtime, so a misspelled `noww` silently
 leaves the store clock in charge; empty options and an explicitly
 `undefined` `now` fall back the same way. The instance restore has
 no options-shape guard of its own — a `null` options value surfaces
-as a `TypeError` from the property read — while
-`JwksKeyStore.fromSignedSnapshot(envelope, secret, url, opts)`
-guards its merged options object (`JwksKeyStore: fromSignedSnapshot
-options must be an object`) and shares the one `now` between the
-expiry check and the returned store, so a later option-less restore
-into that store is judged by the same clock that admitted the
-first envelope.
+as a `TypeError` from the property read.
+
+`JwksFromSignedSnapshotOptions`, from
+`JwksKeyStore.fromSignedSnapshot(envelope, secret, url, opts)`, is
+the intersection of the two shapes above the seam: the new store's
+full configuration (`fetchImpl`, `ttlSec`, `maxStaleSec`,
+`requireHttps`, the fetch guards, …) merged with the restore
+options, the two halves sharing the one `now` field — identical
+signature, unix seconds — so a single injected clock both judges
+the envelope `expiresAt` at restore and runs the returned store
+afterwards, with no second clock to keep in sync. The merged
+checks run in a fixed order across the seam: first the options
+guard (`null`, an array, or a non-object throws `JwksKeyStore:
+fromSignedSnapshot options must be an object`, beating even a
+malformed `url`), then the constructor's own validation (the
+`url`, then `requireHttps` and every store field, so a bad
+`ttlSec` beats an empty secret, a MAC mismatch, and an
+already-expired envelope alike), then the restore's authenticity
+pass (secret, envelope shape, MAC), then the clock resolution,
+then the expiry verdict, and only then the strict snapshot parse
+— a malformed snapshot under a valid MAC reports its expiry or
+clock failure before its parse failure. The bad-clock wording
+follows the layer that catches it: a non-function `now` never
+reaches the restore pass, so it throws the constructor's
+`JwksKeyStore: \`now\` must be a function returning unix seconds`
+rather than the restore-option wording above, while a function
+returning a non-finite reading throws the restore-option wording
+(`… restore option now must return a finite number of unix
+seconds`) — after the MAC verifies, and even for a
+never-expiring envelope. A clock function that throws propagates
+its own error unchanged. Once the store exists, later clock reads
+go through the store guard, so a clock that turns non-finite
+after a successful restore surfaces the store-clock wording
+(`JwksKeyStore: clock must return a finite number of seconds
+since the epoch, got …`) from `isStale()` or a `maxStaleSec`
+`resolve`, not the restore one. Unknown fields are ignored at
+runtime, as on both halves, so a misspelled `noww` silently
+leaves the wall clock judging expiry; an explicitly `undefined`
+`now` falls back the same way. Any defect throws and no store is
+produced — the envelope value is left byte-identical, so the
+same envelope can simply be retried once the defect is fixed.
+On success the returned store resolves immediately with no
+network access, its staleness and `maxStaleSec` cutoff counting
+from the snapshot's original `fetchedAtSec`, its effective TTL
+exactly the merged `ttlSec`, and the merged `fetchImpl` and
+clock driving every later `refresh()` — including a later
+option-less `restoreSignedSnapshot` into that store, which the
+same clock judges.
 
 ## JWKS key store snapshot types
 
