@@ -3197,7 +3197,9 @@ values. Without a request to bind to, keep using the request-side API
   under [Replay cache signed snapshot option
   types](#replay-cache-signed-snapshot-option-types) below,
   including the export-side millisecond `now` versus the
-  restore-side seconds clock.
+  restore-side seconds clock, and the snapshot the envelope wraps
+  is tabulated field by field under [Replay cache snapshot
+  types](#replay-cache-snapshot-types).
 - **Application tag (RFC 9421 §2.3)**: pass `tag` to `signRequest` and it
   is emitted as a `tag` signature-input parameter — part of the signed
   `@signature-params` line, so a forged tag fails with
@@ -4201,6 +4203,111 @@ member order (`kty`, `crv`, `x`, `y`, `kid` for EC; `kty`, `k`,
   objects: mutating a returned key (or the array) does not
   affect the store, and the `oct` secret round-trips byte for
   byte, since preserving it is the point of the snapshot.
+
+## Replay cache snapshot types
+
+`ReplayCacheSnapshot` is the persisted form of a `ReplayCache`:
+`cache.exportSnapshot()` produces it, and `ReplayCache.restore()` /
+`ReplayCache.fromSnapshot()` consume it, typically after a
+`JSON.parse` of the stored text. It is plain JSON data —
+`JSON.stringify` it to persist it — and the signed envelope wraps
+exactly this value as its `snapshot` member, so everything below
+applies inside the envelope too:
+
+| Field | Type | Validation and semantics |
+| --- | --- | --- |
+| `v` | `2` | Snapshot format version. `exportSnapshot()` always writes `2`, whose entries are `[keyId, nonce, seenAt]` triples carrying the signer's `keyid` scope. Restore also accepts `v: 1` — the pre-scoping format, whose entries are `[nonce, seenAt]` pairs — and migrates each pair to the empty scope `""`, so a snapshot written before keyId scoping restores with exactly the behavior it had: its nonces block only unscoped (keyid-less) replays, never a keyed signer's same nonce. Any other value — including a missing `v` or the string `"2"` — throws `ReplayCache: invalid snapshot: unsupported snapshot version <value> (expected 1 or 2)` rather than being guessed at. The version is one field for the whole snapshot, so mixing `v: 1` pairs and `v: 2` triples in one snapshot is impossible by construction: each entry is read in the shape the single `v` names. A `v: 2` snapshot cannot be read by a version of this library that only knows `v: 1` — upgrade both sides of a persisted snapshot together. |
+| `entries` | `Array<[keyId: string, nonce: string, seenAt: number]>` | The tracked nonces as `[keyId, nonce, seenAt]` triples. Must be an array — anything else, including a missing `entries`, throws `… entries must be an array`. An empty array is a valid snapshot (a cache with nothing live exports `entries: []`). `keyId` is the wire `keyid` scope the nonce was recorded under — `""` for a keyid-less signature — and must be a string (`… entries[<i>]: keyId must be a string`); the empty string is legal and is a real scope, not a missing value. `nonce` must be a non-empty string (`… entries[<i>]: nonce must be a non-empty string`). `seenAt` is a unix-**seconds** timestamp (not milliseconds) of the nonce's *original first sight* — the same unit as `ReplayCacheOptions.now` — and must be a finite non-negative number (`… entries[<i>]: seenAt must be a finite non-negative number (unix seconds)`); a fractional value is accepted and kept as-is, and no upper bound is checked, so a future `seenAt` reads as a negative age and stays live until the clock advances `ttlSec` past it. An entry that is not a three-element array throws `… entries[<i>] must be a [keyId, nonce, seenAt] triple` (under `v: 1`, `… must be a [nonce, seenAt] pair`). |
+
+The rules around the table:
+
+- **Validation runs in a fixed order, and restore builds a new
+  cache or none.** The input must first be an object of the form
+  `{ v: 1 | 2, entries: [...] }` (anything else throws
+  `… expected an object of the form { v: 1 | 2, entries: [...] }`),
+  then any field other than `v` / `entries` throws
+  `… unknown field "<key>"` — this scan runs before the version
+  check, so an unknown field beats a bad `v` — then `v`, then the
+  `entries` array, then each entry in array order. Every defect is
+  a `ReplayCache: invalid snapshot: …` configuration `Error`, so a
+  corrupt snapshot fails loudly at startup instead of silently
+  disabling replay protection. `restore()` is static: it returns a
+  fresh cache configured by its `opts` (`maxEntries` / `ttlSec` /
+  `now`, validated exactly like the constructor's) and installs
+  nothing anywhere, so a failed restore leaves the caller's caches
+  untouched. The snapshot carries no configuration of its own: the
+  restored cache's capacity and TTL come from `opts`, never from
+  the snapshot.
+- **Export is live-only, LRU-ordered, and detached.**
+  `exportSnapshot()` includes only entries still live against the
+  cache's clock (age `< ttlSec`; an entry aged exactly `ttlSec` is
+  expired and excluded), in LRU order — least recently seen first.
+  A replay hit refreshes an entry's recency but keeps its original
+  first-seen `seenAt`, so the exported order and timestamps are
+  independent facts: a recently replayed nonce sits at the tail
+  with an old `seenAt`, and repeated replays never extend its
+  window. The returned object and every entry triple are fresh
+  copies in `v`, `entries` member order; mutating them does not
+  affect the cache. Restore reads members by name, so the JSON
+  member order of a persisted snapshot is irrelevant — only the
+  `entries` array order carries meaning (below).
+- **Restore keeps counting from first sight, and load-time drops
+  are not evictions.** Entries already expired against the new
+  cache's clock are dropped; the survivors' TTLs keep counting
+  from each original `seenAt`, so restoring never renews a
+  nonce's window — a nonce seen `ttlSec - 1` seconds before a
+  restart is live for one more second after it, exactly as if no
+  restart had happened. Duplicate `(keyId, nonce)` pairs collapse
+  to their last occurrence, in both timestamp and position,
+  mirroring the recency refresh in `check()`. If the survivors
+  exceed the restored cache's `maxEntries`, the oldest by
+  `seenAt` are dropped first until the cache fits, with ties
+  broken by snapshot order (least recently seen first). The
+  observability counters (`hits` / `misses` / `evictions`) are not
+  part of the snapshot: a restored cache starts them at zero, and
+  the load-time expiry and capacity drops above are not counted
+  as `evictions`.
+- **The unsigned snapshot is trusted configuration; the signed
+  envelope is the integrity opt-in.** The snapshot is not signed
+  and not integrity-protected: anyone who can rewrite the
+  persisted form can delete tracked nonces and reopen the replay
+  window for them, or move a `seenAt` forward to keep a nonce
+  blocked. Store and transport it only where the verifier's own
+  trust decision would be stored. `exportSignedSnapshot(secret)`
+  wraps the same snapshot in `{ v: 1, snapshot, mac }` (see
+  [Replay cache signed snapshot option
+  types](#replay-cache-signed-snapshot-option-types)): the MAC
+  covers the canonical JSON of the snapshot — object keys sorted
+  recursively, array order preserved — so reordering JSON members
+  still verifies, while reordering the `entries` array (or any
+  `keyId` / `nonce` / `seenAt` edit) fails as a MAC mismatch
+  before any snapshot parsing. The MAC is integrity protection
+  only, not encryption: the nonces inside are wire-visible values
+  from signed requests, so the envelope needs no secrecy — only
+  the secret does.
+- **One process across its own restart only.** A snapshot carries
+  a single process over its own restart: two processes restoring
+  the same snapshot afterwards diverge, and nonces recorded by one
+  are invisible to the other. A deployment with multiple verifier
+  processes still needs shared storage behind the `NonceStore`
+  interface; the snapshot is a restart bridge, not a fleet-wide
+  replay ledger.
+
+A two-nonce round trip, with the scope travelling with each nonce:
+
+```ts
+const cache = new ReplayCache({ now: () => 1000 });
+cache.check("a", 1000, "gateway-1"); // recorded under keyid gateway-1
+cache.check("b", 1010);              // keyid-less: scope ""
+const snapshot = cache.exportSnapshot();
+// { v: 2, entries: [["gateway-1", "a", 1000], ["", "b", 1010]] }
+const restored = ReplayCache.restore(
+  JSON.parse(JSON.stringify(snapshot)),
+  { now: () => 1050 },
+);
+restored.check("a", 1050, "gateway-1"); // true — replay, still tracked
+restored.check("a", 1050, "gateway-2"); // false — different scope
+```
 
 ## Replay cache signed snapshot option types
 
@@ -8637,7 +8744,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3603 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3620 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
