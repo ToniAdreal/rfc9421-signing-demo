@@ -801,6 +801,11 @@ const results = await verifyAllLabelsAsync(dualSigned, {
 });
 ```
 
+The resolver contract itself — the `AsyncKeyResolver` type, what
+each return shape means, and how each failure is contained
+without leaking the resolver's error — is tabulated under
+[Async key resolver types](#async-key-resolver-types) below.
+
 Key rotation without `keyid` (Stripe-style webhook secret rollover): pass
 `candidateKeys` — an ordered list of keys — and the verifier tries each in
 turn, returning the first full pass. Only `SIGNATURE_MISMATCH` advances to
@@ -3954,6 +3959,113 @@ then, so a clock that breaks mid-flight rejects the lookup instead
 of caching under a bogus timestamp — and `clear()` wins over a
 resolution already in flight: the waiters still receive the result,
 but it is not cached.
+
+## Async key resolver types
+
+`AsyncKeyResolver` is the `keyid`→key lookup type behind every
+asynchronous verification in the Quickstart: it is the
+`keyResolver` slot of `VerifyOptionsAsync` (for
+`verifyRequestAsync`), the global `keyResolver` and the per-label
+`keyResolvers` values of `VerifyAllOptionsAsync` (for
+`verifyAllLabelsAsync`), and — through the response twins
+`VerifyResponseOptionsAsync` / `VerifyAllResponseOptionsAsync` —
+the resolver behind `verifyResponseAsync`,
+`verifyAllResponseLabelsAsync`, the async verified handlers, and
+`verifiedFetch`'s `verifyAsync`. It is exported from the package
+entry point alongside the option types that carry it. The
+Quickstart walks the rotation behaviour end to end; this section
+collects the resolver contract itself — what it is called with,
+what each return shape means, and how each failure is contained —
+in one place. The synchronous twin is the `keyResolver` field of
+`VerifyOptions`, `(keyId: string) => KeyObject | undefined`: it
+shares the unknown-`keyid` and throwing-resolver verdicts below,
+while the explicit non-`KeyObject` shape containment is the
+async path's own guard (the sync path applies no shape test, so
+a plainly wrong sync return reaches the cryptographic layer and
+throws there). Everything below is the async form, where the
+lookup may take time.
+
+```ts
+export type AsyncKeyResolver = (
+  keyId: string,
+) => KeyObject | undefined | Promise<KeyObject | undefined>;
+```
+
+| Case | Verdict and semantics |
+| --- | --- |
+| Called with `keyId` | The `keyid` claimed in the signature-input, passed as the parsed string, at most once per label being verified. The resolver is awaited at the same position the sync path resolves: after option validation, the header presence/length gates, parsing, and the signature-base rebuild, and before any cryptographic work — so a request that fails an earlier gate (a missing or malformed `signature-input`, an oversized header, a coverage refusal) never invokes the resolver at all. A signature carrying no `keyid` (or an empty one) has nothing to resolve: the resolver is not invoked and the verdict is `KEY_RESOLUTION_FAILED` with reason `signature carries no keyid to resolve` — unless the `singleKeyFallback` opt-in applies (below). |
+| Returns a `KeyObject` synchronously | Accepted as-is: a synchronous resolver is assignable to `AsyncKeyResolver`, so an existing sync `keyResolver` (a `Map` lookup, `JwksKeyStore.resolve`, a memoized wrapper) keeps working through the async entry points unchanged. The resolved key is then verified exactly like a static `key`: the cryptographic check decides (`SIGNATURE_MISMATCH` for the wrong key), a key kind incompatible with the wire `alg` returns the `ALG_NOT_ALLOWED` verdict, `expectedKeyId` pinning is checked after the crypto step, and configuration-grade key refusals keep their sync behaviour (a resolved sub-floor HMAC secret throws the same configuration `Error` a static short secret throws — a misconfigured keystore is a caller bug, not a verdict). |
+| Returns a `Promise<KeyObject>` | Awaited, then treated exactly as the synchronous return above. The library sets no timeout on the resolver: a slow lookup stalls the verification that awaits it, so bound the latency in the resolver's own layer (a timeout on its fetch / Vault / KMS call) and never perform an unbounded network fetch inside verification. |
+| Returns or resolves `undefined` | The `keyid` is unknown to the resolver: `KEY_RESOLUTION_FAILED` with reason `` keyid "<keyid>" could not be resolved to a key ``. There is never a silent fallback to another key — a retired `keyid` fails closed exactly like a never-served one. The one opt-in exception is `singleKeyFallback`: for a keyid-less signature only, a `JwksKeyStore` holding exactly one key supplies that key, and the pairing is identity-checked (`keyResolver` must be exactly that store's `resolve`, or the call throws a configuration `Error`); a signature that does carry a `keyid` never takes the fallback. |
+| Throws, or the promise rejects | Contained to `VERIFICATION_ERROR` with the fixed reason `key resolver threw an error`. A synchronous throw and an asynchronous rejection are indistinguishable in the verdict, and the resolver's own error is never copied into the result — no message, no stack, no backend URL — so a keystore outage cannot leak its internals into a verification verdict or an audit log built from one. At runtime a non-function value in the single-label `keyResolver` slot lands here too (the attempted call throws inside the containment); the per-label `keyResolvers` map is stricter and validates every entry as a function up front, throwing a configuration `Error` naming the label. |
+| Resolves to a value that is not a `KeyObject` | Contained to `VERIFICATION_ERROR` with reason `` key resolver returned a non-KeyObject value for keyid "<keyid>" ``; the offending value is never copied into the result. The shape test is the same duck test `candidateKeys` validation applies: an object whose `type` is `"secret"`, `"private"`, or `"public"`. A string, a number, `null`, an array, a plain object, or a bogus `type` all fail it and take the contained verdict. One honest boundary: an object that merely mimics the shape (`{ type: "public" }`) passes the duck test and is then rejected by the cryptographic layer, which throws `algMatchesKeyShape: expected a KeyObject, got object` instead of returning a verdict — the shape test is a containment guard for plainly wrong values, not a proof of key validity, so a resolver must return real `KeyObject`s from `node:crypto` (or from this library's key helpers), never lookalikes. |
+
+The rules around the table:
+
+- **Exactly one key source, enforced before any lookup.**
+  `key`, `keyResolver`, and `candidateKeys` are mutually
+  exclusive: passing more than one — or none — throws a
+  configuration `Error` ("… are mutually exclusive — pass
+  exactly one" / "… one of `key`, `keyResolver`, or
+  `candidateKeys` must be provided"), never a verdict. `candidateKeys` keeps its
+  sync rotation walk unchanged (the candidates are
+  already-resolved keys, so no resolver runs on that path), and
+  the async entry points accept no new option key: the
+  unknown-option check runs against the same key tables as the
+  sync path, so a misspelled option throws instead of being
+  silently ignored. On the multi-label path the same exclusivity
+  applies per label (a label's `keys` entry, resolver, and
+  candidate list cannot be combined).
+- **Per-label independence.** `verifyAllLabelsAsync` resolves
+  each label on its own: a per-label `keyResolvers` entry wins
+  for its label, the global `keyResolver` is the fallback for
+  unmapped labels, and one label's `KEY_RESOLUTION_FAILED` or
+  `VERIFICATION_ERROR` is that label's result only — the other
+  labels still verify, and the throwing twin
+  (`verifyAllLabelsOrThrowAsync`) attaches the full per-label
+  array as `.verifyResults` so a bad gateway co-signature never
+  hides the merchant label that verified. The single-label
+  throwing twin (`verifyRequestOrThrowAsync`) raises a
+  `VerifyError` carrying the same stable `code` the table names;
+  the `reason` texts above are the current wording (codes are
+  stable across versions, reasons may be reworded).
+- **Failed resolution leaves no trace in replay state.** The
+  `replayCache` / `NonceStore` check stays synchronous and runs
+  only after the cryptographic check passes, exactly as on the
+  sync path: a request refused at resolution (unknown `keyid`,
+  throwing resolver, non-key value) never records its nonce, so
+  the genuine presentation of the same signature still verifies
+  once the keystore recovers. Per-label stores
+  (`replayCacheByLabel`) partition the same way.
+- **Memoization composes without changing the contract.**
+  `memoizeAsyncKeyResolver` returns a `MemoizedAsyncKeyResolver`
+  that is itself an `AsyncKeyResolver`: successful resolutions
+  are cached for its TTL, while `undefined` resolutions and
+  throws/rejections are never cached, so the verdicts above are
+  reproduced lookup for lookup (see [Memoize key resolver
+  types](#memoize-key-resolver-types) above). Wrapping changes
+  how often the underlying store is asked, never what a given
+  answer means.
+
+A worked example, over the Quickstart's two-key rotation
+(`merchant-key-1` signed the request; the store no longer serves
+it, and then the store itself goes down):
+
+```ts
+const retired = await verifyRequestAsync(signed, {
+  keyResolver: async (keyId) => store.get(keyId), // no merchant-key-1
+  now: CREATED,
+});
+// retired: { ok: false, code: "KEY_RESOLUTION_FAILED",
+//            reason: 'keyid "merchant-key-1" could not be resolved to a key', ... }
+
+const down = await verifyRequestAsync(signed, {
+  keyResolver: async () => { throw new Error("vault token SECRET123 down"); },
+  now: CREATED,
+});
+// down: { ok: false, code: "VERIFICATION_ERROR",
+//         reason: "key resolver threw an error", ... }  // "SECRET123" appears nowhere
+```
 
 ## JWKS signed snapshot option types
 
