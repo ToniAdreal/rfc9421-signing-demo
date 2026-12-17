@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3620 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3647 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3224,7 +3224,11 @@ values. Without a request to bind to, keep using the request-side API
   constructor and at both signed-restore entry points with
   `ReplayCache: opts must be an object` before any field is read, so a
   mis-shaped options object fails as a named configuration error
-  instead of a bare `TypeError`. The
+  instead of a bare `TypeError`. The three fields themselves —
+  defaults, refusals and their order, LRU capacity, the exact
+  TTL boundary, and the clock contract — are tabulated under
+  [Replay cache option types](#replay-cache-option-types)
+  below. The
   unsigned snapshot is trusted configuration only — anyone who can
   rewrite the persisted file can delete tracked nonces and reopen the
   replay window. For an integrity-protected form, use the opt-in signed
@@ -4427,6 +4431,90 @@ member order (`kty`, `crv`, `x`, `y`, `kid` for EC; `kty`, `k`,
   affect the store, and the `oct` secret round-trips byte for
   byte, since preserving it is the point of the snapshot.
 
+## Replay cache option types
+
+`ReplayCacheOptions` configures every `ReplayCache`: the
+constructor takes it directly, and `restore()` /
+`fromSnapshot()` / `restoreSignedSnapshot()` /
+`restoreSignedSnapshotsByLabel()` take the same shape for the
+cache they build (the per-label restore extends it with
+`expectedLabels`; see [Replay cache signed snapshot option
+types](#replay-cache-signed-snapshot-option-types)). The
+snapshot itself carries no configuration — capacity, TTL, and
+clock always come from these options, never from the persisted
+entries:
+
+| Field | Type | Default, validation, and semantics |
+| --- | --- | --- |
+| `maxEntries?` | `number` | Capacity: the maximum number of tracked `(keyid, nonce)` pairs — one nonce under two `keyid` scopes is two entries against the cap. Defaults to `10_000`. Must be a positive integer: `0`, a negative, a fraction, `NaN`, `Infinity`, or a non-number (including the string `"3"`) throws `ReplayCache: maxEntries must be a positive integer`. `1` is legal and keeps exactly the newest entry. When recording a new pair would exceed the cap, expired entries are reclaimed first and the least recently seen live entries are evicted after that; both kinds of drop count in `stats().evictions`. |
+| `ttlSec?` | `number` | Tracking window in **seconds** (not milliseconds): a nonce stays tracked while `now - seenAt < ttlSec`, counted from its original first sight. Defaults to `3600`. Must be a positive finite number: `0`, a negative, `NaN`, `Infinity`, or a non-number throws `ReplayCache: ttlSec must be a positive finite number`. A fractional value such as `0.5` is legal. An entry aged exactly `ttlSec` is expired — the same boundary in `check()`, `has()`, `release()`, `size`, and `exportSnapshot()` — and a replay hit never extends the window: it refreshes LRU recency but keeps the first-seen timestamp. The configured value is readable as the read-only `cache.ttlSec` (a getter with no setter; the TTL is fixed at construction), which is what `verifyRequest` reads for the replay-lifetime consistency check. |
+| `now?` | `() => number` | Clock source returning unix **seconds** — the same unit as `ttlSec` and as the explicit `now` argument of `check()` / `has()` / `release()`, and a different unit from the millisecond `now` of the signed-snapshot *export* options. Defaults to the wall clock, `Math.floor(Date.now() / 1000)`. The clock is not read (and not validated) at construction; it is read per operation through one helper, and every reading must be a finite number: a `NaN` / `Infinity` / non-number reading throws `ReplayCache: clock must return a finite number of seconds since the epoch, got <value-or-type>` before any cache state is read or changed, so a bad-clock episode records nothing and leaves the counters untouched — the replay window fails closed instead of silently reopening. A clock function that itself throws propagates its own error unchanged. An explicit `now` argument wins over the injected clock and never reads it, so explicit-time calls keep working even while the injected clock is broken. One honest seam: unlike the signed-restore clock resolver, the constructor does not check that `now` is a function, so a non-function `now` (a runtime caller passing `42`) constructs successfully and surfaces as a bare `TypeError` at the first clock read — still fail-closed, since nothing is recorded or reported, but unnamed. |
+
+The rules around the table:
+
+- **Validation runs in a fixed order, and the clock is
+  validated last — by use, not at construction.** `opts` itself
+  must be an object (`ReplayCache: opts must be an object`
+  before any field is read; see the nonce bullet above), then
+  `maxEntries`, then `ttlSec`: with both fields bad, the
+  `maxEntries` refusal wins. A bad clock *reading* is only
+  discovered at the first operation that reads the clock, so
+  construction with a `NaN`-returning clock succeeds and the
+  first `check()` / `size` / `exportSnapshot()` throws the
+  named clock error instead of reporting an empty cache.
+- **Defaults resolve with `??`, and unknown keys are
+  ignored.** An explicit `undefined` field is the default, and
+  so is a runtime `null` — `null` is not a legal field value in
+  the types, but it is not refused either; it silently
+  defaults. (Typed callers under `exactOptionalPropertyTypes`
+  cannot write an explicit `undefined` field at all; the
+  fallback is a runtime-caller seam.) A misspelled key is
+  never read, so `{ ttlsecs: 5 }` silently keeps the 3600s
+  default — the same unknown-key tolerance the other option
+  bags in this README record. The three values are copied at
+  construction: mutating the options object afterwards changes
+  nothing.
+- **Capacity is LRU over pairs, reclaimed expired-first, and
+  only under pressure.** Recording order is recency order: a
+  replay hit moves its pair to the tail (most recent) while
+  keeping its first-seen time, and `exportSnapshot()` lists
+  entries least-recently-seen first. A `has()` probe refreshes
+  nothing. Reclamation runs when a recording `check()` finds
+  the cache at capacity: expired entries are dropped first,
+  in recency order, until a slot frees (each counted as an
+  eviction); only when no expired entry frees a slot is the
+  least recently seen live entry evicted. Below capacity, expired entries simply linger
+  uncounted — `size` already excludes them — until their own
+  nonce is re-checked (the miss path re-records it with a fresh
+  first sight; that delete-and-re-record is *not* an eviction)
+  or capacity pressure reclaims them.
+- **Restore applies the restore-side options to the loaded
+  entries.** The snapshot's entries keep counting from their
+  original `seenAt` under the *new* cache's `ttlSec` (an entry
+  exactly `ttlSec` old at load is dropped), an over-capacity
+  load keeps the newest entries by `seenAt`, and the counters
+  restart at zero with load-time drops not counted as
+  evictions — see [Replay cache snapshot
+  types](#replay-cache-snapshot-types) for the full load rules.
+  The same validation order runs there: a bad restore-side
+  `maxEntries` is refused before a bad `ttlSec`, and before
+  the snapshot is installed anywhere.
+
+Capacity, recency, and the exact TTL boundary in one pass:
+
+```ts
+const cache = new ReplayCache({ maxEntries: 2, ttlSec: 60, now: () => 1030 });
+cache.check("a", 1000); // false — recorded
+cache.check("b", 1010); // false — recorded
+cache.check("a", 1020); // true — replay; a is now most-recently-seen
+cache.check("c", 1030); // false — at capacity, b (least recent) evicted
+cache.has("b", 1030);   // false
+cache.has("a", 1059);   // true — 59s after first sight
+cache.has("a", 1060);   // false — exactly ttlSec: expired; the hit did not extend it
+cache.stats();          // { size: 2, hits: 1, misses: 3, evictions: 1 }
+cache.exportSnapshot(); // { v: 2, entries: [["", "a", 1000], ["", "c", 1030]] }
+```
+
 ## Replay cache snapshot types
 
 `ReplayCacheSnapshot` is the persisted form of a `ReplayCache`:
@@ -4456,7 +4544,8 @@ The rules around the table:
   corrupt snapshot fails loudly at startup instead of silently
   disabling replay protection. `restore()` is static: it returns a
   fresh cache configured by its `opts` (`maxEntries` / `ttlSec` /
-  `now`, validated exactly like the constructor's) and installs
+  `now`, validated exactly like the constructor's; see [Replay
+  cache option types](#replay-cache-option-types)) and installs
   nothing anywhere, so a failed restore leaves the caller's caches
   untouched. The snapshot carries no configuration of its own: the
   restored cache's capacity and TTL come from `opts`, never from
@@ -8967,7 +9056,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3620 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3647 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
