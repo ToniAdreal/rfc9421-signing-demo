@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3647 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3666 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -3883,20 +3883,32 @@ error thrown before any fetch is attempted:
 
 `JwksAutoRefreshOptions`, from
 `startAutoRefresh(intervalMs, opts)`. The `intervalMs` argument
-itself must be a finite number > 0, checked before any timer is
-created, and starting a second auto-refresh while one is running
-throws — stop the first one, or `clear()` the store, first. Each
-tick is a `refreshIfStale()` call, so a fresh snapshot costs no
-fetch and no `stats()` change. The call returns `stop()`: idempotent,
-it cancels only its own timer (never one started by a later
-`startAutoRefresh()`), `clear()` stops the timer too, and a refresh
-already in flight when `stop()` runs still installs its snapshot
-when it settles:
+itself must be a finite number > 0 — fractional and very large
+finite values pass through to the interval implementation verbatim —
+and validation runs in a fixed order, all before any timer is
+created: `intervalMs` first, then `onError`, then
+`setIntervalImpl`, and only then the already-running check, so a
+malformed option reports its own error even while a timer is
+running, and a rejected start leaves the store startable. An
+explicit `undefined` field is exactly an absent one; `null` is not —
+it fails the function check — and a `null` options object itself
+throws a `TypeError` (after the `intervalMs` check, which runs
+first). Starting a second auto-refresh while one is running throws —
+stop the first one, or `clear()` the store, first; after either, a
+fresh `startAutoRefresh()` restarts cleanly with its own interval,
+and `stats()` keep counting across the restart. Each tick is a
+`refreshIfStale()` call, so a fresh snapshot costs no fetch and no
+`stats()` change. The call returns `stop()`: idempotent, it cancels
+only its own timer (never one started by a later
+`startAutoRefresh()`, including after `clear()`), `clear()` stops
+the timer too, and a refresh already in flight when `stop()` runs
+still installs its snapshot when it settles — `stop()` cancels
+future ticks only:
 
 | Field | Default | Validation and semantics |
 | --- | --- | --- |
-| `onError?: (err: Error) => void` | Unset | Must be a function when given. Called with the refresh error when a scheduled tick fails. Without it the failure is silently swallowed and the next tick retries as usual, so a JWKS outage degrades to staleness instead of crashing the process; an `onError` that itself throws is swallowed too — the timer never raises an uncaught exception. |
-| `setIntervalImpl?: JwksSetIntervalImpl` | The global `setInterval`, wrapped | Must be a function when given. `(callback, ms) => JwksAutoRefreshTimer`: the returned handle's `unref()` is called once at start when it is a function (so the timer never holds the process open on its own), and its `clear()` — which must be safe to call more than once — runs when `stop()` or `clear()` stops the timer. Inject a stub in tests to fire ticks deterministically without waiting for real time. |
+| `onError?: (err: Error) => void` | Unset | Must be a function when given. Called with the refresh error when a scheduled tick fails. Without it the failure is silently swallowed and the next tick retries as usual, so a JWKS outage degrades to staleness instead of crashing the process; an `onError` that itself throws is swallowed too — the timer never raises an uncaught exception, and the next tick still retries. The error handed to `onError` is always an `Error`: a refresh that rejects with a non-Error value (a custom `fetchImpl` surface throwing a raw string, say) is contained as `new Error(String(value))` for `onError`, even though a direct `refresh()` call rejects with the raw value. A successful tick never calls `onError`. |
+| `setIntervalImpl?: JwksSetIntervalImpl` | The global `setInterval`, wrapped | Must be a function when given. `(callback, ms) => JwksAutoRefreshTimer`: the returned handle's `unref()` is called once at start when it is a function (so the timer never holds the process open on its own), and its `clear()` — which must be safe to call more than once — runs when `stop()` or `clear()` stops the timer. Inject a stub in tests to fire ticks deterministically without waiting for real time. A missing or non-function `unref` is skipped. If the implementation itself throws, or its handle's `unref()` throws, that error propagates out of `startAutoRefresh()` before the timer is stored — nothing is left running (a handle whose `unref()` threw is never cleared through the store), and a retry with a working implementation starts normally. |
 
 ## Memoize key resolver types
 
@@ -9378,7 +9390,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3647 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3666 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
