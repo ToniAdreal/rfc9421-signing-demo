@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3712 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3721 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -1463,7 +1463,9 @@ same signal through — a manual polling loop can be cancelled the same way —
 except that a signal already aborted when the call starts returns `false`
 without fetching instead of throwing, since no refresh was attempted.
 `startAutoRefresh()` ticks still take no signal and never pass one through:
-the timer itself has none.
+the timer itself has none. The full cancellation contract — check order,
+what each abort landing point interrupts, and a worked rotation timeline —
+is collected in "JWKS rotation under cancellation" below.
 
 Response body limit: `new JwksKeyStore(url, { maxBodyBytes: 1_048_576 })`
 caps the JWKS response body at 1 MiB by default (a positive integer in
@@ -4023,6 +4025,95 @@ future ticks only:
 | --- | --- | --- |
 | `onError?: (err: Error) => void` | Unset | Must be a function when given. Called with the refresh error when a scheduled tick fails. Without it the failure is silently swallowed and the next tick retries as usual, so a JWKS outage degrades to staleness instead of crashing the process; an `onError` that itself throws is swallowed too — the timer never raises an uncaught exception, and the next tick still retries. The error handed to `onError` is always an `Error`: a refresh that rejects with a non-Error value (a custom `fetchImpl` surface throwing a raw string, say) is contained as `new Error(String(value))` for `onError`, even though a direct `refresh()` call rejects with the raw value. A successful tick never calls `onError`. |
 | `setIntervalImpl?: JwksSetIntervalImpl` | The global `setInterval`, wrapped | Must be a function when given. `(callback, ms) => JwksAutoRefreshTimer`: the returned handle's `unref()` is called once at start when it is a function (so the timer never holds the process open on its own), and its `clear()` — which must be safe to call more than once — runs when `stop()` or `clear()` stops the timer. Inject a stub in tests to fire ticks deterministically without waiting for real time. A missing or non-function `unref` is skipped. If the implementation itself throws, or its handle's `unref()` throws, that error propagates out of `startAutoRefresh()` before the timer is stored — nothing is left running (a handle whose `unref()` threw is never cleared through the store), and a retry with a working implementation starts normally. |
+
+## JWKS rotation under cancellation
+
+Key rotation is the moment a verifier can least afford a torn
+state: the old key set must keep serving until the new one has
+fully arrived, and a cancelled rotation must leave the live set
+exactly as it was. `JwksKeyStore` treats caller cancellation as a
+first-class part of that contract. Every abort check sits *before*
+a state change — before the snapshot swap, before a `304` advances
+freshness, before the body is even read — so no interleaving of
+"abort fired" and "fetch returned" can install half a rotation,
+extend freshness on a response nobody accepted, or count a
+refresh that never happened. Cancellation is how a gateway shuts
+down cleanly or abandons a replaced endpoint without waiting out
+a hung fetch, and the store's answer is always the same shape:
+the previous snapshot keeps resolving, `lastRefreshedAt` does not
+move, and `stats()` tells the truth about what was attempted.
+
+The check order is fixed. Options are validated first (a
+non-object options value, or a `signal` that is not an
+`AbortSignal`, is a configuration `Error` before any fetch — and
+for `refreshIfStale()` before the freshness shortcut, so a broken
+options bag is reported even when no refresh was needed). Then
+the pre-aborted check runs, before the single-flight join: a
+signal already aborted when `refresh()` is called throws
+`JwksKeyStore: JWKS refresh aborted` at once without fetching,
+without joining a refresh already in flight, and without moving
+any counter — no refresh was attempted, so there is no failure to
+count. The same pre-aborted signal makes `refreshIfStale()`
+return `false` instead of throwing, for the same reason: a
+cancelled caller asked for no refresh, and `false` reports that
+none happened. Only then does a call join or start the one
+in-flight fetch.
+
+Where the abort lands decides what it interrupts, never what it
+corrupts:
+
+| Abort lands | `refresh()` outcome | Snapshot and freshness | `stats()` |
+| --- | --- | --- | --- |
+| Before the call (signal already aborted) | Throws the aborted error synchronously; no fetch, no join | Untouched | Nothing moves |
+| During the default fetch | The fetch is cancelled through the same controller the `fetchTimeoutMs` deadline uses (the caller's abort wins over the deadline); rejects with the aborted error | Untouched | `refreshFailures` +1 |
+| During a custom `fetchImpl` | The in-flight call runs to completion (it never receives the signal), then the abort is honoured before any state change; rejects with the aborted error | Untouched — including a slow `304`, which does not advance freshness | `refreshFailures` +1; `notModified` and `conditionalRefreshes` do not move |
+| During the body read | The read finishes, then the abort is honoured before the swap; rejects with the aborted error | Untouched | `refreshFailures` +1 |
+| Before a fetch failure surfaces | The aborted error wins over the wrapped fetch failure, and the retry policy never starts | Untouched | `refreshFailures` +1 |
+| During a retry backoff wait (including a `Retry-After` wait, and an abort landing inside the sleep itself) | The wait is cut short and no new attempt starts; rejects with the aborted error | Untouched | `refreshFailures` +1 |
+| On a joiner (a call sharing another caller's in-flight refresh) | The joiner's own signal is ignored and the shared outcome is delivered; a *pre-aborted* joiner never joins (see above) | Follows the shared refresh | Counts once, with the shared flight |
+| After the refresh settles | Nothing: the settled outcome and its counting stand | As the refresh left them | Unchanged; the spent signal refuses reuse as the pre-aborted case |
+
+Two honest limits bound the guarantee. A custom `fetchImpl`
+cannot be interrupted — only its *result* can be refused — so a
+hung custom fetch still holds the refresh (and every joiner)
+until it returns; give it its own timeout if that matters. And
+cancellation is per-flight, not per-caller: cancelling a shared
+fetch would cancel another caller's refresh, so the owner's
+signal governs and joiners share the outcome, including the
+aborted rejection, counted once however many callers shared it.
+`startAutoRefresh()` ticks take no signal at all — the timer has
+none — so scheduled rotation is cancelled by `stop()` or
+`clear()`, not by signal. The options bag itself is read by
+destructuring: an explicit `signal: undefined` is an absent
+signal, and unknown keys are ignored, so a misspelled key means
+*no* cancellation rather than an error — spell `signal` exactly.
+
+Worked example — a rotation cancelled mid-flight, then retried
+(injected clock, `ttlSec: 120`; the endpoint serves `ed-key-1`
+with `ETag: "v1"`, then hangs on the rotation fetch):
+
+```text
+t=1700000000  refresh()                       -> 200, ETag "v1"
+              size=1 keyIds=["ed-key-1"] lastRefreshedAt=1700000000
+              stats: refreshes=1 refreshFailures=0
+t=1700000500  isStale()                       -> true
+              refresh({ signal })             -> fetch sends If-None-Match: "v1", endpoint hangs
+              controller.abort()              -> refresh rejects "JwksKeyStore: JWKS refresh aborted"
+              size=1 keyIds=["ed-key-1"] lastRefreshedAt=1700000000 isStale=true
+              resolve("ed-key-1") -> key     resolve("ed-key-2") -> undefined
+              stats: refreshes=1 refreshFailures=1
+              refresh()                       -> 200, ETag "v2" (If-None-Match: "v1" sent again)
+              size=1 keyIds=["ed-key-2"] lastRefreshedAt=1700000500 isStale=false
+              stats: refreshes=2 refreshFailures=1 conditionalRefreshes=1
+```
+
+The aborted rotation installed nothing: the old key kept
+resolving throughout, freshness stayed at the seed instant (so
+the store honestly reported itself stale), and the remembered
+`ETag` survived, making the retry conditional again. The
+`JwksRefreshOptions` field table lives in "JWKS key store option
+types" above; the Quickstart's caller-cancellation paragraph
+walks the same contract from the caller's side.
 
 ## Memoize key resolver types
 
@@ -9577,7 +9668,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3712 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3721 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from
