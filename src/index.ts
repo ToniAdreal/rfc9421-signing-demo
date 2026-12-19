@@ -194,3 +194,20 @@ export type {
   VerifiedHandlerSignResponseOptions,
   VerifiedRequestHandler,
 } from "./nodeHttp.js";
+export {
+  createSigningClient,
+  isSigningClientError,
+  SIGNING_CLIENT_ERROR_CODES,
+  SigningClientError,
+} from "./signingClient.js";
+export type {
+  SigningClient,
+  SigningClientErrorCode,
+  SigningClientErrorOptions,
+  SigningClientOptions,
+  SigningClientSignOptions,
+  SigningClientVerifyOptions,
+  SigningRetryOptions,
+  SigningRetryPolicy,
+  SigningSleepImpl,
+} from "./signingClient.js";

@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3666 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3688 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -2685,6 +2685,120 @@ itself (its method, authority, headers), not the request's signature
 values. Without a request to bind to, keep using the request-side API
 (`signRequest` / `verifyRequest` with `RequestLike.request` set, or
 `fromNodeResponse` with `opts.request`).
+
+## Signing client SDK
+
+`createSigningClient` is the release-grade client surface over the
+low-level `signRequest` / `verifyRequestAsync` pair: one configured
+client carrying a key resolver, signing defaults, verification
+defaults, and a retry policy, with typed `SigningClientError`
+failures instead of string-matched messages.
+
+**Install (honest boundary):** this demo package is not published to
+the public npm registry. Build it from a checkout
+(`npm install && npm run build`, Node ≥ 20) and depend on the
+checkout or on an `npm pack` tarball. `npm run pack:check` verifies
+the tarball carries both entry points and no test/bench output.
+Both module systems resolve by package name: ESM
+`import { createSigningClient } from "@toniadreal/rfc9421-signing-demo"`
+and CJS `const { createSigningClient } = require("@toniadreal/rfc9421-signing-demo")`
+(the `exports` map routes `import` to `dist/src/`, `require` to
+`dist/cjs/src/`, and `types` to the ESM declarations; `main` /
+`module` mirror the CJS / ESM entries for older resolvers). The two
+entries are distinct module instances in one process, so pick one
+entry per process and use it consistently.
+
+```ts
+import {
+  createSigningClient,
+  generateEd25519KeyPair,
+  isSigningClientError,
+} from "@toniadreal/rfc9421-signing-demo";
+
+const { publicKey, privateKey } = generateEd25519KeyPair();
+
+const client = createSigningClient({
+  // Async keyid -> key lookup (a JWKS fetch, a Vault, a KMS).
+  // Return undefined for a definitively unknown keyid; throw only
+  // for infrastructure failures — those are the retryable ones.
+  keyResolver: async (keyId) => (keyId === "my-key" ? publicKey : undefined),
+  signingKey: privateKey,
+  signDefaults: { alg: "ed25519", keyId: "my-key" },
+  verifyDefaults: { requireNonce: true },
+  retry: { maxAttempts: 3, baseDelayMs: 100, maxDelayMs: 2000, jitterMs: 100 },
+});
+
+const signed = client.sign({
+  method: "POST",
+  url: "https://api.example.com/v1/payments",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ amount: 100 }),
+}, { autoNonce: true });
+
+try {
+  const result = await client.verifyOrThrow(signed);
+  // result.ok === true; result.keyId === "my-key"
+} catch (e) {
+  if (isSigningClientError(e)) {
+    // e.code is stable: a verdict code (SIGNATURE_MISMATCH, EXPIRED,
+    // NONCE_REPLAY, ...) or a client code (KEY_RESOLVER_UNAVAILABLE,
+    // KEY_RESOLVER_TIMEOUT, SIGNING_CONFIGURATION_ERROR,
+    // CLIENT_CONFIGURATION_ERROR). e.attempts counts resolver tries.
+  }
+  throw e;
+}
+```
+
+`client.verify(req, opts?)` returns the `VerifyResult` verdict for
+every cryptographic or policy outcome and throws only for
+non-verdict failures; `client.verifyOrThrow` is its throwing twin.
+`client.sign(req, opts?)` is synchronous. Per-call options merge
+over the client defaults field by field, and an explicit
+`undefined` never clobbers a configured default. Verification
+options exclude the key-selection trio (`key`, `candidateKeys`,
+`singleKeyFallback`): the client always resolves through its own
+`keyResolver`, so callers who need those shapes use
+`verifyRequestAsync` directly.
+
+### Retry semantics
+
+Retries exist for exactly one failure class: transient
+key-resolution infrastructure failures. The split is drawn at the
+resolver boundary:
+
+| Resolver outcome | Client behaviour |
+| --- | --- |
+| Throws / rejects (JWKS fetch failure, KMS outage) | Retried with exponential backoff + jitter up to `retry.maxAttempts` total attempts; exhaustion throws `KEY_RESOLVER_UNAVAILABLE` with the last error as `cause` |
+| Exceeds `retry.resolverTimeoutMs` (when set > 0) | Same retry path; exhaustion on deadlines throws `KEY_RESOLVER_TIMEOUT` |
+| Returns `undefined` (unknown `keyid`) | Definitive answer: `KEY_RESOLUTION_FAILED` verdict, zero retries |
+| Returns a non-`KeyObject` | Contained `VERIFICATION_ERROR` verdict, zero retries |
+| Returns a key, signature verdict fails (`SIGNATURE_MISMATCH`, `EXPIRED`, `NONCE_REPLAY`, …) | Verdict returned/thrown as-is, zero retries — re-verifying cannot change a cryptographic answer |
+
+The wait before retry `n` (1-based) is
+`min(maxDelayMs, baseDelayMs * 2^(n-1)) + floor(randomImpl() * jitterMs)`
+(defaults: 3 attempts, 100 ms base, 2000 ms cap, 100 ms jitter, no
+per-attempt deadline). `retry.sleepImpl` and `retry.randomImpl` are
+injectable so tests can pin the exact backoff sequence; a
+`sleepImpl` that throws stops retries as
+`KEY_RESOLVER_UNAVAILABLE`. Signing never retries: it is local
+cryptography, so a signing failure is a configuration error
+(`SIGNING_CONFIGURATION_ERROR`) and surfaces immediately.
+
+### Client error codes
+
+`SigningClientError.code` reuses the verdict codes from
+[Error codes](#error-codes) verbatim — a code learned from
+`verifyRequest` means the same thing here — plus four client-level
+codes for failures that are not verdicts. The full stable list is
+exported as `SIGNING_CLIENT_ERROR_CODES`.
+
+| `code` | meaning |
+|--------|---------|
+| any `VerifyFailureCode` | the verdict `verifyOrThrow` converted to a throw; the full result rides along as `.verifyResult` |
+| `KEY_RESOLVER_UNAVAILABLE` | the resolver threw on every attempt (or the injected sleep threw); `.cause` is the last error, `.attempts` the attempt count |
+| `KEY_RESOLVER_TIMEOUT` | every attempt hit `retry.resolverTimeoutMs` |
+| `SIGNING_CONFIGURATION_ERROR` | `sign` failed inside `signRequest` (bad key/alg pairing, malformed options); `.cause` is the original error |
+| `CLIENT_CONFIGURATION_ERROR` | the client or call is misconfigured (invalid retry policy, missing signing key/alg, verify on a sign-only client, invalid merged verify options) |
 
 ## What it implements
 
@@ -9390,7 +9504,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3666 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3688 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

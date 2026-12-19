@@ -20,22 +20,24 @@
     "zero-dependency"
   ],
   "license": "MIT",
-  "main": "dist/src/index.js",
+  "main": "dist/cjs/src/index.js",
   "exports": {
     ".": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js",
+      "require": "./dist/cjs/src/index.js",
       "default": "./dist/src/index.js"
     }
   },
   "name": "@toniadreal/rfc9421-signing-demo",
   "scripts": {
     "bench": "npm run build && node dist/bench/bench.js",
-    "build": "tsc",
+    "build": "tsc && node scripts/build-cjs.mjs",
     "demo": "npm run build && node dist/src/demo.js",
     "clean": "rm -rf dist",
     "test": "npm run build && node --test dist/test/*.test.js",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "pack:check": "node scripts/check-pack.mjs"
   },
   "type": "module",
   "types": "dist/src/index.d.ts",
@@ -48,6 +50,8 @@
     "url": "git+https://github.com/ToniAdreal/rfc9421-signing-demo.git"
   },
   "files": [
-    "dist"
-  ]
+    "dist/src",
+    "dist/cjs"
+  ],
+  "module": "dist/src/index.js"
 }
