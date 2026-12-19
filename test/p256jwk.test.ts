@@ -126,10 +126,12 @@ test("importPublicKeyJwkP256 rejects cryptographically invalid coordinates", () 
   const { publicKey } = generateP256KeyPair();
   const good = exportPublicKeyJwkP256(publicKey);
 
-  // Right shape, wrong-length x: passes our shape checks, node:crypto refuses.
+  // Wrong-length x: refused by name at the fixed-width check
+  // (RFC 7518 §6.2 coordinates are 32-byte octet sequences), before
+  // node:crypto is consulted.
   assert.throws(
     () => importPublicKeyJwkP256({ ...good, x: "AAAA" }),
-    /node:crypto rejected the JWK/,
+    /"x" must decode to exactly 32 bytes for P-256/,
   );
   // 32 bytes of zeroes is not a valid curve point.
   assert.throws(

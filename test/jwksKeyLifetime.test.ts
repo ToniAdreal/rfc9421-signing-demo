@@ -65,6 +65,26 @@ const hmacSecret = secretKey(generateHmacSecret());
 const hmacJwk = { ...exportSymmetricKeyJwk(hmacSecret), kid: "hmac-key-1" };
 
 /**
+ * Assert two KeyObjects carry the same key material. Compares the
+ * exported JWK, not the KeyObject itself: `deepStrictEqual` on
+ * KeyObjects is Node-version-sensitive (Node 22 and Node 24 differ
+ * in which internal symbols an imported key carries), while the
+ * guarantee under test is material equality.
+ */
+function assertSameKeyMaterial(
+  actual: KeyObject | undefined,
+  expected: KeyObject,
+): void {
+  assert.ok(actual !== undefined, "expected a resolved key");
+  assert.equal(actual.type, expected.type);
+  assert.equal(actual.asymmetricKeyType, expected.asymmetricKeyType);
+  assert.deepEqual(
+    exportPublicKeyJwk(actual),
+    exportPublicKeyJwk(expected),
+  );
+}
+
+/**
  * Refresh `goodDoc` into a fresh store, then assert that refreshing
  * `badDoc` rejects with a message matching `pattern` and leaves size,
  * lastRefreshedAt, the resolved key and the refresh-failure counter's
@@ -85,7 +105,7 @@ async function assertBadRefreshLeavesSnapshot(
   const sizeBefore = store.size;
   const refreshedAtBefore = store.lastRefreshedAt;
   assert.ok(refreshedAtBefore !== null);
-  assert.deepEqual(store.resolve(kid), expectedKey);
+  assertSameKeyMaterial(store.resolve(kid), expectedKey);
   // A store cannot swap its fetchImpl, so seed a second store with
   // the good snapshot via restoreSnapshot, then refresh it with the
   // bad document: the failure must leave the restored snapshot intact.
@@ -94,10 +114,14 @@ async function assertBadRefreshLeavesSnapshot(
     now: () => NOW,
   });
   badStore.restoreSnapshot(store.exportSnapshot());
+  const resolvedBefore = badStore.resolve(kid);
   await assert.rejects(badStore.refresh(), pattern);
   assert.equal(badStore.size, sizeBefore);
   assert.equal(badStore.lastRefreshedAt, refreshedAtBefore);
-  assert.deepEqual(badStore.resolve(kid), expectedKey);
+  // Untouched means the very same KeyObject instance survives the
+  // failed refresh, still carrying the expected key material.
+  assert.strictEqual(badStore.resolve(kid), resolvedBefore);
+  assertSameKeyMaterial(badStore.resolve(kid), expectedKey);
   assert.equal(badStore.stats().refreshFailures, 1);
 }
 

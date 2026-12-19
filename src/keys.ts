@@ -9,6 +9,61 @@ import {
 } from "node:crypto";
 import type { SignAlg } from "./sign.js";
 
+/**
+ * Re-encode a base64url JWK member at its fixed octet length.
+ * RFC 7518 §6.2/§6.3 define EC coordinates and private scalars (and
+ * RFC 8037 the Ed25519 `x`/`d`) as fixed-size octet sequences, but
+ * node:crypto's JWK export is not length-stable across Node
+ * versions: the same P-256 scalar whose fixed-width form starts
+ * with 0x00 re-exports as 31 bytes on one version and 32 on
+ * another. Left-pad with zero octets so the exported
+ * JWK is the canonical fixed-width form on every Node version; a
+ * member longer than the fixed width is a shape node:crypto should
+ * never produce and is refused by the caller's shape check.
+ */
+function fixedWidthBase64url(
+  value: string,
+  byteLength: number,
+  fnName: string,
+  member: string,
+): string {
+  const bytes = Buffer.from(value, "base64url");
+  if (bytes.length > byteLength)
+    throw new Error(
+      `${fnName}: node:crypto returned an unexpected JWK shape: ` +
+        `"${member}" decoded to ${bytes.length} bytes, over the ` +
+        `${byteLength}-byte fixed width`,
+    );
+  if (bytes.length === byteLength) return value;
+  const padded = Buffer.alloc(byteLength);
+  bytes.copy(padded, byteLength - bytes.length);
+  return padded.toString("base64url");
+}
+
+/**
+ * Import-side twin of {@link fixedWidthBase64url}: refuse a JWK
+ * member that does not decode to exactly its fixed octet width.
+ * node:crypto accepts some short encodings (a 31-byte P-256 scalar
+ * imports on Node 22) and re-exports them at a version-dependent
+ * width, so acceptance would be Node-version-dependent; the RFC
+ * 7518 fixed-width form is the only canonical encoding, and a
+ * short or overlong member is malformed input, refused by name.
+ */
+function assertJwkFixedWidth(
+  value: string,
+  byteLength: number,
+  member: string,
+  crvLabel: string,
+  fail: (why: string) => never,
+): void {
+  const bytes = Buffer.from(value, "base64url");
+  if (bytes.length !== byteLength)
+    fail(
+      `"${member}" must decode to exactly ${byteLength} bytes for ` +
+        `${crvLabel} (a fixed-width octet sequence), got ${bytes.length} bytes`,
+    );
+}
+
 /** Generate a fresh ed25519 key pair for signing / verification. */
 export function generateEd25519KeyPair(): {
   publicKey: KeyObject;
@@ -618,7 +673,11 @@ export function exportPublicKeyJwk(
       "exportPublicKeyJwk: node:crypto returned an unexpected JWK shape " +
         `for an ed25519 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  const jwk: Ed25519PublicJwk = { kty: "OKP", crv: "Ed25519", x: raw["x"] };
+  const jwk: Ed25519PublicJwk = {
+    kty: "OKP",
+    crv: "Ed25519",
+    x: fixedWidthBase64url(raw["x"], 32, "exportPublicKeyJwk", "x"),
+  };
   if (includeUsageFrom(opts, "exportPublicKeyJwk")) {
     jwk.use = "sig";
     jwk.key_ops = ["verify"];
@@ -701,7 +760,12 @@ export function exportPrivateKeyJwk(key: KeyObject): Ed25519PrivateJwk {
       "exportPrivateKeyJwk: node:crypto returned an unexpected JWK shape " +
         `for an ed25519 private key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  return { kty: "OKP", crv: "Ed25519", x: raw["x"], d: raw["d"] };
+  return {
+    kty: "OKP",
+    crv: "Ed25519",
+    x: fixedWidthBase64url(raw["x"], 32, "exportPrivateKeyJwk", "x"),
+    d: fixedWidthBase64url(raw["d"], 32, "exportPrivateKeyJwk", "d"),
+  };
 }
 
 
@@ -787,6 +851,7 @@ export function importPublicKeyJwk(jwk: unknown): KeyObject {
     throw new Error(
       `importPublicKeyJwk: invalid JWK: missing or empty "x" (the base64url public key parameter)`,
     );
+  assertJwkFixedWidth(x, 32, "x", "Ed25519", fail);
   try {
     return createPublicKey({
       key: { kty: "OKP", crv: "Ed25519", x },
@@ -883,7 +948,12 @@ export function exportPublicKeyJwkP256(
       "exportPublicKeyJwkP256: node:crypto returned an unexpected JWK shape " +
         `for a P-256 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  const jwk: P256PublicJwk = { kty: "EC", crv: "P-256", x: raw["x"], y: raw["y"] };
+  const jwk: P256PublicJwk = {
+    kty: "EC",
+    crv: "P-256",
+    x: fixedWidthBase64url(raw["x"], 32, "exportPublicKeyJwkP256", "x"),
+    y: fixedWidthBase64url(raw["y"], 32, "exportPublicKeyJwkP256", "y"),
+  };
   if (includeUsageFrom(opts, "exportPublicKeyJwkP256")) {
     jwk.use = "sig";
     jwk.key_ops = ["verify"];
@@ -966,9 +1036,9 @@ export function exportPrivateKeyJwkP256(key: KeyObject): P256PrivateJwk {
   return {
     kty: "EC",
     crv: "P-256",
-    x: raw["x"],
-    y: raw["y"],
-    d: raw["d"],
+    x: fixedWidthBase64url(raw["x"], 32, "exportPrivateKeyJwkP256", "x"),
+    y: fixedWidthBase64url(raw["y"], 32, "exportPrivateKeyJwkP256", "y"),
+    d: fixedWidthBase64url(raw["d"], 32, "exportPrivateKeyJwkP256", "d"),
   };
 }
 
@@ -1018,6 +1088,8 @@ export function importPublicKeyJwkP256(jwk: unknown): KeyObject {
     throw new Error(
       `importPublicKeyJwkP256: invalid JWK: missing or empty "y" (the base64url y-coordinate)`,
     );
+  assertJwkFixedWidth(x, 32, "x", "P-256", fail);
+  assertJwkFixedWidth(y, 32, "y", "P-256", fail);
   try {
     return createPublicKey({
       key: { kty: "EC", crv: "P-256", x, y },
@@ -1114,7 +1186,12 @@ export function exportPublicKeyJwkP384(
       "exportPublicKeyJwkP384: node:crypto returned an unexpected JWK shape " +
         `for a P-384 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  const jwk: P384PublicJwk = { kty: "EC", crv: "P-384", x: raw["x"], y: raw["y"] };
+  const jwk: P384PublicJwk = {
+    kty: "EC",
+    crv: "P-384",
+    x: fixedWidthBase64url(raw["x"], 48, "exportPublicKeyJwkP384", "x"),
+    y: fixedWidthBase64url(raw["y"], 48, "exportPublicKeyJwkP384", "y"),
+  };
   if (includeUsageFrom(opts, "exportPublicKeyJwkP384")) {
     jwk.use = "sig";
     jwk.key_ops = ["verify"];
@@ -1197,9 +1274,9 @@ export function exportPrivateKeyJwkP384(key: KeyObject): P384PrivateJwk {
   return {
     kty: "EC",
     crv: "P-384",
-    x: raw["x"],
-    y: raw["y"],
-    d: raw["d"],
+    x: fixedWidthBase64url(raw["x"], 48, "exportPrivateKeyJwkP384", "x"),
+    y: fixedWidthBase64url(raw["y"], 48, "exportPrivateKeyJwkP384", "y"),
+    d: fixedWidthBase64url(raw["d"], 48, "exportPrivateKeyJwkP384", "d"),
   };
 }
 
@@ -1251,6 +1328,8 @@ export function importPublicKeyJwkP384(jwk: unknown): KeyObject {
     throw new Error(
       `importPublicKeyJwkP384: invalid JWK: missing or empty "y" (the base64url y-coordinate)`,
     );
+  assertJwkFixedWidth(x, 48, "x", "P-384", fail);
+  assertJwkFixedWidth(y, 48, "y", "P-384", fail);
   try {
     return createPublicKey({
       key: { kty: "EC", crv: "P-384", x, y },
@@ -1347,7 +1426,12 @@ export function exportPublicKeyJwkP521(
       "exportPublicKeyJwkP521: node:crypto returned an unexpected JWK shape " +
         `for a P-521 public key: ${JSON.stringify(Object.keys(raw))}`,
     );
-  const jwk: P521PublicJwk = { kty: "EC", crv: "P-521", x: raw["x"], y: raw["y"] };
+  const jwk: P521PublicJwk = {
+    kty: "EC",
+    crv: "P-521",
+    x: fixedWidthBase64url(raw["x"], 66, "exportPublicKeyJwkP521", "x"),
+    y: fixedWidthBase64url(raw["y"], 66, "exportPublicKeyJwkP521", "y"),
+  };
   if (includeUsageFrom(opts, "exportPublicKeyJwkP521")) {
     jwk.use = "sig";
     jwk.key_ops = ["verify"];
@@ -1430,9 +1514,9 @@ export function exportPrivateKeyJwkP521(key: KeyObject): P521PrivateJwk {
   return {
     kty: "EC",
     crv: "P-521",
-    x: raw["x"],
-    y: raw["y"],
-    d: raw["d"],
+    x: fixedWidthBase64url(raw["x"], 66, "exportPrivateKeyJwkP521", "x"),
+    y: fixedWidthBase64url(raw["y"], 66, "exportPrivateKeyJwkP521", "y"),
+    d: fixedWidthBase64url(raw["d"], 66, "exportPrivateKeyJwkP521", "d"),
   };
 }
 
@@ -1485,6 +1569,8 @@ export function importPublicKeyJwkP521(jwk: unknown): KeyObject {
     throw new Error(
       `importPublicKeyJwkP521: invalid JWK: missing or empty "y" (the base64url y-coordinate)`,
     );
+  assertJwkFixedWidth(x, 66, "x", "P-521", fail);
+  assertJwkFixedWidth(y, 66, "y", "P-521", fail);
   try {
     return createPublicKey({
       key: { kty: "EC", crv: "P-521", x, y },
@@ -2345,7 +2431,11 @@ export function importPrivateKeyJwk(jwk: unknown): KeyObject {
     if (!("crv" in o)) fail(`missing "crv" parameter`);
     if (o["crv"] !== "Ed25519")
       fail(`expected crv "Ed25519", got ${JSON.stringify(o["crv"])}`);
-    nodeJwk = { kty: "OKP", crv: "Ed25519", x: member("x"), d: member("d") };
+    const okpX = member("x");
+    const okpD = member("d");
+    assertJwkFixedWidth(okpX, 32, "x", "Ed25519", fail);
+    assertJwkFixedWidth(okpD, 32, "d", "Ed25519", fail);
+    nodeJwk = { kty: "OKP", crv: "Ed25519", x: okpX, d: okpD };
   } else if (kty === "EC") {
     if (!("crv" in o)) fail(`missing "crv" parameter`);
     const crv = o["crv"];
@@ -2353,12 +2443,19 @@ export function importPrivateKeyJwk(jwk: unknown): KeyObject {
       fail(
         `unsupported crv ${JSON.stringify(crv)} (supported: "P-256", "P-384", "P-521")`,
       );
+    const ecWidth = crv === "P-256" ? 32 : crv === "P-384" ? 48 : 66;
+    const ecX = member("x");
+    const ecY = member("y");
+    const ecD = member("d");
+    assertJwkFixedWidth(ecX, ecWidth, "x", crv as string, fail);
+    assertJwkFixedWidth(ecY, ecWidth, "y", crv as string, fail);
+    assertJwkFixedWidth(ecD, ecWidth, "d", crv as string, fail);
     nodeJwk = {
       kty: "EC",
       crv: crv as string,
-      x: member("x"),
-      y: member("y"),
-      d: member("d"),
+      x: ecX,
+      y: ecY,
+      d: ecD,
     };
   } else if (kty === "RSA") {
     // The full CRT set is required: node:crypto refuses an RSA

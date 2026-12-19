@@ -219,10 +219,11 @@ test("JwksKeyStore snapshot: unknown kty and unsupported curve are rejected", as
         URL,
       ),
     // Since #543 the EC branch dispatches by crv: a crv "P-384" entry now
-    // reaches the P-384 importer (which rejects the P-256 coordinates at
-    // the crypto layer), rather than the P-256 importer's crv-mismatch
-    // error.
-    /importPublicKeyJwkP384: node:crypto rejected the JWK/,
+    // reaches the P-384 importer, which rejects the 32-byte P-256
+    // coordinates at its fixed-width check (P-384 coordinates are
+    // 48-byte octet sequences), rather than the P-256 importer's
+    // crv-mismatch error.
+    /importPublicKeyJwkP384: invalid JWK: "x" must decode to exactly 48 bytes for P-384/,
   );
 });
 

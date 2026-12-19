@@ -1606,7 +1606,15 @@ export function createVerifiedHandler(
       if (settled) return;
       settled = true;
       cleanup();
-      res.writeHead(status, { "content-type": "application/json" });
+      // The 413 path destroys the socket after flushing; say so on
+      // the wire. Without `connection: close` a keep-alive client
+      // can return the socket to its pool at response end and race
+      // the FIN, reusing a dead socket for the next request
+      // (ECONNRESET "socket hang up" on Node 20).
+      res.writeHead(status, {
+        "content-type": "application/json",
+        ...(destroyAfterFlush ? { connection: "close" } : {}),
+      });
       const body = JSON.stringify({ error, code });
       if (destroyAfterFlush) {
         // The 413 path: the peer may still be uploading, so close the
@@ -1869,7 +1877,15 @@ export function createVerifiedHandlerAsync(
       if (settled) return;
       settled = true;
       cleanup();
-      res.writeHead(status, { "content-type": "application/json" });
+      // The 413 path destroys the socket after flushing; say so on
+      // the wire. Without `connection: close` a keep-alive client
+      // can return the socket to its pool at response end and race
+      // the FIN, reusing a dead socket for the next request
+      // (ECONNRESET "socket hang up" on Node 20).
+      res.writeHead(status, {
+        "content-type": "application/json",
+        ...(destroyAfterFlush ? { connection: "close" } : {}),
+      });
       const body = JSON.stringify({ error, code });
       if (destroyAfterFlush) {
         // The 413 path: the peer may still be uploading, so close the
