@@ -15,7 +15,7 @@ Requires Node.js ≥ 20.
 ```bash
 npm install
 npm run build
-npm test   # 3688 tests, all local, no external network (JWKS tests use a loopback-only server)
+npm test   # 3712 tests, all local, no external network (JWKS tests use a loopback-only server)
 ```
 
 Or run the bundled demo — one command generates a fresh ed25519 key
@@ -4104,12 +4104,13 @@ collects the resolver contract itself — what it is called with,
 what each return shape means, and how each failure is contained —
 in one place. The synchronous twin is the `keyResolver` field of
 `VerifyOptions`, `(keyId: string) => KeyObject | undefined`: it
-shares the unknown-`keyid` and throwing-resolver verdicts below,
-while the explicit non-`KeyObject` shape containment is the
-async path's own guard (the sync path applies no shape test, so
-a plainly wrong sync return reaches the cryptographic layer and
-throws there). Everything below is the async form, where the
-lookup may take time.
+shares every verdict below, including the non-`KeyObject`
+containment — both paths test the resolver's return with the
+same `instanceof KeyObject` check and contain a bad value as
+`VERIFICATION_ERROR` instead of letting it reach the
+cryptographic layer (see [Fail-closed key
+resolution](#fail-closed-key-resolution) below). Everything
+below is the async form, where the lookup may take time.
 
 ```ts
 export type AsyncKeyResolver = (
@@ -4124,7 +4125,7 @@ export type AsyncKeyResolver = (
 | Returns a `Promise<KeyObject>` | Awaited, then treated exactly as the synchronous return above. The library sets no timeout on the resolver: a slow lookup stalls the verification that awaits it, so bound the latency in the resolver's own layer (a timeout on its fetch / Vault / KMS call) and never perform an unbounded network fetch inside verification. |
 | Returns or resolves `undefined` | The `keyid` is unknown to the resolver: `KEY_RESOLUTION_FAILED` with reason `` keyid "<keyid>" could not be resolved to a key ``. There is never a silent fallback to another key — a retired `keyid` fails closed exactly like a never-served one. The one opt-in exception is `singleKeyFallback`: for a keyid-less signature only, a `JwksKeyStore` holding exactly one key supplies that key, and the pairing is identity-checked (`keyResolver` must be exactly that store's `resolve`, or the call throws a configuration `Error`); a signature that does carry a `keyid` never takes the fallback. |
 | Throws, or the promise rejects | Contained to `VERIFICATION_ERROR` with the fixed reason `key resolver threw an error`. A synchronous throw and an asynchronous rejection are indistinguishable in the verdict, and the resolver's own error is never copied into the result — no message, no stack, no backend URL — so a keystore outage cannot leak its internals into a verification verdict or an audit log built from one. At runtime a non-function value in the single-label `keyResolver` slot lands here too (the attempted call throws inside the containment); the per-label `keyResolvers` map is stricter and validates every entry as a function up front, throwing a configuration `Error` naming the label. |
-| Resolves to a value that is not a `KeyObject` | Contained to `VERIFICATION_ERROR` with reason `` key resolver returned a non-KeyObject value for keyid "<keyid>" ``; the offending value is never copied into the result. The shape test is the same duck test `candidateKeys` validation applies: an object whose `type` is `"secret"`, `"private"`, or `"public"`. A string, a number, `null`, an array, a plain object, or a bogus `type` all fail it and take the contained verdict. One honest boundary: an object that merely mimics the shape (`{ type: "public" }`) passes the duck test and is then rejected by the cryptographic layer, which throws `algMatchesKeyShape: expected a KeyObject, got object` instead of returning a verdict — the shape test is a containment guard for plainly wrong values, not a proof of key validity, so a resolver must return real `KeyObject`s from `node:crypto` (or from this library's key helpers), never lookalikes. |
+| Resolves to a value that is not a `KeyObject` | Contained to `VERIFICATION_ERROR` with reason `` key resolver returned a non-KeyObject value for keyid "<keyid>" ``; the offending value is never copied into the result. The test is `instanceof KeyObject` against the `node:crypto` class — the same test `candidateKeys` validation applies — not a duck-typed shape check: a string, a number, `null`, an array, a plain object, and a shape lookalike such as `{ type: "public" }` all fail it and take the contained verdict, so no resolver return value can reach the cryptographic layer and surface as a bare `Error`. The synchronous `keyResolver` contains the same values the same way (see [Fail-closed key resolution](#fail-closed-key-resolution)). Containment is not a proof of key validity: a real `KeyObject` of the wrong kind still returns `ALG_NOT_ALLOWED`, and configuration-grade key refusals (a sub-floor HMAC secret) still throw. |
 
 The rules around the table:
 
@@ -4191,6 +4192,78 @@ const down = await verifyRequestAsync(signed, {
 });
 // down: { ok: false, code: "VERIFICATION_ERROR",
 //         reason: "key resolver threw an error", ... }  // "SECRET123" appears nowhere
+```
+
+## Fail-closed key resolution
+
+A `keyResolver` is a caller-injected surface: in a gateway it is
+typically a `Map` lookup, a JWKS store's `resolve`, or a Vault /
+KMS client — code whose return values the verifier does not
+control. Fail-closed key resolution is the rule that bad input
+from that surface can never change the *kind* of outcome a
+verification produces: a resolver that misbehaves yields a
+verdict, never an exception escaping the verification entry
+points, and never a leak of the resolver's own error or return
+value into the result. The containment is identical on the
+synchronous and asynchronous paths, so sync/async parity holds
+at key resolution too, not just in the gates around it.
+
+| Resolver outcome | Sync `verifyRequest` | Async `verifyRequestAsync` |
+| --- | --- | --- |
+| Returns a real `KeyObject` | Verified like a static `key` (`SIGNATURE_MISMATCH` for the wrong key, `ALG_NOT_ALLOWED` for a kind incompatible with the wire `alg`) | Same |
+| Returns `undefined` | `KEY_RESOLUTION_FAILED` | Same |
+| Throws | `VERIFICATION_ERROR`, reason `key resolver threw an error` | Same (a rejection is indistinguishable) |
+| Returns a non-`KeyObject` (string, number, `null`, array, plain object, `{ type: "public" }` lookalike) | `VERIFICATION_ERROR`, reason `key resolver returned a non-KeyObject value for keyid "<keyid>"` | Same |
+
+The rules that make the table hold:
+
+- **The key test is `instanceof`, not duck typing.** The
+  resolver's return is tested with `instanceof KeyObject`
+  against the `node:crypto` class. A shape lookalike such as
+  `{ type: "public" }` carries the right `type` string but no
+  key material; under a duck test it would pass containment and
+  throw out of the cryptographic layer as a bare `Error`
+  instead of returning a verdict. Under `instanceof` it takes
+  the contained verdict like every other non-key value.
+- **The offending value is never copied.** The verdict names
+  the `keyid` only — no serialization of the returned value, no
+  resolver error message or stack — so a keystore outage or a
+  misbehaving lookup cannot leak backend internals into a
+  verification result or an audit log built from one.
+- **Containment stops at the resolver boundary.** Bad input
+  the *caller* configures directly keeps its configuration-error
+  behaviour: a non-`KeyObject` entry in `candidateKeys` (which
+  is validated with the same `instanceof` test) throws
+  ``verifyRequest: `candidateKeys[<i>]` must be a KeyObject``,
+  a `null` static `key` throws, and a real but misconfigured
+  resolved key (a sub-floor HMAC secret) throws exactly as a
+  static one does. The division is deliberate: what the
+  resolver *returns* is runtime data and becomes a verdict;
+  what the caller *passes in* is a programming error and
+  throws.
+- **Per-label isolation.** Under `verifyAllLabels`, one
+  label's resolver returning a non-`KeyObject` produces
+  `VERIFICATION_ERROR` for that label only; the other labels
+  verify normally, so a single broken keystore entry cannot
+  fail a multi-party signature wholesale.
+
+A worked example — a keystore bug returns a deserialized stub
+instead of a key, and the verification still returns a clean
+verdict:
+
+```ts
+const stub = verifyRequest(signed, {
+  keyResolver: () => ({ type: "public" }), // a deserialized stub, not a key
+  now: CREATED,
+});
+// stub: { ok: false, code: "VERIFICATION_ERROR",
+//         reason: 'key resolver returned a non-KeyObject value for keyid "merchant-key-1"', ... }
+
+const healthy = verifyRequest(signed, {
+  keyResolver: (keyId) => store.get(keyId),
+  now: CREATED,
+});
+// healthy: { ok: true, ... }  // the same request, a real key
 ```
 
 ## JWKS signed snapshot option types
@@ -9504,7 +9577,7 @@ try {
 
 ## Reproducibility
 
-`npm test` runs 3688 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
+`npm test` runs 3712 tests including the RFC 9421 Appendix B.2.1, B.2.2, B.2.3, B.2.4, B.2.5 and B.2.6 independent interop vectors (all six verify end-to-end;
 every vector's base also matches byte-for-byte — see Interoperability), a golden signature-base vector and a golden
 `Content-Digest` vector (the latter cross-checked against `openssl`).
 No external network access (the JWKS tests serve their key documents from

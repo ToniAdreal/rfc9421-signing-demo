@@ -3,9 +3,9 @@ import {
   createHash,
   createHmac,
   createVerify,
+  KeyObject,
   timingSafeEqual,
   verify as edVerify,
-  type KeyObject,
 } from "node:crypto";
 import {
   assertObjectParam,
@@ -829,13 +829,8 @@ function assertCandidateKeys(keys: KeyObject[] | undefined): void {
       "verifyRequest: `candidateKeys` must be a non-empty array of KeyObjects",
     );
   for (let i = 0; i < keys.length; i++) {
-    const entry = keys[i] as { type?: unknown } | null | undefined;
-    const kind = entry?.type;
-    if (
-      typeof entry !== "object" ||
-      entry === null ||
-      (kind !== "secret" && kind !== "private" && kind !== "public")
-    )
+    const entry = keys[i] as KeyObject | null | undefined;
+    if (!isKeyObject(entry))
       throw new Error(
         `verifyRequest: \`candidateKeys[${i}]\` must be a KeyObject, got ${
           entry === null
@@ -1720,7 +1715,33 @@ export function verifyRequest(
     } else {
       let resolved: KeyObject | undefined;
       try {
-        resolved = opts.keyResolver(claimedKeyId);
+        const value: unknown = opts.keyResolver(claimedKeyId);
+        if (value === undefined) {
+          resolved = undefined;
+        } else if (!isKeyObject(value)) {
+          // A resolver is a caller-injected surface: a return value
+          // that is not a KeyObject is contained exactly like a
+          // resolver throw — a VERIFICATION_ERROR verdict naming the
+          // keyid, never copying the offending value — instead of
+          // reaching the crypto layer and surfacing as a bare Error.
+          // Same containment as the async path (backlog #1811).
+          return {
+            ok: false,
+            code: "VERIFICATION_ERROR",
+            reason: `key resolver returned a non-KeyObject value for keyid "${claimedKeyId}"`,
+            label,
+            keyId: claimedKeyId,
+            alg: parsed.params.alg,
+            nonce: parsed.params.nonce,
+            tag: parsed.params.tag,
+            signatureAgent: agent.value,
+            created: parsed.params.created,
+            expires: parsed.params.expires,
+            coveredComponents: [...parsed.componentIds],
+          };
+        } else {
+          resolved = value;
+        }
       } catch (e) {
         return {
           ok: false,
@@ -2696,18 +2717,21 @@ export function verifyRequestOrThrow(
 }
 
 /**
- * Is `value` a `KeyObject`? The same shape predicate
- * `assertCandidateKeys` applies to rotation entries (an object whose
- * `type` is `"secret"`, `"private"`, or `"public"`): a resolver that
- * returns anything else — a string, a number, a plain object — has
- * not resolved a key, so the async path contains it as
- * `VERIFICATION_ERROR` instead of letting it reach the crypto layer
- * (where it would surface as a bare `TypeError`).
+ * Is `value` a `KeyObject`? An `instanceof` test against the
+ * `node:crypto` class, not a duck-typed shape check: a lookalike
+ * such as `{ type: "public" }` carries the right `type` string but
+ * none of the key material, so a shape predicate would wave it
+ * through to the crypto layer, where it surfaces as a bare `Error`
+ * from `algMatchesKeyShape` instead of a verdict. A resolver that
+ * returns anything that is not a real `KeyObject` — a string, a
+ * number, a plain object, a lookalike — has not resolved a key, so
+ * both resolver paths contain it as `VERIFICATION_ERROR`, and
+ * `assertCandidateKeys` applies the same test to rotation entries
+ * (where the failure is a caller configuration error instead).
+ * (Backlog #1811.)
  */
 function isKeyObject(value: unknown): value is KeyObject {
-  if (typeof value !== "object" || value === null) return false;
-  const kind = (value as { type?: unknown }).type;
-  return kind === "secret" || kind === "private" || kind === "public";
+  return value instanceof KeyObject;
 }
 
 /**
@@ -3078,10 +3102,10 @@ export async function verifyRequestAsync(
   // still untrusted at this point — the cryptographic check below is
   // what authenticates it (the params are part of the signature base).
   // The one deliberate difference from the sync path: the resolver is
-  // awaited, and a throw — or a resolved value that is not a
-  // KeyObject — is contained to `VERIFICATION_ERROR` without copying
-  // the resolver's own error (or the offending value) into the
-  // result.
+  // awaited. Containment is otherwise identical (backlog #1811): a
+  // throw — or a resolved value that is not a KeyObject — is
+  // contained to `VERIFICATION_ERROR` without copying the resolver's
+  // own error (or the offending value) into the result.
   let key: KeyObject | undefined = opts.key;
   if (opts.keyResolver !== undefined) {
     const claimedKeyId = parsed.params.keyid;
